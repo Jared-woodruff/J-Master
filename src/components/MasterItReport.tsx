@@ -1,4 +1,5 @@
 // The AUTO-MASTER decision sheet: what was measured, what was chosen, why.
+import { Fragment } from 'react';
 import { useStore } from '../state/store';
 import { useSheetFocus } from '../lib/use-sheet-focus';
 
@@ -26,9 +27,14 @@ export function MasterItReport() {
 
         <div className="statgrid">
           {report.reasons.map((r, i) => (
-            <div className="row" key={i} style={{ alignItems: 'center', gap: 8 }}>
-              <span className="lamp run" aria-hidden="true" />
-              <span className="spec" style={{ color: 'var(--text-body)', letterSpacing: '0.08em' }}>{r}</span>
+            <div className="row" key={i} style={{ alignItems: 'flex-start', gap: 8 }}>
+              <span className="lamp run" aria-hidden="true" style={{ marginTop: 4 }} />
+              {/* A long reason wraps between its phrases, never through one. */}
+              <span className="spec" style={{ color: 'var(--text-body)', letterSpacing: '0.08em', whiteSpace: 'normal', minWidth: 0 }}>
+                {r.split(' · ').map((part, j, all) => (
+                  <Fragment key={j}><span className="nw">{part}{j < all.length - 1 ? ' ·' : ''}</span>{' '}</Fragment>
+                ))}
+              </span>
             </div>
           ))}
         </div>

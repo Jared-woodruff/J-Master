@@ -110,6 +110,14 @@ export function BatchDialog() {
                 }`}
               />
               <span className="bname" title={it.name}>{it.name}</span>
+              <span className="spec bphase" title={it.error ?? it.outPath}
+                style={it.error ? { color: 'var(--fault-500)' } : it.phase.includes('SHORT') ? { color: 'var(--text-warn)' } : undefined}>
+                {it.status === 'done' && it.outLufs !== undefined
+                  ? lufsText(it.outLufs)
+                  : it.error
+                    ? it.error
+                    : it.phase}
+              </span>
               <select
                 className="bselect"
                 // A preset that no longer exists reads as what it now is: the console.
@@ -128,24 +136,19 @@ export function BatchDialog() {
                   {PRESETS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </optgroup>
               </select>
-              {it.scanned && it.fixes && it.fixes.length > 0 && it.status === 'pending' && (
-                <button
-                  className={`bfix ${it.fixesEnabled ? 'on' : ''}`} aria-pressed={it.fixesEnabled}
-                  disabled={running}
-                  title={`Diagnosed: ${it.fixes.map((f) => f.fixLabel).join(' · ')} · click to ${it.fixesEnabled ? 'skip' : 'apply'}`}
-                  onClick={() => toggleItemFixes(it.id)}
-                >
-                  <span className={`lamp ${it.fixesEnabled ? 'warn' : ''}`} style={{ width: 6, height: 6 }} />
-                  FIX {it.fixes.length}
-                </button>
-              )}
-              <span className="spec bphase" title={it.error ?? it.outPath}
-                style={it.error ? { color: 'var(--fault-500)' } : it.phase.includes('SHORT') ? { color: 'var(--text-warn)' } : undefined}>
-                {it.status === 'done' && it.outLufs !== undefined
-                  ? lufsText(it.outLufs)
-                  : it.error
-                    ? it.error
-                    : it.phase}
+              {/* A fixed slot, so every row's select and meter line up with or without a chip. */}
+              <span className="bfixslot">
+                {it.scanned && it.fixes && it.fixes.length > 0 && it.status === 'pending' && (
+                  <button
+                    className={`bfix ${it.fixesEnabled ? 'on' : ''}`} aria-pressed={it.fixesEnabled}
+                    disabled={running}
+                    title={`Diagnosed: ${it.fixes.map((f) => f.fixLabel).join(' · ')} · click to ${it.fixesEnabled ? 'skip' : 'apply'}`}
+                    onClick={() => toggleItemFixes(it.id)}
+                  >
+                    <span className={`lamp ${it.fixesEnabled ? 'warn' : ''}`} style={{ width: 6, height: 6 }} />
+                    FIX {it.fixes.length}
+                  </button>
+                )}
               </span>
               <div className="meter-track" style={{ width: 90, flex: 'none' }}>
                 <div

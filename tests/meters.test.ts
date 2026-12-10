@@ -331,3 +331,19 @@ test('gain reduction holds its deepest moment for a beat', () => {
   play(book, clock, 0.5, 3, () => ({ limiterGrDb: 1 }));
   assert.equal(book.holdLimit.value, 1);
 });
+
+test('PLR is read against the peak since the live meter last started over', () => {
+  const book = new MeterBook();
+  const clock = { t: 0 };
+  book.setSource(60);
+  // A loud chorus: peaks at -0.5 over -12 integrated.
+  play(book, clock, 20, 3, () => ({ truePeakDb: -0.5, integrated: -12 }));
+  near(book.plr, 11.5, 1e-9);
+  // A seek: the live integrated value starts over from nothing...
+  play(book, clock, 40, 0.3, () => ({ truePeakDb: -9, integrated: -70 }));
+  assert.ok(Number.isNaN(book.plr), 'nothing to read while it fills');
+  // ...and the quiet verse is read against its own peaks, not the chorus's.
+  play(book, clock, 40.3, 3, () => ({ truePeakDb: -9, integrated: -20 }));
+  near(book.plr, 11, 1e-9);
+  near(book.tpMax, -0.5, 1e-9, 'the MAX latch still holds the loudest peak of the pass');
+});

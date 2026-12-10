@@ -728,3 +728,48 @@ test('the chain gets every correction and the clip mode', async () => {
   assert.equal(p.sourceFix, 'flip');
   assert.deepEqual(b.engine.__params.sourceFix, 'flip', 'and the engine was told');
 });
+
+test('a seek lands inside what the export keeps', async () => {
+  await fresh();   // 200 s
+  st().setTrim('start', 10);
+  st().setTrim('end', 150);
+  st().seekSec(3);
+  assert.equal(st().playheadSec, 10);
+  st().seekSec(190);
+  assert.equal(st().playheadSec, 150);
+  st().seekSec(60);
+  assert.equal(st().playheadSec, 60);
+  st().clearTrim();
+  st().seekSec(3);
+  assert.equal(st().playheadSec, 3);
+});
+
+test('a take swap gives the engine the new trim before it puts the playhead back', async () => {
+  // The worklet holds a seek inside the trim it has: if the seek went
+  // first, the last take's trim would hold it and the playhead would
+  // land off the moment it was on.
+  await fresh();   // 200 s
+  st().setTrim('start', 10);
+  st().setTrim('end', 150);
+  st().seekSec(40);
+  b.useStore.setState({ driftRepair: { targetBpm: 120, fromBpm: 118, toBpm: 123, originalDurationSec: 196 } });
+  const calls: string[] = [];
+  const { updateParams, seekSec, revertRepair } = b.engine;
+  b.engine.updateParams = (p: any) => {
+    calls.push(`params ${p.trimStartSec.toFixed(1)}-${p.trimEndSec.toFixed(1)}`);
+    updateParams(p);
+  };
+  b.engine.seekSec = (sec: number) => { calls.push(`seek ${sec.toFixed(1)}`); };
+  // The file back again: 2% longer than the repair, every moment mapped onto it.
+  b.engine.revertRepair = () => ({ info: { ...st().source, durationSec: 204 }, map: (sec: number) => sec * 1.02 });
+  try {
+    st().revertRepair();
+  } finally {
+    Object.assign(b.engine, { updateParams, seekSec, revertRepair });
+  }
+  const seek = calls.indexOf('seek 40.8');
+  assert.ok(seek > 0, calls.join(' | '));
+  assert.equal(calls[seek - 1], 'params 10.2-153.0', calls.join(' | '));
+  assert.ok(Math.abs(st().playheadSec - 40.8) < 1e-9);
+  assert.equal(st().driftRepair, null);
+});

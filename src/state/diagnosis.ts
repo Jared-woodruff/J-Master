@@ -134,7 +134,7 @@ export function deriveDiagnosis(
     issues.push({
       id: 'balance', label: 'IMAGE LEAN',
       spec: `${balanceOffsetDb >= 0 ? 'RIGHT' : 'LEFT'} ${Math.abs(balanceOffsetDb).toFixed(1)} dB HOT`,
-      fixLabel: 'AUTO-CENTER',
+      fixLabel: 'AUTO-CENTRE',
       action: { type: 'balance' }, checked: true,
     });
   }
