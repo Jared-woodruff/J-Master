@@ -178,3 +178,35 @@ test('meters: gain reduction reports the deepest block of the frame, and a NaN s
   rig.run(0.05);
   assert.ok(Number.isFinite(rig.lastMeters().playhead));
 });
+
+test('trim: a seek never lands in what the trim cuts off', () => {
+  const rig = new Rig();
+  rig.load(sine(440, 4, FS, -12));
+  rig.params({ trimStartSec: 1, trimEndSec: 3, songLengthSec: 4 });
+  rig.send({ type: 'play' });
+  rig.run(0.05);
+  rig.send({ type: 'seek', sample: 0.2 * FS });   // into the cut head
+  rig.run(0.05);
+  const head = rig.lastMeters().playhead;
+  assert.ok(head >= FS && head < 1.1 * FS, `held at the trim start (${head})`);
+  rig.send({ type: 'seek', sample: 3.6 * FS });   // into the cut tail
+  rig.run(0.05);
+  assert.ok(rig.ended(), 'past the kept part, playback ends');
+  assert.equal(rig.lastMeters().playhead, 3 * FS);
+});
+
+test('the end: the stop is reported at once, where it stopped', () => {
+  const rig = new Rig();
+  rig.load(sine(440, 2, FS, -12));
+  rig.params({ trimEndSec: 1.5, songLengthSec: 2 });
+  rig.send({ type: 'play' });
+  rig.run(1.6);
+  const sent = rig.proc.port.sent;
+  const at = sent.findIndex((m) => m.type === 'ended');
+  assert.ok(at >= 0, 'ended was posted');
+  assert.equal(sent[at].playhead, 1.5 * FS, 'with the playhead at the trim end');
+  const next = sent.slice(at + 1).find((m) => m.type === 'meters');
+  assert.ok(next, 'a meter frame follows');
+  assert.equal(next.playing, false);
+  assert.equal(next.playhead, 1.5 * FS);
+});

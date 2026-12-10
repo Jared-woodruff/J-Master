@@ -64,6 +64,13 @@ export class MeterBook {
   private sincePush = 0;
   private lowNegSec = 0;
   private lastBin = -1;
+  /**
+   * The loudest true peak since the live meter's integrated loudness last
+   * started over (it does at every seek): PLR is read against this, so a
+   * peak from before a seek is never set against loudness from after it.
+   */
+  private plrPeak = -Infinity;
+  private integratedLive = false;
 
   /** A new track, or a new take of it: everything starts over. */
   setSource(durationSec: number): void {
@@ -81,6 +88,7 @@ export class MeterBook {
   /** The latched peak, its over count and the ticks over the bars: what a click on the readout clears. */
   resetPeaks(): void {
     this.tpMax = -Infinity;
+    this.plrPeak = -Infinity;
     this.overs.reset();
     for (const h of [this.holdL, this.holdR, this.holdSmooth, this.holdComp, this.holdClip, this.holdLimit]) h.reset();
     this.plr = NaN;
@@ -98,6 +106,7 @@ export class MeterBook {
     this.lra = NaN;
     this.lowNegSec = 0;
     this.lowPhaseWarn = false;
+    this.integratedLive = false;
   }
 
   frame(m: MeterFrame, at: BookClock): void {
@@ -114,6 +123,12 @@ export class MeterBook {
     this.wasLive = true;
 
     if (m.truePeakDb > this.tpMax) this.tpMax = m.truePeakDb;
+    // The integrated value went back to nothing: the live meter started
+    // over (a seek), and so does the peak PLR is read against.
+    const integratedNow = m.integrated > LUFS_FLOOR;
+    if (this.integratedLive && !integratedNow) this.plrPeak = -Infinity;
+    this.integratedLive = integratedNow;
+    if (m.truePeakDb > this.plrPeak) this.plrPeak = m.truePeakDb;
     this.overs.update(m.truePeakDb, at.ceilingDb);
     this.holdL.update(m.peakLDb, dt);
     this.holdR.update(m.peakRDb, dt);
@@ -124,7 +139,7 @@ export class MeterBook {
 
     const peak3 = this.recentPeak.push(m.truePeakDb);
     this.psr = m.shortTerm > LUFS_FLOOR && peak3 > -100 ? peak3 - m.shortTerm : NaN;
-    this.plr = m.integrated > LUFS_FLOOR && this.tpMax > -100 ? this.tpMax - m.integrated : NaN;
+    this.plr = integratedNow && this.plrPeak > -100 ? this.plrPeak - m.integrated : NaN;
 
     // Ten short-term values a second, as the offline measurement takes them.
     this.seriesClock += dt;

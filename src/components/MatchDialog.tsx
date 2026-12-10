@@ -35,29 +35,38 @@ export function MatchDialog() {
     const pal = palette();
     ctx.fillStyle = pal.well;
     ctx.fillRect(0, 0, w, h);
+    const yOf = (db: number) => Math.round(h / 2 - (db / 8) * (h / 2));
+    // Grid: ±3 and ±6 faint, the zero line (no change) full strength.
     ctx.fillStyle = pal.hair;
-    ctx.fillRect(0, h / 2, w, 1);
     for (const db of [-6, -3, 3, 6]) {
-      ctx.globalAlpha = 0.4;
-      ctx.fillRect(0, h / 2 - (db / 8) * (h / 2), w, 1);
-      ctx.globalAlpha = 1;
+      ctx.globalAlpha = 0.45;
+      ctx.fillRect(0, yOf(db), w, 1);
     }
+    ctx.globalAlpha = 1;
+    ctx.fillRect(0, yOf(0), w, 1);
+    ctx.font = `8px 'IBM Plex Mono', monospace`;
+    ctx.fillStyle = pal.spec;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    for (const [db, txt] of [[6, '+6'], [0, '0'], [-6, '−6']] as const) ctx.fillText(txt, 4, yOf(db) - 5);
+    const xOf = (i: number) => ((i + 0.5) / matchRef.deltaGains.length) * w;
     ctx.strokeStyle = pal.signal;
     ctx.lineWidth = 1.6;
     ctx.beginPath();
     matchRef.deltaGains.forEach((g, i) => {
-      const x = ((i + 0.5) / matchRef.deltaGains.length) * w;
-      const y = h / 2 - (g / 8) * (h / 2);
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+      if (i === 0) ctx.moveTo(xOf(i), yOf(g));
+      else ctx.lineTo(xOf(i), yOf(g));
     });
     ctx.stroke();
+    // A square mark on each band, as the advanced EQ draws its nodes.
+    ctx.fillStyle = pal.signal;
+    matchRef.deltaGains.forEach((g, i) => ctx.fillRect(Math.round(xOf(i)) - 2, yOf(g) - 2, 4, 4));
     ctx.fillStyle = pal.spec;
-    ctx.font = `8px 'IBM Plex Mono', monospace`;
     ctx.textBaseline = 'bottom';
+    ctx.textAlign = 'center';
     MATCH_EQ_CENTERS.forEach((f, i) => {
       const x = ((i + 0.5) / MATCH_EQ_CENTERS.length) * w;
-      ctx.fillText(f >= 1000 ? `${f / 1000}K` : `${f}`, x - 8, h - 2);
+      ctx.fillText(f >= 1000 ? `${f / 1000}K` : `${f}`, x, h - 2);
     });
     };
     draw();

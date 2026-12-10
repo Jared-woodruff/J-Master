@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import {
   ChainParams, FadeCurve, MacroValues, MonitorMode, PRESETS, PLATFORMS,
-  defaultParams, defaultAdvEq, AdvEqBand, MATCH_EQ_CENTERS,
+  defaultParams, defaultAdvEq, AdvEqBand, MATCH_EQ_CENTERS, keptRange,
   type ClipMode, type SourceFix,
 } from '../audio/dsp/params';
 import {
@@ -1807,7 +1807,9 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
           reasons.push(tempo?.drift
             ? `TEMPO ${bpm.toFixed(1)} BPM AVERAGE · DRIFTS ${driftRange(tempo.drift)}`
             : `TEMPO ${bpm > 0 ? bpm.toFixed(1) + ' BPM' : 'UNCLEAR'}${get().driftRepair ? ' · DRIFT REPAIRED' : ''}`);
-          reasons.push(`SUB ${subDb >= 0 ? '+' : ''}${subDb.toFixed(1)} dB · BRIGHT ${brightDb >= 0 ? '+' : ''}${brightDb.toFixed(1)} dB · MID ${midDb >= 0 ? '+' : ''}${midDb.toFixed(1)} dB`);
+          // Low to high, each band against the track's own average level.
+          const sgn = (db: number) => `${db >= 0 ? '+' : ''}${db.toFixed(1)}`;
+          reasons.push(`SUB ${sgn(subDb)} · MID ${sgn(midDb)} · TOP ${sgn(brightDb)} dB VS AVERAGE`);
           reasons.push(`DYNAMICS ${source.lra.toFixed(1)} LU RANGE · ${(source.truePeakDb - source.lufs).toFixed(1)} dB PEAK TO LOUDNESS`);
           if (bpm >= 155 && subDb > 2) { presetPick = 'dnb'; reasons.push('FAST + SUB-HEAVY → DRUM & BASS'); }
           else if (bpm >= 118 && bpm <= 138 && subDb > 1.5) { presetPick = 'house'; reasons.push('CLUB TEMPO + SUB → EDM / HOUSE'); }
@@ -2124,7 +2126,7 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
         set({ balanceDb: next });
         pushParams(get);
       }
-      get().pushToast(`IMAGE CENTERED · ${off >= 0 ? 'R' : 'L'} WAS ${Math.abs(off).toFixed(1)} DB HOT`, 'run');
+      get().pushToast(`IMAGE CENTRED · ${off >= 0 ? 'R' : 'L'} WAS ${Math.abs(off).toFixed(1)} dB HOT`, 'run');
     },
 
     setMetronome(on) {
@@ -2353,8 +2355,13 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
 
     seekSec(sec) {
       if (!Number.isFinite(sec)) return;
-      const d = get().source?.durationSec ?? 0;
-      const t = Math.max(0, Math.min(d, sec));
+      const s = get();
+      // Inside what the export keeps: a seek into a trimmed-off end would
+      // otherwise play its muted audio until the kept part came round.
+      const [k0, k1] = keptRange({
+        trimStartSec: s.trimStartSec, trimEndSec: s.trimEndSec, songLengthSec: s.source?.durationSec ?? 0,
+      });
+      const t = Math.max(k0, Math.min(k1, sec));
       engine.seekSec(t);
       set({ playheadSec: t });
     },

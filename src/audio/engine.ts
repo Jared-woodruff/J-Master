@@ -347,18 +347,10 @@ export class AudioEngine {
     this.spectrumDb = new Float32Array(analyser.frequencyBinCount);
     this.spectrumPreDb = new Float32Array(analyserPre.frequencyBinCount);
     node.port.onmessage = (e) => {
+      // At the end of the track the worklet posts 'ended' and, in the same
+      // breath, a meter frame that says it stopped and where.
       if (e.data.type === 'meters') {
         for (const fn of this.meterListeners) fn(e.data as MeterFrame);
-      } else if (e.data.type === 'ended') {
-        for (const fn of this.meterListeners) {
-          fn({
-            playhead: this.srcL ? this.srcL.length : 0,
-            playing: false, idle: false,
-            momentary: -70, shortTerm: -70, integrated: -70,
-            truePeakDb: -70, peakLDb: -70, peakRDb: -70,
-            compGrDb: 0, limiterGrDb: 0, deharshGrDb: 0, clipGrDb: 0, correlation: 1, correlationLow: 1,
-          });
-        }
       }
     };
     this.ctx = ctx;
@@ -1442,13 +1434,6 @@ export class AudioEngine {
   }
 }
 
-/**
- * The decoded audio as a stereo pair (copies). Mono plays on both sides;
- * surround folds down with the standard speaker downmix (Web Audio's,
- * after ITU-R BS.775): centre and surrounds at −3 dB, LFE left out. A
- * fold-down that sums past full scale is brought back to it, so the
- * untouched REF can't clip. Unknown layouts keep their first two channels.
- */
 /** What the decode path needs of decoded audio (an AudioBuffer is one). */
 type Pcm = Pick<AudioBuffer, 'numberOfChannels' | 'length' | 'sampleRate' | 'duration' | 'getChannelData'>;
 
@@ -1465,6 +1450,13 @@ function pcmOfAiff(data: ArrayBuffer): Pcm | null {
   };
 }
 
+/**
+ * The decoded audio as a stereo pair (copies). Mono plays on both sides;
+ * surround folds down with the standard speaker downmix (Web Audio's,
+ * after ITU-R BS.775): centre and surrounds at −3 dB, LFE left out. A
+ * fold-down that sums past full scale is brought back to it, so the
+ * untouched REF can't clip. Unknown layouts keep their first two channels.
+ */
 export function toStereo(buf: Pcm): { l: Float32Array; r: Float32Array; repaired: number } {
   const { l, r } = foldDown(buf);
   // A float file can carry NaN or ∞ samples; one would silence the whole
