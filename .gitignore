@@ -11,3 +11,6 @@ public/test-song.wav
 
 # Internal Jamware Records brand material — not part of the public repo
 design-handoff/
+
+# Local tool settings, never part of the repo
+.claude/
