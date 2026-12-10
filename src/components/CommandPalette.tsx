@@ -69,7 +69,7 @@ function commands(s: State): Command[] {
     { group: 'CONSOLE', label: 'Trim end at the playhead', keys: ']', when: loaded, run: (st) => st.setTrim('end', st.playheadSec) },
     { group: 'CONSOLE', label: 'Keep the full length (clear the trim)', when: (st) => st.trimStartSec > 0 || st.trimEndSec > 0, run: (st) => st.clearTrim() },
     { group: 'CONSOLE', label: 'Take the match EQ off', when: (st) => st.matchEqGains.length > 0, run: (st) => st.clearMatch() },
-    { group: 'CONSOLE', label: 'Auto-center the stereo image', when: (st) => Math.abs(st.source?.balanceOffsetDb ?? 0) >= 0.05, run: (st) => st.autoCenter() },
+    { group: 'CONSOLE', label: 'Auto-centre the stereo image', when: (st) => Math.abs(st.source?.balanceOffsetDb ?? 0) >= 0.05, run: (st) => st.autoCenter() },
 
     { group: 'VIEW', label: 'Waveform', when: loaded, on: (st) => st.waveView === 'wave', run: (st) => st.setWaveView('wave') },
     { group: 'VIEW', label: 'Spectrogram', when: loaded, on: (st) => st.waveView === 'spec', run: (st) => st.setWaveView('spec') },

@@ -1,5 +1,50 @@
 # Changelog
 
+## 3.0.1
+A code review of all of 3.0.0, and a polish pass over every screen at
+three window sizes in both themes.
+
+### Fixed
+- **A seek can't land in what the trim cuts off.** Clicking the waveform
+  before a trimmed start, or stepping back into it with the arrow keys,
+  put the playhead in the cut head, where the export has nothing; it now
+  lands on the trim start, and the same holds at the end.
+- **The playhead stops where playback stopped.** At the end of a trimmed
+  track the playhead could jump past the trim end for a moment before
+  settling. The stop is now reported once, from the exact place it
+  happened.
+- **PLR reads against the right peak.** After the live meter started over
+  (a seek back past the start, a new pass), the peak-to-loudness ratio
+  could still hold a peak from the pass before. It now starts over with
+  the loudness it is measured against.
+
+### Polish
+- **KEYS** lays out in two columns when the window has room, so every
+  shortcut is on screen at once (one column on a narrow window).
+- **BATCH** rows keep their columns: the sound picker and progress bar
+  line up whether or not a track has a FIX chip, and the status text sits
+  beside the name.
+- **Undo and redo** are drawn as arrows you can read at a glance.
+- **The meter column fits at 900 px tall** in the LOUDNESS view instead of
+  scrolling; the graph gives back a little height first.
+- **Lines that wrap, wrap between readings**, never through one: the
+  landing note under the loudness graph, the LANES hint and the AUTO
+  report.
+- **REFERENCE MATCH** labels its curve (+6, 0, −6 dB) and marks each band.
+- **LANES** knobs show their units (dB, %), and the WIDTH caption fits a
+  laptop screen.
+- **One spelling of centre** everywhere: the check sheet's fix, the toast
+  and the command palette now match the console's AUTO-CENTRE button.
+- **The AUTO report** says what its spectrum numbers are measured
+  against.
+
+### Under the hood
+- Electron 42 (3.0.0 shipped on 37). CI runs on Node 24 with the
+  current checkout and setup actions.
+- Dependency security: `tar` and `minimatch` are held at patched versions;
+  `npm audit` is down to one moderate advisory in a build-time-only
+  package that the build never reaches.
+
 ## 3.0.0
 The biggest release so far: a full review of every part of the app (about
 ninety findings, fixed), a rebuilt signal path where it was costing sound,

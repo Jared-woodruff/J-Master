@@ -31,15 +31,18 @@
 
 /* Narrow (the usual column): one stack. Wide (the rack under the console
    on a small window): bars on the left, the analyser beside them. */
-.mx-cols { display: flex; flex-direction: column; gap: 4px; flex: 1 0 auto; min-height: 0; }
+/* In the stack the view (the last block) may give a little height back, down
+   to the well's own floor, before the column has to scroll. */
+.mx-cols { display: flex; flex-direction: column; gap: 4px; flex: 1 1 auto; min-height: 0; }
 .mx-bars, .mx-view { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.mx-view { flex: 1 0 auto; padding-top: 5px; border-top: 1px solid var(--border-hairline); }
+.mx-view { flex: 1 1 auto; min-height: 0; padding-top: 5px; border-top: 1px solid var(--border-hairline); }
 .mx-bars > .mx-block:first-child { padding-top: 1px; border-top: none; }
 
 @container meters (min-width: 430px) {
   .mx-mon { flex-direction: row; gap: 6px; }
   .mx-mon > .seg { flex: 1 1 0; min-width: 0; }
   .mx-cols {
+    flex-shrink: 0;
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
     gap: 0 var(--space-4);
@@ -185,9 +188,11 @@
   white-space: nowrap;
 }
 
+/* Grows into spare height; gives a little back (to 72 px) before the column
+   has to scroll, as the loudness view's two-line landing note can ask. */
 .mx-well {
-  flex: 1 0 96px;
-  min-height: 96px;
+  flex: 1 1 96px;
+  min-height: 72px;
   position: relative;
   border: 1px solid var(--border-hairline);
   background: var(--surface-well);
@@ -228,6 +233,6 @@
 .mx-chip[aria-pressed='true'] .lamp { background: var(--signal-500); }
 
 /* Where the export lands, in words; wraps rather than run out of the column. */
-.mx-landing { font-size: 9.5px; letter-spacing: 0.08em; line-height: 1.45; color: var(--text-secondary); white-space: normal; }
+.mx-landing { font-size: 9.5px; letter-spacing: 0.08em; line-height: 1.45; color: var(--text-secondary); white-space: normal; text-wrap: balance; }
 .mx-landing b { font-weight: 500; color: var(--text-body); }
 .mx-landing.warn { color: var(--text-warn); }
