@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { useStore } from '../state/store';
 import { Knob } from './Knob';
 import { OutputBox } from './OutputBox';
@@ -77,8 +78,8 @@ export function ConsolePanel() {
         <span className="title">Console</span>
         <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <span className="seg" style={{ height: 20 }}>
-            <button disabled={undoDepth === 0} title="Undo · Ctrl+Z" aria-label="Undo" onClick={undo}>⟲</button>
-            <button disabled={redoDepth === 0} title="Redo · Ctrl+Y" aria-label="Redo" onClick={redo}>⟳</button>
+            <button className="segicon" disabled={undoDepth === 0} title="Undo · Ctrl+Z" aria-label="Undo" onClick={undo}><TurnIcon /></button>
+            <button className="segicon" disabled={redoDepth === 0} title="Redo · Ctrl+Y" aria-label="Redo" onClick={redo}><TurnIcon redo /></button>
           </span>
           <span className="seg" style={{ height: 20 }}>
             <button className={advEqOpen ? 'on' : ''}
@@ -157,7 +158,7 @@ export function ConsolePanel() {
           <div className="knobcell" title={HINT.width}>
             <Knob label="Width" value={macros.width} min={0} max={2} defaultValue={1} bipolarFrom={1}
               entryScale={100} format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => setMacro('width', v)} />
-            <span className="spec" style={{ fontSize: 8.5 }}>TILTED · BASS SAFE</span>
+            <span className="spec" style={{ fontSize: 8.5 }}>TILT · BASS SAFE</span>
           </div>
         </div>
 
@@ -167,7 +168,7 @@ export function ConsolePanel() {
             <div className="knobcell" key={lane}>
               <Knob label={lane} value={stems[lane]} min={-3} max={3} defaultValue={0} bipolarFrom={0}
                 size={46} step={0.1}
-                format={(v) => `${v >= 0 ? '+' : ''}${v.toFixed(1)}`}
+                format={(v) => `${v >= 0 ? '+' : ''}${v.toFixed(1)} dB`}
                 onChange={(v) => setStem(lane, +v.toFixed(1))} />
             </div>
           ))}
@@ -175,12 +176,15 @@ export function ConsolePanel() {
             title={`Air restore: grows a new top octave from the band below it, for sources that stop short (most AI generators and every MP3) · this one ${cutoffHz && cutoffHz < 19500 ? `stops at ${(cutoffHz / 1000).toFixed(1)} kHz` : 'reaches 20 kHz, so it has nothing to restore'} · ${HOW}`}>
             <Knob label="Restore" value={airRestore} min={0} max={1} defaultValue={0}
               size={46} step={0.01} entryScale={100}
-              format={(v) => `${Math.round(v * 100)}`}
+              format={(v) => `${Math.round(v * 100)}%`}
               onChange={(v) => setAirRestore(v)} />
           </div>
           <span className="spec stemhint">
-            LANE TRIMS ±3 DB · BASS &lt;120 HZ · DRUMS = TRANSIENTS · VOCAL = CENTRE 250–3.5K ·
-            AIR &gt;8 KHZ · RESTORE = NEW HARMONICS ABOVE {restoreFrom.toFixed(1)} KHZ
+            {/* Each phrase holds together; a wrap only falls between them. */}
+            {['LANE TRIMS ±3 dB', 'BASS <120 Hz', 'DRUMS = TRANSIENTS', 'VOCAL = CENTRE 250–3.5k', 'AIR >8 kHz',
+              `RESTORE = NEW HARMONICS ABOVE ${restoreFrom.toFixed(1)} kHz`].map((t, i, all) => (
+              <Fragment key={t}><span className="nw">{t}{i < all.length - 1 ? ' ·' : ''}</span>{' '}</Fragment>
+            ))}
           </span>
         </div>}
 
@@ -243,6 +247,16 @@ export function ConsolePanel() {
         </div>
       </div>
     </div>
+  );
+}
+
+/** Undo / redo: a hooked arrow, square-ended like every other mark on the console. */
+function TurnIcon({ redo = false }: { redo?: boolean }) {
+  return (
+    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"
+      style={redo ? { transform: 'scaleX(-1)' } : undefined}>
+      <path d="M4.5 2.5 2 5l2.5 2.5M2 5h5.5a2.5 2.5 0 0 1 0 5H5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="square" />
+    </svg>
   );
 }
 

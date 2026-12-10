@@ -728,3 +728,18 @@ test('the chain gets every correction and the clip mode', async () => {
   assert.equal(p.sourceFix, 'flip');
   assert.deepEqual(b.engine.__params.sourceFix, 'flip', 'and the engine was told');
 });
+
+test('a seek lands inside what the export keeps', async () => {
+  await fresh();   // 200 s
+  st().setTrim('start', 10);
+  st().setTrim('end', 150);
+  st().seekSec(3);
+  assert.equal(st().playheadSec, 10);
+  st().seekSec(190);
+  assert.equal(st().playheadSec, 150);
+  st().seekSec(60);
+  assert.equal(st().playheadSec, 60);
+  st().clearTrim();
+  st().seekSec(3);
+  assert.equal(st().playheadSec, 3);
+});

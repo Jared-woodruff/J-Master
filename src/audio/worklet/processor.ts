@@ -162,8 +162,9 @@ class JMasterProcessor extends AudioWorkletProcessor {
         break;
       case 'seek': {
         if (!Number.isFinite(msg.sample)) break;
-        const len = this.srcL ? this.srcL.length : 0;
-        this.playhead = Math.max(0, Math.min(len, Math.round(msg.sample)));
+        // Never into what a trim cuts off: that audio is muted, and playing
+        // through it would be silence until the kept part came round.
+        this.playhead = Math.max(this.keepStart, Math.min(this.keepEnd, Math.round(msg.sample)));
         this.clean();
         break;
       }
@@ -309,7 +310,9 @@ class JMasterProcessor extends AudioWorkletProcessor {
       this.drain -= n - written;
       if (this.drain <= 0) {
         this.playing = false;
-        this.port.postMessage({ type: 'ended' });
+        this.port.postMessage({ type: 'ended', playhead: this.playhead });
+        // The next block reports it (stopped, where it stopped) at once.
+        this.meterCountdown = 0;
       }
     }
 

@@ -575,7 +575,7 @@
 .stemrow .knobcell { padding: 4px 6px 2px; border-left: none; }
 .stemrow .knobcell + .knobcell { border-left: 1px solid var(--border-hairline); }
 .stemrow .stemlabel { line-height: 1.25; flex: none; }
-.stemrow .stemhint { margin-left: auto; text-align: right; font-size: 8.5px; max-width: 300px; white-space: normal; line-height: 1.5; }
+.stemrow .stemhint { margin-left: auto; text-align: right; font-size: 8.5px; max-width: 300px; white-space: normal; text-wrap: balance; line-height: 1.5; }
 /* RESTORE is a different kind of control from the four trims: set apart. */
 .stemrow .knobcell.restore { margin-left: var(--space-2); border-left: 1px solid var(--border-mid) !important; padding-left: 12px; }
 
@@ -684,6 +684,8 @@
   background: var(--signal-500);
 }
 .seg button + button { border-left: 1px solid var(--border-mid); }
+.seg button.segicon { display: inline-flex; align-items: center; justify-content: center; padding: 0 7px; }
+.seg button.segicon svg { display: block; }
 .seg button:disabled { opacity: 0.35; cursor: default; }
 
 /* output box */
@@ -905,7 +907,12 @@
 }
 .progress-track { height: 12px; border: 1px solid var(--border-mid); background: var(--surface-inset); position: relative; }
 .progress-fill { position: absolute; inset: 0; right: auto; background: var(--signal-500); transition: width 200ms var(--ease-mech); }
+/* A phrase that holds together: a wrap falls only between phrases. */
+.nw { white-space: nowrap; }
 .statgrid { display: flex; flex-direction: column; gap: 6px; }
+/* KEYS: groups flow into up to two columns, never split across them. */
+.keycols { columns: 2 360px; column-gap: var(--space-6); margin-bottom: calc(-1 * var(--space-4)); }
+.keygroup { break-inside: avoid; padding-bottom: var(--space-4); }
 .statgrid .row { display: flex; align-items: baseline; }
 
 /* batch */
@@ -950,6 +957,8 @@
   padding: 0 4px;
 }
 .batchrow .bselect:hover { color: var(--text-body); border-color: var(--border-mid); }
+/* Holds the FIX chip, or the room for one: the select and meter stay in columns. */
+.batchrow .bfixslot { flex: none; width: 58px; display: flex; }
 .batchrow .bfix {
   flex: none;
   display: inline-flex;

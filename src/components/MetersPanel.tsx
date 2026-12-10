@@ -246,7 +246,10 @@ function Landing() {
   }
   return (
     <div className="mx-landing">
-      EXPORT LANDS AT <b>{est.lufs.toFixed(1)} LUFS</b> · {est.truePeakDb.toFixed(1)} dBTP · LRA {est.lra.toFixed(1)} LU
+      {/* Each reading holds together; a wrap falls after a separator, never before one. */}
+      <span className="nw">EXPORT LANDS AT <b>{est.lufs.toFixed(1)} LUFS</b> ·</span>{' '}
+      <span className="nw">{est.truePeakDb.toFixed(1)} dBTP ·</span>{' '}
+      <span className="nw">LRA {est.lra.toFixed(1)} LU</span>
     </div>
   );
 }

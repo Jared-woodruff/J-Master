@@ -65,7 +65,7 @@ export function KeysDialog() {
 
   return (
     <div className="scrim" onPointerDown={(e) => { if (e.target === e.currentTarget) openKeys(false); }}>
-      <div className="dialog frame" role="dialog" aria-modal="true" tabIndex={-1} ref={sheetRef} aria-label="Keyboard shortcuts" style={{ width: 460 }}>
+      <div className="dialog frame" role="dialog" aria-modal="true" tabIndex={-1} ref={sheetRef} aria-label="Keyboard shortcuts" style={{ width: 880 }}>
         <span className="xh tl">+</span><span className="xh tr">+</span>
         <span className="xh bl">+</span><span className="xh br">+</span>
 
@@ -74,8 +74,11 @@ export function KeysDialog() {
           <div className="spec" style={{ marginTop: 4 }}>EVERY SHORTCUT ON THE CONSOLE</div>
         </div>
 
+        {/* Two balanced columns where the window has room, so the whole
+            sheet reads at a glance; one column on a narrow window. */}
+        <div className="keycols">
         {GROUPS.map((g) => (
-          <div key={g.title}>
+          <div key={g.title} className="keygroup">
             <div className="boxlabel" style={{ borderTop: '1px solid var(--border-hairline)', paddingTop: 8, marginBottom: 4 }}>
               <span className="spec" style={{ color: 'var(--text-body)' }}>{g.title}</span>
             </div>
@@ -90,6 +93,7 @@ export function KeysDialog() {
             </div>
           </div>
         ))}
+        </div>
 
         <div className="drow" style={{ justifyContent: 'flex-end' }}>
           <button className="btn btn-secondary" onClick={() => openKeys(false)}>DONE</button>
