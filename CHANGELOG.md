@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.0.1
 A code review of all of 3.0.0, and a polish pass over every screen at
 three window sizes in both themes.
 
@@ -39,8 +39,8 @@ three window sizes in both themes.
   against.
 
 ### Under the hood
-- Electron 42. CI runs on Node 24 with the current checkout and setup
-  actions.
+- Electron 42 (3.0.0 shipped on 37). CI runs on Node 24 with the
+  current checkout and setup actions.
 - Dependency security: `tar` and `minimatch` are held at patched versions;
   `npm audit` is down to one moderate advisory in a build-time-only
   package that the build never reaches.
