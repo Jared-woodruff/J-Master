@@ -198,10 +198,13 @@ function swapTake(
       diagChecks: checks,
     };
   });
-  // The worklet starts the new take stopped at zero with no loop.
+  // The worklet starts the new take stopped at zero with no loop, still
+  // holding the last take's settings. It holds a seek inside the trim it
+  // has, so the new take's trim goes over first: the playhead then lands on
+  // the same moment of the music, not on the last take's trim edge.
+  pushParams(get);
   engine.seekSec(at.playSec);
   if (at.loop) engine.setLoop(at.loop[0], at.loop[1]);
-  pushParams(get);
   if (at.playing) get().togglePlay();
 }
 
