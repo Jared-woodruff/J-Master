@@ -69,7 +69,7 @@
   color: var(--text-secondary);
 }
 .mx-aside { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 9.5px; letter-spacing: 0.1em; color: var(--text-spec); }
-.mx-aside.warn { color: var(--text-warn); }
+.mx-aside.warn { letter-spacing: 0.07em; color: var(--text-warn); }
 
 .mx-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) 40px; align-items: center; gap: 6px; height: 10px; }
 .mx-row.dual { height: 11px; }

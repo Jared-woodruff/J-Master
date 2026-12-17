@@ -3,6 +3,7 @@
 // carrying CD-TEXT / ISRC / UPC, and a manifest. (Reorder tracks in BATCH.)
 import { useStore, ean13, ISRC_RE } from '../state/store';
 import { useSheetFocus } from '../lib/use-sheet-focus';
+import { Phrases } from './Phrases';
 
 export function AlbumDialog() {
   const open = useStore((s) => s.albumOpen);
@@ -44,10 +45,8 @@ export function AlbumDialog() {
 
         <div>
           <div className="display dtitle">Album / CD</div>
-          <div className="spec dsub"
-            title={`${meta.album ? meta.album.toUpperCase() : 'NO ALBUM NAME (SET IT IN BATCH)'} · ${items.length} TRACKS · 44.1 KHZ / 16-BIT IMAGE + CUE`}>
-            {meta.album ? meta.album.toUpperCase() : 'NO ALBUM NAME (SET IT IN BATCH)'} ·
-            {' '}{items.length} TRACKS · 44.1 KHZ / 16-BIT IMAGE + CUE
+          <div className="spec dsub">
+            <Phrases text={`${meta.album ? meta.album.toUpperCase() : 'NO ALBUM NAME (SET IT IN BATCH)'} · ${items.length} TRACKS · 44.1 KHZ / 16-BIT IMAGE + CUE`} />
           </div>
         </div>
 
@@ -82,9 +81,12 @@ export function AlbumDialog() {
               {tooLong ? ' · WON’T FIT ON A CD' : ''}
             </span>
             <span className="leader" />
-            <span className="spec" title="Each track is mastered straight to 44.1 kHz / 16-bit: converted before the loudness solve, so the ceiling holds on the samples that go on the disc">
-              MASTERED AT 44.1K / 16 · {dither === 'shaped' ? 'SHAPED' : 'TPDF'} DITHER
-            </span>
+            {/* No room beside the warning, and nothing to master until it fits. */}
+            {!tooLong && (
+              <span className="spec" title="Each track is mastered straight to 44.1 kHz / 16-bit: converted before the loudness solve, so the ceiling holds on the samples that go on the disc">
+                MASTERED AT 44.1K / 16 · {dither === 'shaped' ? 'SHAPED' : 'TPDF'} DITHER
+              </span>
+            )}
           </div>
         )}
 

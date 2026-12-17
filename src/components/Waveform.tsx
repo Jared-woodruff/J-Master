@@ -1337,11 +1337,10 @@ export function Waveform() {
   const layout = source.channels === 1 ? 'MONO'
     : source.channels === 2 ? 'STEREO'
     : `${SURROUND[source.channels] ?? `${source.channels} CH`} → STEREO`;
-  const specLine = `SOURCE · ${(source.originalSampleRate / 1000).toFixed(1)} KHZ${
+  const sourceLine = `SOURCE · ${(source.originalSampleRate / 1000).toFixed(1)} KHZ${
     source.originalBitDepth ? ` · ${source.originalBitDepth} BIT` : ''
-  } · ${layout} · ${lufsText(source.lufs)} IN${
-    cutHead || cutTail ? ` · KEEPS ${timecode(keepEnd - keepStart, 1)} OF ${timecode(d, 1)}` : ''
-  }`;
+  } · ${layout} · ${lufsText(source.lufs)} IN`;
+  const keepsLine = cutHead || cutTail ? `KEEPS ${timecode(keepEnd - keepStart, 1)} OF ${timecode(d, 1)}` : null;
   const busyLine = specComputing ? 'ANALYSING SPECTRUM…'
     : processedView && previewPending ? 'RENDERING MASTER PREVIEW…'
     : null;
@@ -1351,7 +1350,10 @@ export function Waveform() {
   return (
     <section className="wavesection">
       <div className="wavehead">
-        <span className={`spec wavehead-status ${busyLine ? 'busy' : ''}`}>{busyLine ?? specLine}</span>
+        <span className={`spec wavehead-status ${busyLine ? 'busy' : ''}`}>
+          <span>{busyLine ?? (keepsLine ? `${sourceLine} ·` : sourceLine)}</span>
+          {!busyLine && keepsLine && <span className="keeps">{keepsLine}</span>}
+        </span>
         <div className="wave-controls" role="toolbar" aria-label="Waveform view">
           <span className="wseg">
             <button className={waveView === 'wave' ? 'on' : ''} aria-pressed={waveView === 'wave'} title="Waveform view"

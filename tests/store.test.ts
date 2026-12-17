@@ -611,6 +611,33 @@ test('each batch track renders with the sound and only its own fixes', async () 
   assert.equal(b.renders[1].encode.tags.trackNumber, 2);
 });
 
+test('a track that failed is tried again with its old failure cleared', async () => {
+  await fresh();
+  st().clearBatch();
+  b.useStore.setState({ batchDir: 'C:\\out' });
+  queue('clean.wav', 'gone.wav');
+  await st().addBatchFiles();
+  await settled(() => st().batchItems.every((it: any) => it.scanned));
+  const bytes = b.files.get('C:\\q\\gone.wav')!;
+  b.files.delete('C:\\q\\gone.wav');
+  await st().startBatch();
+  assert.equal(st().batchItems[1].status, 'failed');
+  assert.ok(st().batchItems[1].error, 'it says why');
+
+  b.files.set('C:\\q\\gone.wav', bytes);
+  b.renders.length = 0;
+  const working: unknown[] = [];
+  const stop = b.useStore.subscribe((s: any) => {
+    if (s.batchItems[1]?.status === 'working') working.push(s.batchItems[1].error);
+  });
+  await st().startBatch();
+  stop();
+  assert.equal(b.renders.length, 1, 'only the one that failed runs again');
+  assert.ok(working.length > 0);
+  assert.ok(working.every((e) => e === undefined), 'no old reason beside a running bar');
+  assert.equal(st().batchItems[1].status, 'done');
+});
+
 test('a track added while the batch runs is scanned when it ends', async () => {
   await fresh();
   st().clearBatch();

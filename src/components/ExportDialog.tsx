@@ -4,6 +4,7 @@ import { effectiveBitDepth, effectiveRate, type ExportFormat } from '../audio/en
 import type { ExportStats } from '../audio/engine';
 import { MetaFields } from './MetaFields';
 import { FormatPicker } from './FormatPicker';
+import { Phrases } from './Phrases';
 import { dbtpText, lufsText } from '../lib/level-text';
 import { useSheetFocus } from '../lib/use-sheet-focus';
 
@@ -342,9 +343,9 @@ function StatRow({ label, value, path = false, warn = false, note }: {
         // A long path keeps its end, the file name, in view.
         <span className="spec-value path-tail" title={value} style={{ maxWidth: 320 }}><bdi>{value}</bdi></span>
       ) : (
-        <span className="spec-value" title={note ? `${value} · ${note}` : value}
-          style={{ maxWidth: 360, overflow: 'hidden', textOverflow: 'ellipsis', color: warn ? 'var(--text-warn)' : undefined }}>
-          {value}{note ? ` · ${note}` : ''}
+        <span className="spec-value"
+          style={{ maxWidth: 360, whiteSpace: 'normal', textAlign: 'right', color: warn ? 'var(--text-warn)' : undefined }}>
+          <Phrases text={note ? `${value} · ${note}` : value} />
         </span>
       )}
     </div>

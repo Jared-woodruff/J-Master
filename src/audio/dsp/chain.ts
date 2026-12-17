@@ -4,7 +4,7 @@
 //   staging gain → HPF → AIR RESTORE → tone tilt → shape contour → air shelf
 //   → match EQ → advanced EQ (stereo / mid / side bands) → STEM LANES
 //   → SMOOTH → CHARACTER (saturation) → DENSITY (glue) → IMPACT (transients)
-//   → WIDTH (M/S) → balance → trim + fades → output gain → CLIP → limiter
+//   → balance → WIDTH (M/S) → trim + fades → output gain → CLIP → limiter
 //
 // Continuous params are slewed per block (~15 ms) for a zipperless console.
 //
@@ -420,16 +420,18 @@ export class MasterChain {
     this.sat.processBlock(L, R, start, len);
     this.comp.processBlock(L, R, start, len);
     this.trans.processBlock(L, R, start, len);
-    this.widthProc.processBlock(L, R, start, len);
 
-    // Balance trim last, so the correction acts directly on the delivered
-    // image rather than being diluted by downstream width processing.
+    // Balance ahead of WIDTH, so the mid and the side are split from a
+    // centred image. Behind it, the trim pulled bass that BASS MONO had just
+    // centred over to the other side, and a wider or narrower setting had
+    // already stretched or shrunk the lean it was measured to take out.
     const balDb = this.balance.current;
     if (Math.abs(balDb) > 0.001) {
       const gL = dbToLin(-balDb / 2);
       const gR = dbToLin(balDb / 2);
       for (let i = start; i < start + len; i++) { L[i] *= gL; R[i] *= gR; }
     }
+    this.widthProc.processBlock(L, R, start, len);
 
     this.applyTrimFades(L, R, start, len, positionSamples, spans, spanCount);
 
