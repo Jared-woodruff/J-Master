@@ -110,7 +110,8 @@ export async function launchApp({ port = 9235, width = 1440, height = 900, scale
     if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); return; }
     if (m.method === 'Runtime.exceptionThrown') problems.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
     if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') problems.push(m.params.args.map((a) => a.value ?? a.description ?? '').join(' '));
-    listeners.get(m.method)?.(m.params);
+    const listener = listeners.get(m.method);
+    if (typeof listener === 'function') listener(m.params);
   };
   const send = (method, params = {}) => {
     const id = ++seq;

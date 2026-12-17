@@ -424,7 +424,7 @@ drives the real app.
 The builds aren't code-signed yet, so Windows SmartScreen may warn on first
 launch: choose **More info**, then **Run anyway**.
 
-**Build from source** with Node 20 or newer:
+**Build from source** with Node 22.12 or newer:
 
 ```bash
 npm install
