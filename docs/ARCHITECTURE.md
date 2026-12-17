@@ -51,7 +51,7 @@ source fix (a silent side filled, an inverted side turned back)
 → SMOOTH (dynamic high-band tamer)
 → CHARACTER (4× oversampled saturation)
 → DENSITY (glue compressor) → IMPACT (transient shaper)
-→ WIDTH (tilted M/S, bass anchored) → balance trim
+→ balance trim → WIDTH (tilted M/S, bass anchored)
 → top and tail trim + fades → output gain
 → CLIP (optional peak clipper, 4× oversampled) → true-peak lookahead limiter
 ```

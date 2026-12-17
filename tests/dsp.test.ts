@@ -186,6 +186,35 @@ test('WIDTH: mono stays mono, bass mono empties the side below 140 Hz', () => {
   assert.ok(rmsDb(side, FS, side.length) < -45, `side at 60 Hz: ${rmsDb(side, FS, side.length).toFixed(1)} dB`);
 });
 
+test('BALANCE: a track that leans ends up centred, whatever BASS MONO and WIDTH are doing', () => {
+  // The whole image 3 dB to the left, as the IMAGE LEAN fix meets it.
+  const s = song(6);
+  const [gl, gr] = [dbToLin(-9 + 1.5), dbToLin(-9 - 1.5)];
+  for (let i = 0; i < s.l.length; i++) { s.l[i] *= gl; s.r[i] *= gr; }
+  const lean = rmsDb(s.l) - rmsDb(s.r);
+  close(lean, 3, 0.3, 'the lean going in'); // the song has a little of its own
+  const cases: [string, Partial<ChainParams>][] = [
+    ['on its own', {}], ['with BASS MONO', { bassMono: true }],
+    ['at WIDTH 50%', { width: 0.5 }], ['at WIDTH 85%', { width: 0.85 }], ['at WIDTH 200%', { width: 2 }],
+  ];
+  for (const [what, extra] of cases) {
+    const out = runChain(s, { balanceDb: lean, ...extra }, 4096, false);
+    close(rmsDb(out.l) - rmsDb(out.r), 0, 0.1, `left minus right, ${what}`);
+  }
+});
+
+test('BALANCE: the trim moves the image, and BASS MONO keeps the bass in the middle', () => {
+  const lean = (freq: number, p: Partial<ChainParams>) => {
+    const tone = sine(freq, 2, FS, -12);
+    const out = runChain({ l: tone, r: new Float32Array(tone) }, { balanceDb: 3, ...p }, 4096, false);
+    return toneDb(out.r, freq, FS, FS, tone.length) - toneDb(out.l, freq, FS, FS, tone.length);
+  };
+  close(lean(5000, {}), 3, 0.02, '5 kHz');
+  close(lean(50, {}), 3, 0.02, '50 Hz');
+  close(lean(5000, { bassMono: true }), 3, 0.05, '5 kHz with BASS MONO');
+  close(lean(50, { bassMono: true }), 0, 0.1, '50 Hz with BASS MONO');
+});
+
 test('fades: start silent, end silent, unity between', () => {
   assert.equal(fadeGainAt(0, 2, 3, 'smooth', 'smooth', 60), 0);
   assert.equal(fadeGainAt(60, 2, 3, 'smooth', 'smooth', 60), 0);

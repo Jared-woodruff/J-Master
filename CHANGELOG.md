@@ -2,9 +2,15 @@
 
 ## 3.0.2
 Text and controls that were cut off, found by measuring every window
-width from 720 to 1440 px.
+width from 720 to 1440 px, and a fix for tracks that lean to one side.
 
 ### Fixed
+- **A track that leans comes back to the centre, bass included.** With
+  BASS MONO on, the BALANCE trim came after it and pulled the freshly
+  centred bass to the other side, by as much as the track had leaned.
+  DIAG's one-click fixes turn both on together. With WIDTH away from 100%
+  the trim also stopped short or went too far. BALANCE now comes before
+  both. Masters with BALANCE at 0 come out the same to the sample.
 - **Nothing hangs over the window's edge.** Below about 1000 px the title
   bar stretched the whole app wider than its window, which put the close
   button and part of EXPORT out of reach. Everything now fits down to the
