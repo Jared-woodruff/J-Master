@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+Text and controls that were cut off, found by measuring every window
+width from 720 to 1440 px.
+
+### Fixed
+- **Nothing hangs over the window's edge.** Below about 1000 px the title
+  bar stretched the whole app wider than its window, which put the close
+  button and part of EXPORT out of reach. Everything now fits down to the
+  smallest window, 720 px.
+- **OUTPUT shows its whole landing line.** In windows between 1080 and
+  1280 px the true peak at the end of it was cut off. And before THIS
+  TRACK and OUTPUT get too narrow for their controls they now stack, with
+  OUTPUT on top: the fade curve buttons used to run across it.
+- **BATCH shows each result whole.** Loudness, steps and errors were cut
+  to a few letters. They have a column of their own now, and the progress
+  bar sits there while a track renders.
+- **A track tried again shows its progress.** When MASTER ALL took up a
+  track that had failed, the old error stayed up until it was done.
+- **Long lines wrap inside their sheet**: AUTO's reasons, the advice when
+  an MP3 or Opus file overshoots the ceiling, the names of extra files,
+  and the ALBUM sheet's subtitle. A queue too long for a CD no longer
+  pushes text out of that sheet either.
+- **How much a trim keeps stays in view** above the waveform in a narrow
+  window.
+
 ## 3.0.1
 A code review of all of 3.0.0, and a polish pass over every screen at
 three window sizes in both themes.

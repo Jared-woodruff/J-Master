@@ -3,6 +3,7 @@
 import { useStore, encodeOptionsFrom, findPreset, consoleMatchesPreset } from '../state/store';
 import { MetaFields } from './MetaFields';
 import { FormatPicker } from './FormatPicker';
+import { Phrases } from './Phrases';
 import { effectiveBitDepth, effectiveRate } from '../audio/encode';
 import { PRESETS } from '../audio/dsp/params';
 import { lufsText } from '../lib/level-text';
@@ -59,9 +60,7 @@ export function BatchDialog() {
 
         <div>
           <div className="display dtitle">Batch master</div>
-          <div className="spec dsub" title={subtitle}>
-            {subtitle}
-          </div>
+          <div className="spec dsub"><Phrases text={subtitle} /></div>
         </div>
 
         <div className="drow">
@@ -102,7 +101,7 @@ export function BatchDialog() {
                 <button className="breorder" disabled={running || idx === items.length - 1} aria-label={`Move ${it.name} down`}
                   onClick={() => useStore.getState().moveBatchItem(it.id, 1)} title="Move down">▼</button>
               </span>
-              <span className="spec" style={{ width: 22 }}>{(idx + 1).toString().padStart(2, '0')}</span>
+              <span className="spec" style={{ width: 22, flex: 'none' }}>{(idx + 1).toString().padStart(2, '0')}</span>
               <span
                 role="img" aria-label={statusWord(it.status)}
                 className={`lamp ${
@@ -110,14 +109,6 @@ export function BatchDialog() {
                 }`}
               />
               <span className="bname" title={it.name}>{it.name}</span>
-              <span className="spec bphase" title={it.error ?? it.outPath}
-                style={it.error ? { color: 'var(--fault-500)' } : it.phase.includes('SHORT') ? { color: 'var(--text-warn)' } : undefined}>
-                {it.status === 'done' && it.outLufs !== undefined
-                  ? lufsText(it.outLufs)
-                  : it.error
-                    ? it.error
-                    : it.phase}
-              </span>
               <select
                 className="bselect"
                 // A preset that no longer exists reads as what it now is: the console.
@@ -136,9 +127,17 @@ export function BatchDialog() {
                   {PRESETS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </optgroup>
               </select>
-              {/* A fixed slot, so every row's select and meter line up with or without a chip. */}
-              <span className="bfixslot">
-                {it.scanned && it.fixes && it.fixes.length > 0 && it.status === 'pending' && (
+              {/* Where the track stands, in one fixed column: the fixes on offer
+                  while it waits, the step over its bar while it renders, then
+                  what came out (or why nothing did). */}
+              <div className="bstate">
+                {it.error ? (
+                  <span className="spec bphase fault">{it.error}</span>
+                ) : it.status === 'done' && it.outLufs !== undefined ? (
+                  <span className={`spec bresult ${it.phase.includes('SHORT') ? 'warn' : ''}`} title={it.outPath}>
+                    {lufsText(it.outLufs)}
+                  </span>
+                ) : it.status === 'pending' && it.scanned && it.fixes && it.fixes.length > 0 ? (
                   <button
                     className={`bfix ${it.fixesEnabled ? 'on' : ''}`} aria-pressed={it.fixesEnabled}
                     disabled={running}
@@ -148,13 +147,14 @@ export function BatchDialog() {
                     <span className={`lamp ${it.fixesEnabled ? 'warn' : ''}`} style={{ width: 6, height: 6 }} />
                     FIX {it.fixes.length}
                   </button>
+                ) : (
+                  <span className="spec bphase">{it.phase}</span>
                 )}
-              </span>
-              <div className="meter-track" style={{ width: 90, flex: 'none' }}>
-                <div
-                  className={`meter-fill ${it.status === 'failed' ? 'warn' : 'accent'}`}
-                  style={{ width: `${Math.round(it.pct * 100)}%` }}
-                />
+                {it.status === 'working' && (
+                  <div className="meter-track">
+                    <div className="meter-fill accent" style={{ width: `${Math.round(it.pct * 100)}%` }} />
+                  </div>
+                )}
               </div>
               <button className="bremove" disabled={running || assembling} aria-label={`Remove ${it.name} from the queue`}
                 title="Take this track out of the queue" onClick={() => removeBatchItem(it.id)}>×</button>
@@ -163,15 +163,18 @@ export function BatchDialog() {
         </div>
 
         <div className="drow" style={{ justifyContent: 'space-between' }}>
-          <span style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-            <span className="spec">{items.length} TRACKS · {done} DONE{failed ? ` · ${failed} FAILED` : ''}</span>
+          <span style={{ display: 'flex', gap: 10, alignItems: 'center', minWidth: 0 }}>
+            {/* Long counts wrap, rather than push MASTER ALL out of line. */}
+            <span className="spec" style={{ whiteSpace: 'normal', minWidth: 0 }}>
+              <Phrases text={`${items.length} TRACKS · ${done} DONE${failed ? ` · ${failed} FAILED` : ''}`} />
+            </span>
             <button className="btn btn-sm btn-secondary" disabled={running || items.length === 0}
               onClick={() => { useStore.getState().openBatch(false); useStore.getState().openAlbum(true); }}
               title="Assemble this queue into a CD image + CUE sheet">
               ALBUM / CD…
             </button>
           </span>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 8, flex: 'none' }}>
             {!running && <button className="btn btn-secondary" onClick={() => openBatch(false)}>CLOSE</button>}
             {running ? (
               <button className="btn btn-secondary" onClick={cancelBatch}>STOP AFTER CURRENT</button>

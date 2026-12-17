@@ -2836,7 +2836,8 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
         const src = batchSources.get(id);
         if (!src) { patch(id, { status: 'failed', phase: 'FAILED', error: 'ITS FILE IS NO LONGER IN THE QUEUE' }); continue; }
         try {
-          patch(id, { status: 'working', phase: 'READING', pct: 0.02 });
+          // Tried again: what stopped it last time no longer stands.
+          patch(id, { status: 'working', phase: 'READING', pct: 0.02, error: undefined });
           const audio = await itemAudio(get(), src, () => patch(id, { phase: 'DECODING', pct: 0.06 }));
           const { l, r, durationSec } = audio;
 

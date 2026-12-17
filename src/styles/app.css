@@ -2,8 +2,11 @@
 
 .app {
   display: grid;
-  /* minmax(0, …): the middle row takes what's left and scrolls inside,
-     so a tall start screen can't push the status bar off a short window. */
+  /* minmax(0, …) both ways: the middle row takes what's left and scrolls
+     inside, so a tall start screen can't push the status bar off a short
+     window; and no row's contents can stretch the page past the window's
+     edge, with EXPORT and the close button on the wrong side of it. */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 40px minmax(0, 1fr) 26px;
   height: 100%;
 }
@@ -31,10 +34,12 @@
   flex: none;
 }
 .titlebar .wordmark .sub { color: var(--text-spec); }
-@media (max-width: 860px) {
+/* With a track loaded the bar needs 994 px for everything it says, 846
+   without the tagline and 643 without the house name too. */
+@media (max-width: 1000px) {
   .titlebar .wordmark .sub { display: none; }
 }
-@media (max-width: 700px) {
+@media (max-width: 860px) {
   .titlebar .rev { display: none; }
 }
 .titlebar-spacer { flex: 1; }
@@ -60,8 +65,10 @@
 }
 .titlemenu button:hover { background: var(--surface-inset); color: var(--text-body); }
 .titlemenu button:active { transform: translateY(var(--press-shift)); }
-.titlebar .rev { margin-right: var(--space-3); }
-.winbtns { display: flex; height: 100%; -webkit-app-region: no-drag; app-region: no-drag; }
+/* Should the words ever run longer than that, these give way: never the
+   window's own buttons. */
+.titlebar .rev { margin-right: var(--space-3); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.winbtns { display: flex; flex: none; height: 100%; -webkit-app-region: no-drag; app-region: no-drag; }
 .winbtn {
   width: 46px;
   height: 100%;
@@ -122,7 +129,8 @@
   background: var(--fill-primary);
   color: var(--fill-primary-text);
 }
-@media (max-width: 860px) {
+/* Everything in the bar needs 911 px. */
+@media (max-width: 920px) {
   .statusbar .hide-narrow { display: none; }
 }
 
@@ -215,11 +223,11 @@
   min-height: 22px;
   flex: none;
 }
-.wavehead-status {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+/* Short of room, the source's own reading gives way (the header above
+   repeats most of it), never how much the trim keeps. */
+.wavehead-status { min-width: 0; display: flex; gap: var(--space-2); }
+.wavehead-status > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.wavehead-status > .keeps { flex: none; }
 .wavehead-status.busy { color: var(--text-accent); }
 .waveframe {
   flex: 1;
@@ -526,18 +534,8 @@
   text-overflow: ellipsis;
 }
 /* Hint captions run tighter than labels so they fit whole in a cell. */
-.knobcell > .spec:not(.klabel) { letter-spacing: 0.05em; }
+.knobcell > .spec:not(.klabel) { letter-spacing: 0.04em; }
 
-/* The console's own width (not the window's) decides what to shed:
-   first the hint captions (before they truncate), then the row folds. */
-@container (max-width: 780px) {
-  .knobcell > .spec:not(.klabel) { display: none; }
-}
-@container (max-width: 560px) {
-  .knobrow { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .subrow { grid-template-columns: 1fr; }
-  .stemrow .stemhint { display: none; }
-}
 .knobcell .klabel { font-size: 10px; }
 .knobcell .kvalue {
   font-family: var(--font-mono); font-size: 12px; color: var(--text-body); cursor: text;
@@ -578,6 +576,30 @@
 .stemrow .stemhint { margin-left: auto; text-align: right; font-size: 8.5px; max-width: 300px; white-space: normal; text-wrap: balance; line-height: 1.5; }
 /* RESTORE is a different kind of control from the four trims: set apart. */
 .stemrow .knobcell.restore { margin-left: var(--space-2); border-left: 1px solid var(--border-mid) !important; padding-left: 12px; }
+
+/* The console's own width (not the window's) decides what to shed: first
+   the hint captions (before they truncate), and the landing line sets
+   tighter; then THIS TRACK and OUTPUT stack, before either gets narrower
+   than its controls, with the landing line on top where it stays in view;
+   then the knob row folds. Each step leaves 10 px to spare, because these
+   widths are taken before a scrollbar has its share. And all of it sits
+   below the rules it changes: a container query adds no weight of its own,
+   so above them it would lose. */
+@container (max-width: 816px) {
+  .knobcell > .spec:not(.klabel) { display: none; }
+}
+@container (660px < width <= 816px) {
+  .outputbox .estimate { font-size: 10px; letter-spacing: 0.04em; }
+}
+@container (max-width: 660px) {
+  .subrow { grid-template-columns: minmax(0, 1fr); reading-flow: grid-order; }
+  .subrow .outputbox { order: -1; }
+  .knobcell .klabel { letter-spacing: 0.06em; }
+}
+@container (max-width: 560px) {
+  .knobrow { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .stemrow .stemhint { display: none; }
+}
 
 /* advanced EQ drawer */
 .adveq {
@@ -883,9 +905,9 @@
   position: relative;
 }
 .dialog:focus { outline: none; }
-/* A sheet's subtitle is one spec line: long names end in an ellipsis
-   (the full text is in its tooltip) instead of crossing the frame. */
-.dialog .dsub { margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A sheet's subtitle is a spec line that wraps between its phrases when a
+   name makes it long. */
+.dialog .dsub { margin-top: 4px; white-space: normal; }
 .dialog input.invalid { border-color: var(--fault-500); }
 /* A path cut short keeps its end (the file name): the ellipsis goes left. */
 .path-tail { direction: rtl; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -907,8 +929,10 @@
 }
 .progress-track { height: 12px; border: 1px solid var(--border-mid); background: var(--surface-inset); position: relative; }
 .progress-fill { position: absolute; inset: 0; right: auto; background: var(--signal-500); transition: width 200ms var(--ease-mech); }
-/* A phrase that holds together: a wrap falls only between phrases. */
-.nw { white-space: nowrap; }
+/* A phrase that holds together: a wrap falls between phrases. One that is
+   longer than its whole line wraps inside itself rather than run out of
+   the box. */
+.nw { display: inline-block; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .statgrid { display: flex; flex-direction: column; gap: 6px; }
 /* KEYS: groups flow into up to two columns, never split across them. */
 .keycols { columns: 2 360px; column-gap: var(--space-6); margin-bottom: calc(-1 * var(--space-4)); }
@@ -940,9 +964,15 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Sized by what it says (nothing, while a track waits), so the name keeps the room. */
-.batchrow .bphase { flex: 0 1 auto; min-width: 0; max-width: 130px; text-align: right; overflow: hidden; text-overflow: ellipsis; }
-.batchrow .bname { min-width: 96px; }
+/* How a track stands: one column, the same width in every row, so names,
+   selects and states line up. It fits the longest step a render names and
+   any loudness; a failure's reason takes a second line. */
+.batchrow .bstate { flex: none; width: 140px; min-height: 22px; display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 4px; }
+.batchrow .bphase { font-size: 9.5px; letter-spacing: 0.06em; line-height: 1.3; }
+.batchrow .bphase.fault { color: var(--fault-500); text-align: right; white-space: normal; overflow-wrap: anywhere; text-wrap: balance; }
+.batchrow .bresult { color: var(--text-body); }
+.batchrow .bresult.warn { color: var(--text-warn); }
+.batchrow .bstate .meter-track { flex: none; width: 100%; height: 4px; border: none; }
 .batchrow .bselect {
   flex: none;
   width: 118px;
@@ -957,8 +987,6 @@
   padding: 0 4px;
 }
 .batchrow .bselect:hover { color: var(--text-body); border-color: var(--border-mid); }
-/* Holds the FIX chip, or the room for one: the select and meter stay in columns. */
-.batchrow .bfixslot { flex: none; width: 58px; display: flex; }
 .batchrow .bfix {
   flex: none;
   display: inline-flex;
@@ -1162,9 +1190,6 @@ kbd {
   white-space: nowrap;
 }
 .titlemenu .cmd { display: inline-flex; align-items: center; gap: 7px; }
-@media (max-width: 760px) {
-  .titlemenu .cmd kbd { display: none; }
-}
 .empty .keyhints { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; opacity: 0.75; white-space: normal; }
 
 /* ── tempo reading (half / double time) ─────────────────────────────── */
