@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.0.2
 Text and controls that were cut off, found by measuring every window
 width from 720 to 1440 px.
 
@@ -24,6 +24,11 @@ width from 720 to 1440 px.
   pushes text out of that sheet either.
 - **How much a trim keeps stays in view** above the waveform in a narrow
   window.
+
+### Under the hood
+- Dependency security: `glob`, `semver` and Electron's `asar` are held at
+  patched versions, and `npm audit` lists nothing.
+- The README names the right Node version for building it: 22.12 or newer.
 
 ## 3.0.1
 A code review of all of 3.0.0, and a polish pass over every screen at
