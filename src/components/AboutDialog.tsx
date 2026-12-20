@@ -188,9 +188,10 @@ export function AboutDialog() {
             ))}
           </div>
           <p className="about-note">
-            Every program file in a release is signed with this certificate. Windows may still call the
-            publisher unknown, because it doesn't know the JMW Software root by default. J-Master checks its
-            own updates against this key either way.
+            The installer, the portable app, the uninstaller, and J-Master with its libraries are signed
+            with this certificate. Microsoft's Direct3D compiler (d3dcompiler_47.dll) keeps Microsoft's own
+            signature. Windows may still call the publisher unknown, because it doesn't know the JMW
+            Software root by default. J-Master checks its own updates against this key either way.
           </p>
         </Section>
 
