@@ -19,8 +19,9 @@ lessons in the same file before touching any band processing.
 ## Practicalities
 
 - `npm run dev` for the browser-hosted renderer, `npm run dev:app` for the
-  full Electron shell. `npm run typecheck` and `npm test` must pass (CI runs
-  both, and the build).
+  full Electron shell. `npm run typecheck` and `npm test` must pass. CI runs
+  both, builds the app, packages it unsigned and smoke-tests it
+  (`scripts/smoke.mjs`), on x64 and on Windows on ARM.
 - State changes get a test too: `tests/store.test.ts` runs the real store
   under node (`tests/lib/store-harness.ts`).
 - Never let an automated run press a save or render button: it opens a
@@ -34,6 +35,9 @@ lessons in the same file before touching any band processing.
   contract). Anything that processes audio in only one of the two paths, or
   decides anything per processing block, will be declined.
 - One feature per PR, with the measurement in the description.
+- Releases are signed on the publisher's PC (`npm run release`), the only
+  place the signing key is. Your builds (`npm run dist`) come out unsigned,
+  and that's fine for trying them.
 
 ## License
 
