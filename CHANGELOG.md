@@ -1,5 +1,39 @@
 # Changelog
 
+## 3.0.3
+Electron 45 in place of Electron 42, which no longer gets security fixes.
+File dialogs now open where you left them, and long names show whole.
+
+### Fixed
+- **File dialogs open where you left them.** OPEN and BATCH's ADD TRACKS
+  start in the folder of the last track you loaded. Saving a master or a
+  project, and CHOOSE for an output folder, start where you last saved,
+  or beside your tracks until you have saved something. J-Master keeps
+  both folders when it closes. Without this, Electron 45 would open OPEN
+  in Downloads every time, which is where it opens the very first time.
+- **Saved files show their whole names.** After an export, SAVED and ALSO
+  SAVED cut a long name short. Names now wrap onto another line, and the
+  folder they went to has a line of its own, FOLDER. The ALBUM sheet's
+  IMAGE and CUE SHEET lines show their whole names too.
+- **Every preset shows its whole name and description.** In windows
+  1080 px and wider the PRESETS list cut off SOUTHERN ROCK, DUBSTEP /
+  BASS and ACOUSTIC / FOLK, and 17 of the 30 descriptions. The list is
+  30 px wider. With that, no text on the main screen is cut short at any
+  window width from 720 to 1440 px.
+
+### Under the hood
+- **Electron 45.8.2, with Chromium 156.** Electron 42, which 3.0.1 and
+  3.0.2 were built on, stopped getting security fixes on 21 October 2026.
+  Masters come out byte for byte the same as 3.0.2's: WAV, FLAC, MP3 and
+  Opus, checked on the same track.
+- M4A and Ogg Vorbis tracks load at their true length. The older decoders
+  added 13 to 20 ms to our test track.
+- React 19.3 and zustand 5.1.
+- Dependabot looks for dependency updates once a month and offers each
+  new Electron in a pull request of its own, so the app keeps to a
+  supported Electron.
+- 179 tests, 6 of them new for the folder memory.
+
 ## 3.0.2
 Text and controls that were cut off, found by measuring every window
 width from 720 to 1440 px, and a fix for tracks that lean to one side.
