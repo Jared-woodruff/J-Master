@@ -5,10 +5,13 @@ Signed builds, and an update check that trusts only the J-Master release
 key. The check stays off until you turn it on.
 
 ### New
-- **Signed by Jamware Records.** Every program file in a release carries
-  a Jamware Records signature and a timestamp: the installers, the
-  uninstaller, the portable apps, and the app with its libraries. The
-  README lists the certificate thumbprints to check a download against.
+- **Signed by Jamware Records.** The installers, the uninstaller, the
+  portable apps, and the app with its libraries carry a Jamware Records
+  signature and a timestamp. Microsoft's Direct3D compiler
+  (`d3dcompiler_47.dll`) keeps Microsoft's own signature, and the setup
+  helpers (NSIS plugins) that the downloads unpack while they run have
+  none of their own: the download's signature covers them. The README
+  lists the certificate thumbprints to check a download against.
 - **An update check, off until you turn it on.** Click the version in the
   title bar for About, then CHECK DAILY or CHECK NOW. A check is one
   request to GitHub for the latest release's file list. Nothing about you

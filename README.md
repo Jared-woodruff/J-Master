@@ -423,13 +423,21 @@ drives the real app.
 [latest release](https://github.com/Jared-woodruff/J-Master/releases/latest).
 
 <a id="verify"></a>
-**Every program file in a release is signed** by Jamware Records, with a
-certificate from JMW Software's own certificate authority:
+**Releases are signed** by Jamware Records: the installers and portable
+apps you download, and J-Master inside them with its libraries and its
+uninstaller. The certificate comes from JMW Software's own certificate
+authority:
 
 | Certificate | SHA-1 thumbprint |
 |---|---|
 | Jamware Records (signs the builds) | `8B7DB0092780E002ACD87FB8F457E82480361760` |
 | JMW Software Root CA | `6070EE306D6D56AD566179473E676D1EEDE27F71` |
+
+Inside a download, two kinds of file aren't signed by Jamware Records.
+Microsoft's Direct3D compiler (`d3dcompiler_47.dll`) keeps Microsoft's
+own signature. The setup helpers (NSIS plugins) that the installers and
+portable apps unpack to a temporary folder while they run have no
+signature of their own; the download's signature covers them.
 
 Windows doesn't know the JMW Software root, so SmartScreen may still warn
 on first launch (choose **More info**, then **Run anyway**) and the
