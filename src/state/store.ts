@@ -230,7 +230,7 @@ function busyWith(s: JMasterState): string | null {
 
 /** A sheet is up (DIAG holds back rather than open over it). */
 function sheetUp(s: JMasterState): boolean {
-  return s.keysOpen || s.albumOpen || !!s.masterItReport || s.matchOpen || s.repairOpen
+  return s.keysOpen || s.aboutOpen || s.albumOpen || !!s.masterItReport || s.matchOpen || s.repairOpen
     || s.batchOpen || s.exportOpen || s.paletteOpen;
 }
 
@@ -612,6 +612,8 @@ interface JMasterState extends TrackCorrections {
   /** Recently loaded audio files (Electron only: needs a filesystem path). */
   recentFiles: { name: string; path: string }[];
   keysOpen: boolean;
+  /** The About sheet: versions, updates, signing, report a problem. */
+  aboutOpen: boolean;
   /** The command palette (Ctrl+K). */
   paletteOpen: boolean;
   /** Front-cover art embedded into export tags (session + project file). */
@@ -822,6 +824,7 @@ interface JMasterState extends TrackCorrections {
   clearLoop(): void;
   pruneRecentFile(path: string): void;
   openKeys(open: boolean): void;
+  openAbout(open: boolean): void;
   openPalette(open: boolean): void;
   /** Downscales to ≤1000 px JPEG and stores it for embedding on export. */
   setCoverFromFile(file: File): Promise<void>;
@@ -1161,6 +1164,7 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
     loopEndSec: null,
     recentFiles: [],
     keysOpen: false,
+    aboutOpen: false,
     paletteOpen: false,
     coverArt: null,
     userPresets: [],
@@ -2416,6 +2420,10 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
 
     openKeys(open) {
       set({ keysOpen: open });
+    },
+
+    openAbout(open) {
+      set({ aboutOpen: open });
     },
 
     openPalette(open) {

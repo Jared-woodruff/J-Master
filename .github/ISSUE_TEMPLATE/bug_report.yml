@@ -1,0 +1,50 @@
+name: Report a problem
+description: Something in J-Master doesn't work the way it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. **Report a problem** in J-Master (About, or the command palette) opens this form with the two versions below already filled in.
+
+        There's no need to attach your music. Describing the file (format, rate, length) is usually enough, and anything you attach here is public.
+  - type: input
+    id: version
+    attributes:
+      label: J-Master version
+      description: Click the version in the title bar to see it.
+      placeholder: 3.1.0 · x64
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: Windows 11 (build 26100)
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen again
+      placeholder: |
+        1. Open a 48 kHz / 24-bit WAV
+        2. Pick the Loud preset
+        3. Export as FLAC
+  - type: textarea
+    id: audio
+    attributes:
+      label: The audio involved
+      description: Format, sample rate, bit depth and length of the track, and the export settings if it's about a master.
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Screenshots help; drag them in here.

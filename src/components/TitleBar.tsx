@@ -1,5 +1,6 @@
 import { Logo } from './Logo';
 import { useStore } from '../state/store';
+import { useUpdates } from '../state/updates';
 import { pickAndLoadFile } from '../lib/filepick';
 
 const bridge = (window as any).jmaster;
@@ -11,6 +12,10 @@ const bridge = (window as any).jmaster;
  */
 export function TitleBar({ sheetOpen = false }: { sheetOpen?: boolean }) {
   const loaded = useStore((s) => s.loaded);
+  const phase = useUpdates((s) => s.phase);
+  const latest = useUpdates((s) => s.latest);
+  const update = phase === 'available' || phase === 'downloading' || phase === 'ready';
+  const openAbout = () => useStore.getState().openAbout(true);
 
   return (
     <header className="titlebar">
@@ -37,7 +42,20 @@ export function TitleBar({ sheetOpen = false }: { sheetOpen?: boolean }) {
         </button>
       </nav>
       <div className="titlebar-spacer" />
-      <span className="spec rev">JMW Software · Rev {__APP_VERSION__.split('.').slice(0, 2).join('.')}</span>
+      <nav className="titleinfo" aria-label="About" inert={sheetOpen}>
+        {update && (
+          <button className="titlechip" onClick={openAbout}
+            aria-label={`${phase === 'ready' ? 'Ready' : 'Update'} ${latest}`}
+            title={`J-Master ${latest} is out, signed by Jamware Records · About`}>
+            <span className="lamp signal" />
+            <span className="chipword">{phase === 'ready' ? 'READY' : 'UPDATE'}</span>
+            {latest}
+          </button>
+        )}
+        <button className="spec rev" onClick={openAbout} title="About J-Master · updates · report a problem">
+          JMW Software · Rev {__APP_VERSION__.split('.').slice(0, 2).join('.')}
+        </button>
+      </nav>
       {/* Out of the tab order: Chromium gives initial focus to the first
           tabbable element when the window shows, and that was Minimize
           (a focus ring at startup, and Enter would minimize). The OS

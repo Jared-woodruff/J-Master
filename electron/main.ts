@@ -3,6 +3,7 @@ import { readFile, writeFile, appendFile, open, rename, unlink, access } from 'n
 import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 import { join, basename, extname, dirname, isAbsolute, resolve } from 'node:path';
 import { FolderMemory, isNetworkPath } from './folders';
+import { registerUpdates } from './updates';
 
 let win: BrowserWindow | null = null;
 /** A file handed to the app from outside (double-click, a second launch), until the window takes it. */
@@ -470,6 +471,9 @@ ipcMain.handle('jmaster:saveFileTo', async (_e, dir: string, name: string, data:
   savedHere.add(pathKey(full));
   return full;
 });
+
+// The update check, off until the person turns it on, and "Report a problem".
+registerUpdates({ isBusy: () => busyWith !== null, close: () => win?.close() });
 
 ipcMain.on('jmaster:window', (_e, action: string) => {
   if (!win) return;

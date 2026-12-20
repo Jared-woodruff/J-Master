@@ -5,6 +5,7 @@ import './styles/app.css';
 import { App } from './App';
 import { useStore, chainParamsFrom, reportHtml } from './state/store';
 import { engine } from './audio/engine';
+import { useUpdates } from './state/updates';
 import * as flac from './audio/flac';
 
 createRoot(document.getElementById('root')!).render(
@@ -18,6 +19,7 @@ createRoot(document.getElementById('root')!).render(
 // automated verification suite and power-user scripting.
 (window as any).__jmaster = {
   store: useStore,
+  updates: useUpdates,
   engine,
   chainParams: () => chainParamsFrom(useStore.getState()),
   flac,

@@ -1,0 +1,21 @@
+name: Suggest a feature
+description: Something that would make J-Master better for your music.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: What would you like J-Master to do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What it's for
+      description: What are you trying to get done, and how do you do it today?
+  - type: input
+    id: version
+    attributes:
+      label: J-Master version you use
+      placeholder: 3.1.0
