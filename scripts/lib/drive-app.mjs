@@ -8,7 +8,6 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import electronPath from 'electron';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -81,7 +80,10 @@ const OVERLAY = `(() => {
  */
 export async function launchApp({ port = 9235, width = 1440, height = 900, scale = 1.5, exe = null } = {}) {
   const profile = mkdtempSync(join(tmpdir(), 'jmaster-media-'));
-  const child = spawn(exe ?? electronPath, [
+  // Electron itself only for the build in this folder: since Electron 42 the
+  // first import downloads its binary, which a packaged exe never needs.
+  const bin = exe ?? (await import('electron')).default;
+  const child = spawn(bin, [
     ...(exe ? [] : ['.']), `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--mute-audio',
     '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
     '--disable-features=CalculateNativeWinOcclusion',

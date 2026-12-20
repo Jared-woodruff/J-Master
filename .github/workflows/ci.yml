@@ -39,6 +39,6 @@ jobs:
       - name: Package (unsigned, ${{ matrix.arch }})
         run: npx electron-builder --win --dir --${{ matrix.arch }}
       - name: Make the test song
-        run: node scripts/make-test-song.mjs
+        run: node scripts/make-test-song.mjs public/test-song.wav
       - name: Smoke test the packaged app
         run: node scripts/smoke.mjs --exe ${{ matrix.unpacked }}/J-Master.exe

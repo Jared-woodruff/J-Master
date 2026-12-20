@@ -5,7 +5,7 @@
 // sign-in page in GitHub's place, and a list signed by some other key must
 // all be refused. CI runs it on x64 and on Windows on ARM.
 //
-//   node scripts/make-test-song.mjs                       (once)
+//   node scripts/make-test-song.mjs public/test-song.wav  (once)
 //   node scripts/smoke.mjs [--exe path\to\J-Master.exe] [--signed <folder>]
 //
 // --signed: a folder holding a J-Master-release.json for a newer version,
@@ -28,7 +28,7 @@ const signedDir = opt('--signed') ? resolve(opt('--signed')) : null;
 const version = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
 const song = join(ROOT, 'public', 'test-song.wav');
 if (!existsSync(song)) {
-  console.error('No public/test-song.wav: run node scripts/make-test-song.mjs first.');
+  console.error('No public/test-song.wav: run node scripts/make-test-song.mjs public/test-song.wav first.');
   process.exit(2);
 }
 
