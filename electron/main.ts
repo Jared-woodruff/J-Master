@@ -2,6 +2,7 @@ import { app, BrowserWindow, Menu, ipcMain, dialog, shell, screen } from 'electr
 import { readFile, writeFile, appendFile, open, rename, unlink, access } from 'node:fs/promises';
 import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 import { join, basename, extname, dirname, isAbsolute, resolve } from 'node:path';
+import { FolderMemory, isNetworkPath } from './folders';
 
 let win: BrowserWindow | null = null;
 /** A file handed to the app from outside (double-click, a second launch), until the window takes it. */
@@ -18,7 +19,6 @@ let closeConfirmed = false;
 // launch arguments), or the folder it sits in.
 const granted = new Set<string>();
 const pathKey = (p: string) => resolve(p).toLowerCase();
-const isNetworkPath = (p: string) => /^[\\/]{2}/.test(p);
 
 function grantPath(p: string): void {
   if (typeof p !== 'string' || !isAbsolute(p)) return;
@@ -253,10 +253,18 @@ app.on('will-quit', () => {
 
 // ── IPC: file dialogs + window controls ───────────────────────────────
 
+const folders = new FolderMemory(() => join(app.getPath('userData'), 'folders.json'));
+
+/** A file name to save, in the folder saving starts in. */
+function inSaveFolder(name: string): string {
+  return (folders.start('save') ?? '') + safeName(name);
+}
+
 ipcMain.handle('jmaster:openFile', async () => {
   if (!win) return null;
   const res = await dialog.showOpenDialog(win, {
     title: 'Load track',
+    defaultPath: folders.start('open'),
     properties: ['openFile'],
     filters: [
       { name: 'Audio or project', extensions: [...AUDIO_EXTENSIONS, 'jmaster'] },
@@ -266,6 +274,7 @@ ipcMain.handle('jmaster:openFile', async () => {
   if (res.canceled || res.filePaths.length === 0) return null;
   const path = res.filePaths[0];
   grantPath(path);
+  folders.remember('open', dirname(path));
   const data = await readFile(path);
   return {
     name: basename(path),
@@ -285,11 +294,12 @@ ipcMain.handle('jmaster:saveProject', async (_e, defaultName: string, json: stri
   if (!win) return null;
   const res = await dialog.showSaveDialog(win, {
     title: 'Save project',
-    defaultPath: safeName(defaultName),
+    defaultPath: inSaveFolder(defaultName),
     filters: [{ name: 'J-Master project', extensions: ['jmaster'] }],
   });
   if (res.canceled || !res.filePath) return null;
   grantPath(res.filePath);
+  folders.remember('save', dirname(res.filePath));
   await writeFile(res.filePath, json, 'utf8');
   return res.filePath;
 });
@@ -406,11 +416,12 @@ ipcMain.handle('jmaster:saveFile', async (_e, defaultName: string, data: ArrayBu
   const ext = extname(defaultName).slice(1).toLowerCase();
   const res = await dialog.showSaveDialog(win, {
     title: ext === 'html' ? 'Save report' : 'Save master',
-    defaultPath: safeName(defaultName),
+    defaultPath: inSaveFolder(defaultName),
     filters: [SAVE_FILTERS[ext] ?? SAVE_FILTERS.wav],
   });
   if (res.canceled || !res.filePath) return null;
   grantPath(res.filePath);
+  folders.remember('save', dirname(res.filePath));
   await writeFile(res.filePath, Buffer.from(data));
   savedHere.add(pathKey(res.filePath));
   return res.filePath;
@@ -421,6 +432,7 @@ ipcMain.handle('jmaster:pickFiles', async () => {
   if (!win) return null;
   const res = await dialog.showOpenDialog(win, {
     title: 'Add tracks to batch',
+    defaultPath: folders.start('open'),
     properties: ['openFile', 'multiSelections'],
     filters: [
       { name: 'Audio', extensions: AUDIO_EXTENSIONS },
@@ -429,6 +441,7 @@ ipcMain.handle('jmaster:pickFiles', async () => {
   });
   if (res.canceled) return null;
   res.filePaths.forEach(grantPath);
+  if (res.filePaths.length > 0) folders.remember('open', dirname(res.filePaths[0]));
   return res.filePaths.map((p) => ({ name: basename(p), path: p }));
 });
 
@@ -441,10 +454,12 @@ ipcMain.handle('jmaster:chooseDirectory', async () => {
   if (!win) return null;
   const res = await dialog.showOpenDialog(win, {
     title: 'Choose output folder',
+    defaultPath: folders.start('save'),
     properties: ['openDirectory', 'createDirectory'],
   });
   if (res.canceled || res.filePaths.length === 0) return null;
   granted.add(pathKey(res.filePaths[0]));
+  folders.remember('save', res.filePaths[0]);
   return res.filePaths[0];
 });
 

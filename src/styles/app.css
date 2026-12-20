@@ -276,7 +276,8 @@
 /* ── lower deck ─────────────────────────────────────────────────────── */
 .deck {
   display: grid;
-  grid-template-columns: minmax(170px, 218px) minmax(0, 1fr) minmax(230px, 292px);
+  /* 248 px holds the longest built-in preset name and description whole. */
+  grid-template-columns: minmax(170px, 248px) minmax(0, 1fr) minmax(230px, 292px);
   border-top: 1px solid var(--border-hairline);
   min-height: 0;
 }

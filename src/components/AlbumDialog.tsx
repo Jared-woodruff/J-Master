@@ -1,9 +1,14 @@
 // ALBUM / CD — assemble the batch queue into a replication-ready package:
 // one 44.1 kHz / 16-bit image WAV with frame-aligned tracks, a CUE sheet
 // carrying CD-TEXT / ISRC / UPC, and a manifest. (Reorder tracks in BATCH.)
+import type { CSSProperties } from 'react';
 import { useStore, ean13, ISRC_RE } from '../state/store';
 import { useSheetFocus } from '../lib/use-sheet-focus';
 import { Phrases } from './Phrases';
+import { baseName } from '../state/files';
+
+/** A file name shown whole: wrapped onto a second line rather than cut. */
+const WHOLE_NAME: CSSProperties = { maxWidth: 300, whiteSpace: 'normal', textAlign: 'right' };
 
 export function AlbumDialog() {
   const open = useStore((s) => s.albumOpen);
@@ -141,9 +146,12 @@ export function AlbumDialog() {
 
         {result && (
           <div className="statgrid">
+            {/* The file names whole: OUTPUT above shows the folder they are in. */}
             <div className="row">
               <span className="spec">IMAGE</span><span className="leader" />
-              <span className="spec-value path-tail" style={{ maxWidth: 300 }} title={result.imagePath}><bdi>{result.imagePath}</bdi></span>
+              <span className="spec-value" style={WHOLE_NAME} title={result.imagePath}>
+                <Phrases text={baseName(result.imagePath)} />
+              </span>
             </div>
             <div className="row">
               <span className="spec">RUNTIME</span><span className="leader" />
@@ -151,7 +159,9 @@ export function AlbumDialog() {
             </div>
             <div className="row">
               <span className="spec">CUE SHEET</span><span className="leader" />
-              <span className="spec-value path-tail" style={{ maxWidth: 300 }} title={result.cuePath}><bdi>{result.cuePath}</bdi></span>
+              <span className="spec-value" style={WHOLE_NAME} title={result.cuePath}>
+                <Phrases text={baseName(result.cuePath)} />
+              </span>
             </div>
           </div>
         )}

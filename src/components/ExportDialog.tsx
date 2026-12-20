@@ -7,6 +7,7 @@ import { FormatPicker } from './FormatPicker';
 import { Phrases } from './Phrases';
 import { dbtpText, lufsText } from '../lib/level-text';
 import { useSheetFocus } from '../lib/use-sheet-focus';
+import { baseName, folderOf, isPath } from '../state/files';
 
 const ALL_FORMATS: ExportFormat[] = ['wav', 'flac', 'mp3', 'opus'];
 
@@ -231,10 +232,12 @@ export function ExportDialog() {
             <StatRow label="GAIN SOLVED" value={`${stats.appliedGainDb >= 0 ? '+' : ''}${stats.appliedGainDb.toFixed(2)} dB`} />
             <StatRow label="FORMAT" value={formatLine(stats)} />
             <StatRow label="SIZE" value={megabytes(stats.bytes)} />
-            {savedTo && <StatRow label="SAVED" value={savedTo} path />}
+            {/* The file names whole; the folder they share, cut from the left when long. */}
+            {savedTo && <StatRow label="SAVED" value={baseName(savedTo)} title={savedTo} />}
             {extrasSaved.map((p, i) => (
-              <StatRow key={p} label={i === 0 ? 'ALSO SAVED' : ''} value={p.split(/[\\/]/).pop() ?? p} />
+              <StatRow key={p} label={i === 0 ? 'ALSO SAVED' : ''} value={baseName(p)} title={p} />
             ))}
+            {savedTo && isPath(savedTo) && <StatRow label="FOLDER" value={folderOf(savedTo)} path />}
           </div>
         )}
 
@@ -332,18 +335,18 @@ export function ExportDialog() {
   );
 }
 
-function StatRow({ label, value, path = false, warn = false, note }: {
-  label: string; value: string; path?: boolean; warn?: boolean; note?: string;
+function StatRow({ label, value, path = false, warn = false, note, title }: {
+  label: string; value: string; path?: boolean; warn?: boolean; note?: string; title?: string;
 }) {
   return (
     <div className="row">
       <span className="spec">{label}</span>
       <span className="leader" />
       {path ? (
-        // A long path keeps its end, the file name, in view.
-        <span className="spec-value path-tail" title={value} style={{ maxWidth: 320 }}><bdi>{value}</bdi></span>
+        // A long path keeps its end in view.
+        <span className="spec-value path-tail" title={title ?? value} style={{ maxWidth: 320 }}><bdi>{value}</bdi></span>
       ) : (
-        <span className="spec-value"
+        <span className="spec-value" title={title}
           style={{ maxWidth: 360, whiteSpace: 'normal', textAlign: 'right', color: warn ? 'var(--text-warn)' : undefined }}>
           <Phrases text={note ? `${value} · ${note}` : value} />
         </span>

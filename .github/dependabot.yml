@@ -1,0 +1,45 @@
+# Version updates, looked for once a month. A release is only offered once
+# it is a week old, so a bad publish has time to be pulled first.
+#
+# Electron is a group of its own: a new major lands every 8 weeks and only
+# the newest 3 get fixes, so it needs a bump about twice a year, tested on
+# its own. Every other package comes in one pull request for its minor and
+# patch updates and one for its major updates.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      electron:
+        patterns:
+          - electron
+      npm-minor-and-patch:
+        patterns:
+          - "*"
+        exclude-patterns:
+          - electron
+        update-types:
+          - minor
+          - patch
+      npm-major:
+        patterns:
+          - "*"
+        exclude-patterns:
+          - electron
+        update-types:
+          - major
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns:
+          - "*"
