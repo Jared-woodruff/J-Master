@@ -29,12 +29,12 @@
   "devDependencies": {
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^4.4.0",
+    "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.8.2",
     "electron-builder": "^26.0.12",
     "esbuild": "^0.28.2",
-    "typescript": "^5.8.3",
-    "vite": "^7.3.8"
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
   },
   "build": {
     "appId": "au.com.jmwsoftware.jmaster",
