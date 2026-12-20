@@ -1,5 +1,47 @@
 # Changelog
 
+## 3.1.0
+Signed builds, and an update check that trusts only the J-Master release
+key. The check stays off until you turn it on.
+
+### New
+- **Signed by Jamware Records.** Every program file in a release carries
+  a Jamware Records signature and a timestamp: the installers, the
+  uninstaller, the portable apps, and the app with its libraries. The
+  README lists the certificate thumbprints to check a download against.
+- **An update check, off until you turn it on.** Click the version in the
+  title bar for About, then CHECK DAILY or CHECK NOW. A check is one
+  request to GitHub for the latest release's file list. Nothing about you
+  or your music is sent. A new version is offered only when that list is
+  signed by the Jamware Records key built into J-Master, and a download
+  is kept only when it matches the list byte for byte. INSTALL then runs
+  the installer; the portable app gets SHOW IN FOLDER. A download that
+  doesn't match is deleted, and a list signed by anyone else is ignored.
+  This holds on any Windows, whether or not it knows the certificate.
+- **About.** This build, the update check, who signs the builds, and the
+  Windows and engine versions, in one sheet.
+- **Report a problem.** Opens a new GitHub issue in your browser with
+  your J-Master and Windows versions filled in, and nothing else. It's in
+  About and in the command palette (Ctrl+K), along with About and both
+  update commands.
+
+### Under the hood
+- One script builds, signs and checks a release (`npm run release`). It
+  signs with the certificate in the publisher's own certificate store,
+  checks every signature, proves each installer and portable app holds
+  exactly the signed app, and signs the release's file list with the same
+  key. The private key never leaves that store.
+- CI now packages the app and smoke-tests it too, on x64 and on Windows
+  on ARM, so the ARM64 build is tested on ARM. The smoke test includes
+  the update check refusing a missing list, a Wi-Fi sign-in page and a
+  list signed by another key.
+- Vite 8 and TypeScript 7 build it.
+- The app no longer carries app-update.yml, a settings file for
+  electron-updater, which J-Master has never used.
+- Forms for reporting bugs and suggesting features on GitHub.
+- 198 tests, 19 of them new for the signed release list and the update
+  check.
+
 ## 3.0.3
 Electron 45 in place of Electron 42, which no longer gets security fixes.
 File dialogs now open where you left them, and long names show whole.

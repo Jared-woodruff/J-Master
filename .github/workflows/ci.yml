@@ -10,7 +10,18 @@ permissions:
 
 jobs:
   check:
-    runs-on: windows-latest
+    name: check (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+            unpacked: release/win-unpacked
+          - arch: arm64
+            runner: windows-11-arm
+            unpacked: release/win-arm64-unpacked
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -20,7 +31,14 @@ jobs:
       - run: npm ci
       - name: Typecheck
         run: npm run typecheck
-      - name: Tests (DSP, codecs, analysis, state)
+      - name: Tests (DSP, codecs, analysis, state, release list)
         run: npm test
       - name: Build
         run: npm run build
+      # Unsigned: releases are signed on the publisher's PC, where the key is.
+      - name: Package (unsigned, ${{ matrix.arch }})
+        run: npx electron-builder --win --dir --${{ matrix.arch }}
+      - name: Make the test song
+        run: node scripts/make-test-song.mjs public/test-song.wav
+      - name: Smoke test the packaged app
+        run: node scripts/smoke.mjs --exe ${{ matrix.unpacked }}/J-Master.exe

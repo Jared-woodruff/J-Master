@@ -1,7 +1,7 @@
 {
   "name": "j-master",
   "productName": "J-Master",
-  "version": "3.0.3",
+  "version": "3.1.0",
   "description": "J-Master: a mastering console for the AI music era. Load a track, shape it, ship it. By JMW Software for Jamware Records.",
   "author": "JMW Software (https://www.jmwsoftware.com.au)",
   "homepage": "https://www.jmwsoftware.com.au",
@@ -18,7 +18,8 @@
     "dist": "npm run build && electron-builder --win --x64",
     "dist:arm64": "npm run build && electron-builder --win --arm64",
     "typecheck": "tsc --noEmit",
-    "test": "node tests/run.mjs"
+    "test": "node tests/run.mjs",
+    "release": "pwsh -NoProfile -File scripts/release.ps1"
   },
   "dependencies": {
     "@breezystack/lamejs": "^1.2.7",
@@ -40,6 +41,7 @@
     "appId": "au.com.jmwsoftware.jmaster",
     "productName": "J-Master",
     "copyright": "Copyright © 2026 JMW Software / Jamware Records",
+    "publish": null,
     "directories": {
       "output": "release",
       "buildResources": "buildResources"
@@ -54,7 +56,20 @@
         "nsis",
         "portable"
       ],
-      "icon": "buildResources/icon.ico"
+      "icon": "buildResources/icon.ico",
+      "signExts": [
+        "ffmpeg.dll",
+        "dxcompiler.dll",
+        "vk_swiftshader.dll",
+        "vulkan-1.dll",
+        "_wer.dll"
+      ],
+      "signtoolOptions": {
+        "signingHashAlgorithms": [
+          "sha256"
+        ],
+        "rfc3161TimeStampServer": "http://timestamp.digicert.com"
+      }
     },
     "fileAssociations": [
       {

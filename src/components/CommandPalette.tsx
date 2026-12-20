@@ -3,6 +3,7 @@
 // each row shows the key that does the same thing.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../state/store';
+import { useUpdates } from '../state/updates';
 import { PRESETS, PLATFORMS } from '../audio/dsp/params';
 import { pickAndLoadFile } from '../lib/filepick';
 import { useSheetFocus } from '../lib/use-sheet-focus';
@@ -85,6 +86,11 @@ function commands(s: State): Command[] {
     { group: 'VIEW', label: 'Theme: plate (dark)', on: (st) => st.theme === 'plate', run: (st) => st.setTheme('plate') },
     { group: 'VIEW', label: 'Theme: paper (light)', on: (st) => st.theme === 'paper', run: (st) => st.setTheme('paper') },
     { group: 'VIEW', label: 'Keyboard shortcuts', keys: '?', run: (st) => st.openKeys(true) },
+
+    { group: 'HELP', label: 'About J-Master, updates and signing', run: (st) => st.openAbout(true) },
+    { group: 'HELP', label: 'Check for updates now', run: () => void useUpdates.getState().check(true) },
+    { group: 'HELP', label: 'Check for updates daily', on: () => useUpdates.getState().auto, run: () => useUpdates.getState().setAuto(!useUpdates.getState().auto) },
+    { group: 'HELP', label: 'Report a problem…', when: () => !!(window as any).jmaster?.reportProblem, run: () => (window as any).jmaster.reportProblem() },
   ];
   for (const p of PLATFORMS) {
     list.push({

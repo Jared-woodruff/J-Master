@@ -54,5 +54,22 @@ contextBridge.exposeInMainWorld('jmaster', {
     ipcRenderer.invoke('jmaster:chooseDirectory'),
   saveFileTo: (dir: string, name: string, data: ArrayBuffer): Promise<string> =>
     ipcRenderer.invoke('jmaster:saveFileTo', dir, name, data),
+  /** Versions and build, for the About sheet. */
+  about: (): Promise<unknown> => ipcRenderer.invoke('jmaster:about'),
+  /** Asks GitHub for the latest release's signed list; nothing else is sent. */
+  checkUpdate: (): Promise<unknown> => ipcRenderer.invoke('jmaster:checkUpdate'),
+  /** Downloads the newer build the last check found, and checks it against the signed list. */
+  downloadUpdate: (): Promise<unknown> => ipcRenderer.invoke('jmaster:downloadUpdate'),
+  cancelUpdate: (): void => ipcRenderer.send('jmaster:cancelUpdate'),
+  /** Runs the verified installer and closes the app. */
+  installUpdate: (): Promise<string> => ipcRenderer.invoke('jmaster:installUpdate'),
+  showUpdate: (): void => ipcRenderer.send('jmaster:showUpdate'),
+  onUpdateProgress: (cb: (p: { received: number; total: number }) => void): (() => void) => {
+    const listener = (_e: unknown, p: { received: number; total: number }) => cb(p);
+    ipcRenderer.on('jmaster:updateProgress', listener);
+    return () => { ipcRenderer.removeListener('jmaster:updateProgress', listener); };
+  },
+  /** Opens a new GitHub issue with the app and Windows versions filled in. */
+  reportProblem: (): void => ipcRenderer.send('jmaster:reportProblem'),
   platform: process.platform,
 });

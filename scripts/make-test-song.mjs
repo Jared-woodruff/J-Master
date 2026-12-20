@@ -14,6 +14,17 @@ const beat = 60 / BPM;
 
 function noteHz(semisFromA4) { return 440 * Math.pow(2, semisFromA4 / 12); }
 
+// The hats' noise comes from a seeded generator (mulberry32), so every run,
+// on any machine, writes the same file bit for bit: CI's smoke test then
+// measures the same song each time.
+let seed = 0x4a4d5354;
+function noise() {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
 // A minor-ish progression: Am, F, C, G (roots relative to A4)
 const chords = [
   [-24, -17, -12, -5], // A2 C3 E3 A3-ish voicing (A, E, A, C)
@@ -93,7 +104,7 @@ for (let i = 0; i < N; i++) {
   if (g.hat > 0) {
     for (const hs of [beatT - beat / 2]) {
       if (hs >= 0 && hs < 0.05) {
-        const n = (Math.random() * 2 - 1) * env(hs, 0.001, 0.02) * 0.16 * g.hat;
+        const n = (noise() * 2 - 1) * env(hs, 0.001, 0.02) * 0.16 * g.hat;
         l += n * 0.7; r += n * 1.0;
       }
     }

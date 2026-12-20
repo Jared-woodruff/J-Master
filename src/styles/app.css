@@ -34,13 +34,24 @@
   flex: none;
 }
 .titlebar .wordmark .sub { color: var(--text-spec); }
-/* With a track loaded the bar needs 994 px for everything it says, 846
-   without the tagline and 643 without the house name too. */
-@media (max-width: 1000px) {
+/* With a track loaded the bar needs 1011 px for everything it says, 862
+   without the tagline and 667 without the house name too. An update chip
+   (UPDATE 3.10.12 at its longest) needs 1152, 1004 and 804: below that it
+   keeps its lamp and version, and COMMANDS drops its CTRL K. */
+@media (max-width: 1016px) {
   .titlebar .wordmark .sub { display: none; }
 }
-@media (max-width: 860px) {
+@media (max-width: 868px) {
   .titlebar .rev { display: none; }
+}
+@media (max-width: 1160px) {
+  .titlebar:has(.titlechip) .wordmark .sub { display: none; }
+}
+@media (max-width: 1010px) {
+  .titlebar:has(.titlechip) .rev { display: none; }
+}
+@media (max-width: 810px) {
+  .titlebar:has(.titlechip) :is(.chipword, .titlemenu kbd) { display: none; }
 }
 .titlebar-spacer { flex: 1; }
 .titlemenu {
@@ -67,7 +78,37 @@
 .titlemenu button:active { transform: translateY(var(--press-shift)); }
 /* Should the words ever run longer than that, these give way: never the
    window's own buttons. */
-.titlebar .rev { margin-right: var(--space-3); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.titlebar .rev { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The version opens About; an update found by the (opt-in) check shows
+   beside it. Both click through the drag region. */
+.titleinfo {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  margin-right: var(--space-3);
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+.titleinfo button {
+  height: 26px;
+  padding: 0 8px;
+  white-space: nowrap;
+  transition: background var(--dur-fast) var(--ease-mech), color var(--dur-fast) var(--ease-mech);
+}
+.titleinfo button:hover { background: var(--surface-inset); color: var(--text-body); }
+.titleinfo button:active { transform: translateY(var(--press-shift)); }
+.titlechip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  color: var(--text-body);
+  border: 1px solid var(--signal-500);
+}
 .winbtns { display: flex; flex: none; height: 100%; -webkit-app-region: no-drag; app-region: no-drag; }
 .winbtn {
   width: 46px;
@@ -939,6 +980,16 @@
 .keycols { columns: 2 360px; column-gap: var(--space-6); margin-bottom: calc(-1 * var(--space-4)); }
 .keygroup { break-inside: avoid; padding-bottom: var(--space-4); }
 .statgrid .row { display: flex; align-items: baseline; }
+
+/* about */
+.about-section { display: flex; flex-direction: column; }
+.about-note { margin: 8px 0 0; font-size: 12px; line-height: 1.5; color: var(--text-secondary); max-width: 64ch; }
+.about-ok { color: var(--text-body); }
+.about-ok .lamp { margin-right: 4px; }
+.about-actions { margin-top: 12px; flex-wrap: wrap; }
+.about-actions .grow { flex: 1; }
+.about-thumb { font-family: var(--font-mono); letter-spacing: 0.04em; }
+.about-legal { color: var(--text-spec); }
 
 /* batch */
 .batchlist {

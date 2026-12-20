@@ -16,6 +16,8 @@ import { AlbumDialog } from './components/AlbumDialog';
 import { Toasts } from './components/Toasts';
 import { EmptyState } from './components/EmptyState';
 import { KeysDialog } from './components/KeysDialog';
+import { AboutDialog } from './components/AboutDialog';
+import { useUpdates } from './state/updates';
 import { CommandPalette } from './components/CommandPalette';
 import { FileDrop } from './components/FileDrop';
 import { Tooltip } from './components/Tooltip';
@@ -24,7 +26,7 @@ import { pickAndLoadFile } from './lib/filepick';
 type State = ReturnType<typeof useStore.getState>;
 
 const anySheetOpen = (s: State) =>
-  s.paletteOpen || s.keysOpen || s.albumOpen || !!s.masterItReport || s.matchOpen || s.repairOpen
+  s.paletteOpen || s.keysOpen || s.aboutOpen || s.albumOpen || !!s.masterItReport || s.matchOpen || s.repairOpen
   || s.diagOpen || s.batchOpen || s.exportOpen;
 
 /** What a closing window would abandon, in the words the close guard uses. */
@@ -43,6 +45,7 @@ const busyLabel = (s: State): string | null =>
 function closeTopSheet(s: State): boolean {
   if (s.paletteOpen) s.openPalette(false);
   else if (s.keysOpen) s.openKeys(false);
+  else if (s.aboutOpen) s.openAbout(false);
   else if (s.albumOpen) { if (s.albumAssembling === null) s.openAlbum(false); }
   else if (s.masterItReport) s.closeMasterItReport();
   else if (s.matchOpen) { if (!s.matchLoading) s.openMatch(false); }
@@ -197,6 +200,15 @@ export function App() {
     return useStore.subscribe(tell);
   }, []);
 
+  // The update check, only if the person turned it on: a few seconds after
+  // start (never in the way of opening a track), then hourly in case the app
+  // stays open past the day.
+  useEffect(() => {
+    const first = setTimeout(() => useUpdates.getState().checkIfDue(), 8000);
+    const hourly = setInterval(() => useUpdates.getState().checkIfDue(), 60 * 60 * 1000);
+    return () => { clearTimeout(first); clearInterval(hourly); };
+  }, []);
+
   // While a sheet is up, the console behind it is out of reach: no Tab
   // stops, no clicks, nothing for a screen reader to wander into. The
   // title bar stays live (the window still has to minimise and close).
@@ -242,6 +254,7 @@ export function App() {
       <MasterItReport />
       <AlbumDialog />
       <KeysDialog />
+      <AboutDialog />
       <CommandPalette />
       <FileDrop />
       <Toasts />

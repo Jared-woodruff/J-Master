@@ -49,7 +49,7 @@ Built by **[JMW Software](https://www.jmwsoftware.com.au)** for
   <tr>
     <td valign="top"><b>One render, every format</b><br/><sub>WAV, FLAC, MP3 and Ogg Opus at 44.1 or 48 kHz, with release tags, cover art and a spec-sheet report, several from a single pass.</sub></td>
     <td valign="top"><b>Whole albums</b><br/><sub>Drop a stack of tracks into BATCH, or assemble a CD image with a CUE sheet, ISRCs and CD-TEXT.</sub></td>
-    <td valign="top"><b>Local and open</b><br/><sub>No account, no upload, no cloud. GPL-3.0, with the DSP, sample-rate converter, FLAC encoder and Opus muxer written in this repo, and 179 tests on the real code.</sub></td>
+    <td valign="top"><b>Local and open</b><br/><sub>No account, no upload, no cloud. GPL-3.0, with the DSP, sample-rate converter, FLAC encoder and Opus muxer written in this repo, and 198 tests on the real code.</sub></td>
   </tr>
 </table>
 
@@ -387,8 +387,8 @@ this repo: no WASM blobs, no native modules. Deeper details live in
 <img src="docs/assets/banner-verification.svg" alt="07 Measured, not claimed: every number below came from the running app" width="880"/>
 
 Every claim here is measured, most of them on every commit: `npm test`
-runs 179 tests on the real DSP, export path, worklet, codecs, analysis and
-state, and the rest come from a scriptable hook (`window.__jmaster`) that
+runs 198 tests on the real DSP, export path, worklet, codecs, analysis,
+state and update check, and the rest come from a scriptable hook (`window.__jmaster`) that
 drives the real app.
 
 | Claim | Measured |
@@ -421,14 +421,48 @@ drives the real app.
 
 **Download** the installer or the portable build, for x64 or ARM64, from the
 [latest release](https://github.com/Jared-woodruff/J-Master/releases/latest).
-The builds aren't code-signed yet, so Windows SmartScreen may warn on first
-launch: choose **More info**, then **Run anyway**.
 
-**Build from source** with Node 22.12 or newer:
+<a id="verify"></a>
+**Every program file in a release is signed** by Jamware Records, with a
+certificate from JMW Software's own certificate authority:
+
+| Certificate | SHA-1 thumbprint |
+|---|---|
+| Jamware Records (signs the builds) | `8B7DB0092780E002ACD87FB8F457E82480361760` |
+| JMW Software Root CA | `6070EE306D6D56AD566179473E676D1EEDE27F71` |
+
+Windows doesn't know the JMW Software root, so SmartScreen may still warn
+on first launch (choose **More info**, then **Run anyway**) and the
+installer may call the publisher unknown. To check a download, right-click
+it and open **Properties** › **Digital Signatures**: the signer is
+Jamware Records, and its certificate's thumbprint is the one above. Or in
+PowerShell:
+
+```powershell
+(Get-AuthenticodeSignature .\J-Master-Setup-3.1.0-x64.exe).SignerCertificate.Thumbprint
+```
+
+The signatures use ML-DSA, a post-quantum algorithm. Windows 11 24H2 and
+later, updated since November 2025, can check them; older Windows lists
+the signature but can't check it. Anywhere, you can compare a file's
+SHA-256 (`Get-FileHash`) with the one GitHub shows beside it on the
+release page.
+
+**Updates.** J-Master can check for new versions by itself, but only once
+you turn it on: click the version in the title bar for About, then
+**CHECK DAILY**. A check is one request to GitHub for the latest release's
+file list, and sends nothing about you or your music. A new version is
+offered only when that list is signed by the Jamware Records key built
+into J-Master, and a download is kept only when it matches the list byte
+for byte, on any Windows, whether or not it knows the certificate. With
+the check off, nothing leaves your machine. **Report a problem**, in About,
+opens a GitHub issue with your J-Master and Windows versions filled in.
+
+**Build from source** with Node 24.8 or newer:
 
 ```bash
 npm install
-npm test           # 179 tests on the real DSP, codecs, analysis and state
+npm test           # 198 tests on the real DSP, codecs, analysis, state and update check
 npm run dev        # renderer in a browser (http://localhost:5183)
 npm run dev:app    # full Electron app against the Vite dev server
 npm run dist       # Windows x64 installer + portable exe → release/
