@@ -39,7 +39,7 @@ function Fail([string]$text) { throw "release: $text" }
 
 if (-not $Out) { $Out = Join-Path ([IO.Path]::GetTempPath()) "J-Master-$version-release" }
 $Out = [IO.Path]::GetFullPath($Out)
-if ($Out.StartsWith($repo, [StringComparison]::OrdinalIgnoreCase)) { Fail "choose an -Out folder outside the repository ($Out)" }
+if ("$Out\".StartsWith("$repo\", [StringComparison]::OrdinalIgnoreCase)) { Fail "choose an -Out folder outside the repository ($Out)" }
 if ((Test-Path -LiteralPath $Out) -and (Get-ChildItem -LiteralPath $Out -Force | Select-Object -First 1)) {
   Fail "$Out is not empty: choose another -Out, or empty it first"
 }

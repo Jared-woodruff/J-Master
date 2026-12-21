@@ -44,18 +44,18 @@ Built by **[JMW Software](https://www.jmwsoftware.com.au)** for
   <tr>
     <td width="33%" valign="top"><b>Exact loudness</b><br/><sub>Measure, gain, true-peak limit, verify. Every export lands on its target with the ceiling held, and the console says where before you render.</sub></td>
     <td width="33%" valign="top"><b>Every decision shown</b><br/><sub>AUTO masters in one click and prints its reasoning. One more click undoes all of it.</sub></td>
-    <td width="33%" valign="top"><b>Honest monitoring</b><br/><sub>Playback at the export's own gain. Split compare, loops over any stretch, loudness-matched bypass, mono and side checks, platform playback levels, a full meter rack.</sub></td>
+    <td width="33%" valign="top"><b>Honest monitoring</b><br/><sub>Playback at the export's own gain. Source and master on one timeline, a loudness-matched switch between them, loops over any stretch, mono and side checks, platform playback levels, a full meter rack.</sub></td>
   </tr>
   <tr>
     <td valign="top"><b>One render, every format</b><br/><sub>WAV, FLAC, MP3 and Ogg Opus at 44.1 or 48 kHz, with release tags, cover art and a spec-sheet report, several from a single pass.</sub></td>
     <td valign="top"><b>Whole albums</b><br/><sub>Drop a stack of tracks into BATCH, or assemble a CD image with a CUE sheet, ISRCs and CD-TEXT.</sub></td>
-    <td valign="top"><b>Local and open</b><br/><sub>No account, no upload, no cloud. GPL-3.0, with the DSP, sample-rate converter, FLAC encoder and Opus muxer written in this repo, and 198 tests on the real code.</sub></td>
+    <td valign="top"><b>Local and open</b><br/><sub>No account, no upload, no cloud. GPL-3.0, with the DSP, sample-rate converter, FLAC encoder and Opus muxer written in this repo, and 226 tests on the real code.</sub></td>
   </tr>
 </table>
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/01-console.png" alt="The console in the PLATE theme, playing with SPLIT compare"/></td>
+    <td width="50%"><img src="docs/screenshots/01-console.png" alt="The console in the PLATE theme, playing, with the source above the master"/></td>
     <td width="50%"><img src="docs/screenshots/05-paper.png" alt="The console in the PAPER theme"/></td>
   </tr>
   <tr>
@@ -109,8 +109,8 @@ dropped on the app's shortcut opens in it.
   <br/><sub>Pick a genre, tweak it (the rack marks it MODIFIED and offers REVERT), then keep it as your own.</sub>
 </p>
 
-Eight macro processors, tuned so that every knob does something musical and
-none of them can ruin your track:
+Eight macro processors, in the order the sound meets them, tuned so that
+every knob does something musical and none of them can ruin your track:
 
 | Macro | What it does |
 |---|---|
@@ -126,7 +126,12 @@ none of them can ruin your track:
 Thirty genre presets start you off. **AMOUNT** dials a preset in from none
 of it to 150%, **+ SAVE** keeps the console (macros, target, ceiling, genre)
 as a preset of your own, selectable per track in BATCH, and a pin keeps the
-ones you use at the top of the rack. Around the macros:
+ones you use at the top of the rack. The lamp over each dial switches that
+module out and back in, so you can hear what it alone is doing. Around the
+macros:
+
+- **CURVE:** what TONE, SHAPE, AIR, a MATCH and the EQ add up to, always on
+  show under the dials and worked out by the same filters the chain runs.
 
 - **LANES:** bass, drums, vocal and air trims of ±3 dB, built from shelves
   so a trim moves its band and never notches its neighbours.
@@ -134,16 +139,16 @@ ones you use at the top of the rack. Around the macros:
   check sheet finds where a source stops, and RESTORE grows a new top octave
   from the band below it, starting at the cut.
 - **Advanced EQ:** six bands, each a shelf, a bell, a high-pass or a
-  low-pass, acting on both channels, the MID only or the SIDE only. Drag the
-  handles over the live spectrum, or type frequency, gain and Q in the
-  band's inspector. The curve is drawn from the same filters the chain runs.
+  low-pass, acting on both channels, the MID only or the SIDE only. Click
+  the curve to open it, drag the handles over the live spectrum, or type
+  frequency, gain and Q in the band's inspector.
 - **CLIP:** an optional soft or hard peak clipper ahead of the limiter, 4×
   oversampled. It takes the tallest peaks so the limiter doesn't pump for
   them.
 - **A/B console slots** and full **undo and redo** (a step is undone in the
   slot it was made in).
 
-One box holds the fixes that belong to this track alone: top and tail
+One strip holds the fixes that belong to this track alone: top and tail
 **TRIM**, the fades and **BALANCE**. They never carry over to the next track
 or ride along in a preset. Click any knob's readout to type an exact value,
 hover one to learn what it does, or press <kbd>Ctrl</kbd>+<kbd>K</kbd> and
@@ -162,8 +167,8 @@ type what you want.
 <img src="docs/assets/banner-listen.svg" alt="03 Hear it honestly: split compare, loop, reference, monitor matrix, platform levels, vectorscope" width="880"/>
 
 <p align="center">
-  <img src="docs/media/split-loop.gif" alt="SPLIT stacks the source above the master; LOOP cycles the section under the playhead" width="880"/>
-  <br/><sub>SPLIT puts the source above the master on one timeline; LOOP cycles the section you're working on.</sub>
+  <img src="docs/media/split-loop.gif" alt="SPLIT slides the source and the master apart; LOOP cycles the section under the playhead" width="880"/>
+  <br/><sub>Grey is your source, orange is the master. SPLIT slides them apart; LOOP cycles the section you're working on.</sub>
 </p>
 
 <table>
@@ -175,16 +180,20 @@ type what you want.
 
 - **What you hear is the export's level.** Each time the console settles,
   the whole track is solved in the background and playback takes that gain.
-  The OUTPUT box shows where the master will land, and says so when a target
-  can't be reached under the ceiling.
-- **OUT** draws that master over the source as you adjust, and **SPLIT**
-  stacks the two so the difference is visible at a glance.
+  The line over EXPORT shows where the master will land, and says so when a
+  target can't be reached under the ceiling.
+- **Grey is the source, orange is the master**, everywhere. The waveform
+  shows both, one above the other, and redraws the master as you adjust.
+  **OUT** hides the master and **SPLIT** lays one over the other.
 - **LOOP** (<kbd>L</kbd>, or double-click the waveform) cycles the detected
-  section under the playhead, sample-seamless. <kbd>Shift</kbd>+drag loops
+  section under the playhead, sample-seamless. Click a section's tab to go
+  to its start. <kbd>Shift</kbd>+drag loops
   any stretch.
-- **REF** is a loudness-matched bypass: tap <kbd>R</kbd> to switch, hold it
-  for a momentary compare.
-- **LIM Δ** plays only what the limiter removes.
+- **SOURCE / MASTER** switches what you hear between the two at matched
+  loudness: click a side or tap <kbd>R</kbd>, or hold <kbd>R</kbd> for a
+  momentary compare.
+- **LIM Δ**, by the gain reduction meters, plays only what the limiter
+  removes.
 - **MON** folds to mono, solos the side, or plays one channel, and the
   meters read exactly what you hear.
 - **NORM** turns playback down as Spotify, Apple Music or YouTube would at
@@ -387,7 +396,7 @@ this repo: no WASM blobs, no native modules. Deeper details live in
 <img src="docs/assets/banner-verification.svg" alt="07 Measured, not claimed: every number below came from the running app" width="880"/>
 
 Every claim here is measured, most of them on every commit: `npm test`
-runs 198 tests on the real DSP, export path, worklet, codecs, analysis,
+runs 226 tests on the real DSP, export path, worklet, codecs, analysis,
 state and update check, and the rest come from a scriptable hook (`window.__jmaster`) that
 drives the real app.
 
@@ -470,7 +479,7 @@ opens a GitHub issue with your J-Master and Windows versions filled in.
 
 ```bash
 npm install
-npm test           # 198 tests on the real DSP, codecs, analysis, state and update check
+npm test           # 226 tests on the real DSP, codecs, analysis, state and update check
 npm run dev        # renderer in a browser (http://localhost:5183)
 npm run dev:app    # full Electron app against the Vite dev server
 npm run dist       # Windows x64 installer + portable exe → release/

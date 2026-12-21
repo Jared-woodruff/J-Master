@@ -48,6 +48,8 @@ export function ExportDialog() {
   const stopAudition = useStore((s) => s.stopAudition);
   const estimate = useStore((s) => s.masterEstimate);
   const solving = useStore((s) => s.previewPending);
+  const failed = useStore((s) => s.previewFailed);
+  const tooLong = useStore((s) => (s.source?.durationSec ?? 0) > 20 * 60);
   const repairing = useStore((s) => s.repairing !== null);
   const kept = useStore((s) => (s.trimStartSec > 0 || s.trimEndSec > 0) && s.source
     ? (s.trimEndSec > 0 ? s.trimEndSec : s.source.durationSec) - s.trimStartSec : 0);
@@ -56,6 +58,7 @@ export function ExportDialog() {
   const extrasSaved = useStore((s) => s.exportExtrasSaved);
   const toggleExportExtra = useStore((s) => s.toggleExportExtra);
 
+  const trackPath = useStore((s) => s.trackPath);
   const [fileName, setFileName] = useState('');
   // A name the user typed survives format changes (only its extension follows).
   const [nameTyped, setNameTyped] = useState(false);
@@ -71,7 +74,9 @@ export function ExportDialog() {
       : `${f.toUpperCase()} ${effectiveBitDepth(o) === 32 ? '32F' : effectiveBitDepth(o)}`;
   };
 
-  // A new track, or the sheet opening again: the name starts over. (Both in
+  // A new track, or the sheet opening again: the name starts over. (Not a
+  // drift repair landing: that is the same track, and the name may be typed
+  // by then. Both in
   // one step: clearing "typed" on its own left the last track's name in the
   // field, because the rename below still saw the old flag.)
   useEffect(() => {
@@ -79,7 +84,8 @@ export function ExportDialog() {
     setNameTyped(false);
     setFileName(masterFileName(source.name, encodeOptionsFrom(useStore.getState())));
     setTitle(source.name.replace(/\.[^.]+$/, ''));
-  }, [open, source]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, source?.name, trackPath]);
 
   useEffect(() => {
     if (!open || !source) return;
@@ -186,7 +192,9 @@ export function ExportDialog() {
                 <span className="leader" />
                 <span className="spec-value">
                   {repairing ? 'WAITING FOR THE DRIFT REPAIR'
-                    : !estimate || solving ? 'SOLVING…'
+                    : solving ? 'SOLVING…'
+                    : failed ? 'COULDN’T SOLVE AHEAD · THE EXPORT SOLVES FOR ITSELF'
+                    : !estimate ? (tooLong ? 'SOLVED AS IT RENDERS' : 'SOLVING…')
                     : !estimate.measured ? 'TOO QUIET TO MEASURE · UNITY GAIN'
                     : !estimate.reached
                       ? `${estimate.lufs.toFixed(1)} LUFS · ${(targetLufs - estimate.lufs).toFixed(1)} LU SHORT OF TARGET UNDER ${ceilingDb.toFixed(1)} dBTP`

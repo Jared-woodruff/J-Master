@@ -26,7 +26,7 @@ class Rig {
   out: number[] = [];
   outR: number[] = [];
   send(msg: Record<string, unknown>) { this.proc.port.onmessage!({ data: msg }); }
-  load(l: Float32Array, r = new Float32Array(l)) {
+  load(l: Float32Array, r: Float32Array = new Float32Array(l)) {
     this.send({ type: 'load', l: l.buffer.slice(0), r: r.buffer.slice(0) });
   }
   params(p: Partial<ChainParams> = {}) {
@@ -55,6 +55,14 @@ function onsets(x: number[], gapMs = 5): number[] {
   }
   return found;
 }
+
+/** The largest jump from one sample to the next: what a click is made of. */
+function biggestStep(x: number[]): number {
+  let step = 0;
+  for (let i = 1; i < x.length; i++) step = Math.max(step, Math.abs(x[i] - x[i - 1]));
+  return step;
+}
+const peak = (x: number[]) => x.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
 
 test('metronome: every beat clicks, on the beat, through block edges', () => {
   for (const [bpm, firstBeat] of [[128, 0.1234], [127.98, 0], [93, 0.2071]] as const) {
@@ -104,7 +112,9 @@ test('seek: nothing of the place just left is heard', () => {
   rig.out = [];
   rig.send({ type: 'play' });
   rig.run(0.2);
-  assert.equal(Math.max(...rig.out.map(Math.abs)), 0);
+  // The tone goes down over 240 samples (never a cut); after that, nothing of it.
+  assert.ok(biggestStep(rig.out) < 0.05, 'it goes without a click');
+  assert.equal(peak(rig.out.slice(384)), 0);
 });
 
 test('seek: the sound comes up without a step', () => {
@@ -209,4 +219,92 @@ test('the end: the stop is reported at once, where it stopped', () => {
   assert.ok(next, 'a meter frame follows');
   assert.equal(next.playing, false);
   assert.equal(next.playhead, 1.5 * FS);
+});
+
+// A 60 Hz tone at −6 dBFS moves 0.004 a sample; a cut on its crest moves 0.5.
+// Ramped over 5 ms, the whole way down is still under 0.01 a sample.
+const NO_CLICK = 0.012;
+
+test('transport: pausing, resuming, stopping and seeking never cut the sound', () => {
+  // Every phase of the wave: the cut that clicks is the one off a crest.
+  for (let phase = 0; phase < 4; phase++) {
+    const rig = new Rig();
+    rig.load(sine(60, 8, FS, -6));
+    rig.params();
+    rig.send({ type: 'play' });
+    rig.run(0.5 + phase * 0.0042);
+    for (const msg of [
+      { type: 'pause' }, { type: 'play' }, { type: 'seek', sample: 3.004 * FS }, { type: 'pause' },
+      { type: 'seek', sample: 1.002 * FS }, { type: 'play' }, { type: 'stop' }, { type: 'play' },
+    ]) {
+      rig.send(msg);
+      rig.run(0.1 + phase * 0.0042);
+    }
+    const step = biggestStep(rig.out);
+    assert.ok(step < NO_CLICK, `phase ${phase}: largest step ${step.toFixed(4)}`);
+    assert.ok(peak(rig.out.slice(-2000)) > 0.45, 'and it plays on at full level');
+  }
+});
+
+test('transport: a pause holds its place, and playing on picks up from there', () => {
+  const rig = new Rig();
+  rig.load(sine(60, 8, FS, -6));
+  rig.params();
+  rig.send({ type: 'play' });
+  rig.run(1);
+  rig.send({ type: 'pause' });
+  rig.run(0.2);
+  const at = rig.lastMeters();
+  assert.equal(at.playing, false);
+  assert.ok(Math.abs(at.playhead - FS) <= 512, `paused where it was asked to (${at.playhead})`);
+  assert.equal(peak(rig.out.slice(-4000)), 0, 'silent while paused');
+  rig.send({ type: 'play' });
+  rig.run(0.5);
+  assert.ok(Math.abs(rig.lastMeters().playhead - (at.playhead + 0.5 * FS)) <= 1200);
+});
+
+test('listening: REF, the monitor, LIM Δ and BASS MONO switch without a click', () => {
+  const l = sine(60, 12, FS, -9), r = sine(60, 12, FS, -14, 1.1);
+  for (const [name, on] of [
+    ['REF', { bypass: true }],
+    ['LIM Δ', { limiterDelta: true }],
+    ['MONO', { monitor: 'mono' }],
+    ['SIDE', { monitor: 'side' }],
+    ['BASS MONO', { bassMono: true }],
+    ['PHASE FIX', { sourceFix: 'flip' }],
+  ] as [string, Partial<ChainParams>][]) {
+    const rig = new Rig();
+    rig.load(l, r);
+    // Shaped and widened: REF skips all of it, and must not come back to a stale filter.
+    const base: Partial<ChainParams> = { outputGainDb: 0, tone: 0.5, width: 1.5 };
+    rig.params(base);
+    rig.send({ type: 'play' });
+    rig.run(1.0);
+    for (let k = 0; k < 6; k++) {
+      rig.params(k % 2 ? base : { ...base, ...on });
+      rig.run(0.25 + k * 0.0021);
+    }
+    const step = Math.max(biggestStep(rig.out), biggestStep(rig.outR));
+    assert.ok(step < NO_CLICK * 2, `${name}: largest step ${step.toFixed(4)}`);
+  }
+});
+
+test('frames say how many transport messages they come after', () => {
+  const rig = new Rig();
+  rig.load(sine(440, 4, FS, -12));
+  rig.params();
+  rig.run(0.05);
+  assert.equal(rig.lastMeters().acks, 1, 'the load');
+  rig.send({ type: 'play' });
+  rig.run(0.05);
+  assert.equal(rig.lastMeters().acks, 2);
+  rig.proc.port.sent.length = 0;
+  rig.send({ type: 'pause' });
+  rig.send({ type: 'seek', sample: FS });
+  rig.run(0.05);
+  const frames = rig.proc.port.sent.filter((m) => m.type === 'meters');
+  // Never the new count with the old state, or the store would take it as news.
+  for (const m of frames) if (m.acks === 4) assert.equal(m.playing, false);
+  assert.equal(frames.at(-1).acks, 4);
+  assert.equal(frames.at(-1).playhead, FS);
 });

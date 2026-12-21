@@ -166,7 +166,7 @@ export function BatchDialog() {
           <span style={{ display: 'flex', gap: 10, alignItems: 'center', minWidth: 0 }}>
             {/* Long counts wrap, rather than push MASTER ALL out of line. */}
             <span className="spec" style={{ whiteSpace: 'normal', minWidth: 0 }}>
-              <Phrases text={`${items.length} TRACKS · ${done} DONE${failed ? ` · ${failed} FAILED` : ''}`} />
+              <Phrases text={`${items.length} ${items.length === 1 ? 'TRACK' : 'TRACKS'} · ${done} DONE${failed ? ` · ${failed} FAILED` : ''}`} />
             </span>
             <button className="btn btn-sm btn-secondary" disabled={running || items.length === 0}
               onClick={() => { useStore.getState().openBatch(false); useStore.getState().openAlbum(true); }}

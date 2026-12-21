@@ -108,7 +108,7 @@ try {
     await sleep(200);
     await app.move(wf.left + wf.width * 0.62, wf.top + wf.height + 60, 900);
     await sleep(3000);
-    encodeGif(await stop(), 'drop', { crop: { x: 0, y: 0, width: app.width, height: app.height }, hold: 0.1 });
+    encodeGif(await stop(), 'drop', { crop: { x: 0, y: 0, width: app.width, height: app.height }, fps: 10, maxWidth: 1000, hold: 0.1 });
   } else {
     await app.dropFiles([song], dz.x, dz.y, { ms: 200 });
     await waitForAnalysis(app);
@@ -120,7 +120,7 @@ try {
   if (want('split')) {
     // OUT's master preview renders before the take, so the scene is SPLIT
     // and LOOP rather than a progress label.
-    await app.store(`(st().applyPreset('synthwave'), st().setProcessedView(true), 1)`);
+    await app.store(`(st().applyPreset('synthwave'), st().setOutSplit(false), st().setProcessedView(true), 1)`);
     await app.eval(`(async () => { const eng = window.__jmaster.engine;
       for (let i = 0; i < 300; i++) { if (eng.processedPreview && !eng.previewPending) return; await new Promise(r => setTimeout(r, 100)); } })()`);
     await settle(app);
@@ -140,7 +140,7 @@ try {
     await sleep(1800);
     const crop = { x: 0, y: top.top - 12, width: app.width, height: wave.top + wave.height - top.top + 22 };
     encodeGif(await stop(), 'split-loop', { crop, fps: 15, hold: 0.1 });
-    await app.store(`(st().playing && st().togglePlay(), st().loopStartSec != null && st().toggleLoop(), st().setOutSplit(false), st().setProcessedView(false), 1)`);
+    await app.store(`(st().playing && st().togglePlay(), st().loopStartSec != null && st().toggleLoop(), st().setOutSplit(true), 1)`);
   }
 
   // ── 3. monitor: vectorscope, mono fold-down, platform loudness ─────

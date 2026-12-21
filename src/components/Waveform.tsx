@@ -2,6 +2,8 @@
 // cursor, pan, an overview strip when zoomed, a playhead the view follows,
 // click/scrub seeking, top-and-tail trim brackets, fade handles with live
 // curve overlays, and a loop over a section or any stretch you drag out.
+// Grey is the source and orange is the master, in the waves, in the lanes
+// under them and on the switch above; whichever you are hearing is lit.
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, FocusEvent as ReactFocusEvent } from 'react';
 import { useStore } from '../state/store';
@@ -10,7 +12,7 @@ import type { TempoCurve } from '../audio/engine';
 import { fadeGainAt } from '../audio/dsp/fades';
 import { keptRange } from '../audio/dsp/params';
 import { palette } from '../lib/palette';
-import { lufsText } from '../lib/level-text';
+import { CompareSwitch } from './CompareSwitch';
 import {
   lowerBound, timecode, spanText, rulerStep, rulerTicks, rulerLabel, barBeatAt, nearestBeat, snapTo,
   clampRange, followStart, revealStart, specFreqAt, freqText,
@@ -18,8 +20,11 @@ import {
 import '../styles/waveform.css';
 
 const RULER_H = 20;
-/** Surround layouts by channel count, as the spec line names them. */
-const SURROUND: Record<number, string> = { 3: '3.0', 4: 'QUAD', 5: '5.0', 6: '5.1', 8: '7.1' };
+/** The row of section tabs over the waves (none for a track with one section). */
+const SECTION_H = 18;
+const FONT = `10px 'IBM Plex Mono', monospace`;
+const FONT_TAB = `500 10px 'IBM Plex Mono', monospace`;
+const FONT_READ = `11px 'IBM Plex Mono', monospace`;
 const OVERVIEW_H = 11;
 const HANDLE = 9;
 /** Width of a trim bracket (matches .wtrim). */
@@ -131,6 +136,9 @@ export function Waveform() {
   const gridEnabled = useStore((s) => s.gridEnabled);
   const setGridEnabled = useStore((s) => s.setGridEnabled);
   const hasTempo = useStore((s) => (s.tempo?.bpm ?? 0) > 0);
+  const bpm = useStore((s) => s.tempo?.bpm ?? 0);
+  const metronome = useStore((s) => s.metronome);
+  const setMetronome = useStore((s) => s.setMetronome);
   const loudnessLane = useStore((s) => s.loudnessLane);
   const setLoudnessLane = useStore((s) => s.setLoudnessLane);
   const tempoLane = useStore((s) => s.tempoLane);
@@ -182,6 +190,9 @@ export function Waveform() {
   }, [source]);
 
   const dur = () => useStore.getState().source?.durationSec ?? 1;
+
+  /** Height of the row of section tabs (0 when the track is all one section). */
+  const sectionBand = () => ((useStore.getState().tempo?.sections.length ?? 0) > 1 ? SECTION_H : 0);
 
   /** What the export keeps: [start, end] of the track, in seconds. */
   const kept = (): [number, number] => {
@@ -271,6 +282,16 @@ export function Waveform() {
     let lastPlayhead = useStore.getState().playheadSec;
     let wasPlaying = useStore.getState().playing;
     let heldShown = false;
+    // How far the lanes are apart (0 one over the other, 1 split) and how
+    // far the master has come up since it was first there to show.
+    let apart = -1;
+    let risen = 0;
+    // How far what is still to come is dimmed: not at all while it waits at
+    // the top, so a loaded track is seen whole.
+    let ahead = 0;
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)');
+    // Each column's extent, worked out before any of it is painted.
+    let colTop = new Float32Array(0), colBot = new Float32Array(0), colRmsV = new Float32Array(0);
 
     /** A trim bracket, put where its end of the kept range is on screen. */
     const placeGrip = (el: HTMLDivElement | null, x: number, side: TrimEnd, gy: number, gh: number) => {
@@ -323,6 +344,15 @@ export function Waveform() {
         if (held !== heldShown) { heldShown = held; setFollowHeld(held); }
       }
 
+      const outShown = st.processedView && !!engine.processedPreview;
+      const ease = (cur: number, to: number): number => {
+        const next = cur + (to - cur) * 0.24;
+        return still.matches || Math.abs(to - next) < 0.004 ? to : next;
+      };
+      apart = apart < 0 ? (outShown && st.outSplit ? 1 : 0) : ease(apart, outShown && st.outSplit ? 1 : 0);
+      risen = ease(risen, outShown ? 1 : 0);
+      ahead = ease(ahead, st.playing || st.playheadSec > (st.trimStartSec ?? 0) + 0.05 ? 1 : 0);
+
       const v0 = view.current;
       const hv = hover.current;
       const curSig: unknown[] = [
@@ -330,7 +360,7 @@ export function Waveform() {
         st.waveView, st.gridEnabled, st.loudnessLane, st.tempoLane, st.processedView, st.outSplit,
         st.loopStartSec, st.loopEndSec, st.fadeInSec, st.fadeOutSec, st.trimStartSec, st.trimEndSec,
         st.fadeInCurve, st.fadeOutCurve, st.targetLufs, st.tempo,
-        engine.processedPreview, engine.loudnessLane, specCanvas.current,
+        engine.processedPreview, engine.loudnessLane, specCanvas.current, st.bypass, apart, risen, ahead,
         w, h, dpr, pal, wf,
       ];
       let same = prevSig.length === curSig.length;
@@ -345,7 +375,6 @@ export function Waveform() {
       if (hook) hook.waveDraws = (hook.waveDraws | 0) + 1;
 
       const colWell = pal.well;
-      const colBar = pal.bar;
       const colRms = pal.rms;
       const colSignal = pal.signal;
       const colHair = pal.hair;
@@ -356,9 +385,17 @@ export function Waveform() {
       const isZoomed = viewLen < d - 1e-6;
       const fs = engine.sampleRate;
 
-      const topY = isZoomed ? OVERVIEW_H + 2 : 0;
+      const tp = st.tempo;
+      const sectH = sectionBand();
+      const bandY = isZoomed ? OVERVIEW_H + 2 : 0;
+      const topY = bandY + sectH;
       const waveH = h - RULER_H - topY;
-      const midY = topY + waveH / 2;
+      // The lanes have a strip of their own under the waves.
+      const lane = st.loudnessLane ? engine.loudnessLane : null;
+      const lufsH = lane && lane.values.length > 1 && waveH >= 72 ? Math.round(Math.min(36, waveH * 0.2)) : 0;
+      const bpmH = st.tempoLane && tp?.drift && tp.curve ? Math.round(Math.min(40, waveH * 0.24)) : 0;
+      const bodyH = waveH - lufsH - bpmH;
+      const midY = topY + bodyH / 2;
       const rulerY = h - RULER_H;
       const secToX = (sec: number) => ((sec - v.start) / viewLen) * w;
 
@@ -370,6 +407,7 @@ export function Waveform() {
       // Where the pointer is: the overview, the plate or the ruler.
       const hoverZone = !hv ? null
         : isZoomed && hv.y <= OVERVIEW_H + 1 ? 'overview'
+        : hv.y < topY ? 'sections'
         : hv.y >= rulerY ? 'ruler'
         : 'wave';
 
@@ -387,88 +425,116 @@ export function Waveform() {
         const srcX = (v.start / d) * sc.width;
         const srcW = Math.max(1, (viewLen / d) * sc.width);
         ctx.imageSmoothingEnabled = true;
-        ctx.drawImage(sc, srcX, 0, srcW, sc.height, 0, topY, w, waveH);
+        ctx.drawImage(sc, srcX, 0, srcW, sc.height, 0, topY, w, bodyH);
         // Frequency gridlines at 100 Hz / 1 kHz / 10 kHz (log 20..20k).
-        ctx.font = `9px 'IBM Plex Mono', monospace`;
+        ctx.font = FONT;
         ctx.textBaseline = 'bottom';
         for (const [f, label] of [[100, '100'], [1000, '1K'], [10000, '10K']] as [number, string][]) {
-          const y = topY + waveH * (1 - Math.log(f / 20) / Math.log(1000));
+          const y = topY + bodyH * (1 - Math.log(f / 20) / Math.log(1000));
           ctx.fillStyle = 'rgba(255,255,255,0.16)';
           ctx.fillRect(0, y, w, 1);
           ctx.fillStyle = 'rgba(255,255,255,0.55)';
           ctx.fillText(label, 3, y - 1);
         }
       } else {
-        // SPLIT compare: source lane above, processed master lane below.
-        const split = st.processedView && st.outSplit && !!engine.processedPreview;
-        const srcMid = split ? topY + waveH * 0.26 : midY;
-        const srcAmp = split ? waveH * 0.225 : waveH * 0.46;
-
-        // centre rule
-        ctx.strokeStyle = colHair;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(0, srcMid + 0.5);
-        ctx.lineTo(w, srcMid + 0.5);
-        ctx.stroke();
-
-        if (split) {
-          const yDiv = topY + waveH * 0.52;
-          ctx.fillStyle = colHair;
-          ctx.fillRect(0, yDiv, w, 1);
-          ctx.font = `8px 'IBM Plex Mono', monospace`;
-          ctx.textBaseline = 'top';
-          ctx.fillStyle = colSpec;
-          ctx.fillText('SRC', 3, yDiv - 11);
-          ctx.fillStyle = colSignal;
-          ctx.fillText('OUT', 3, yDiv + 4);
+        const srcMid = midY + (topY + bodyH * 0.255 - midY) * apart;
+        const outMid = midY + (topY + bodyH * 0.755 - midY) * apart;
+        const amp = bodyH * (0.47 + (0.23 - 0.47) * apart);
+        const pp = engine.processedPreview;
+        const x1 = Math.ceil(w);
+        if (colTop.length < x1) {
+          colTop = new Float32Array(x1); colBot = new Float32Array(x1); colRmsV = new Float32Array(x1);
         }
+        const split = Math.max(0, Math.min(x1, Math.floor(playX) + 1));
+        /** Paints the measured columns in one ink: what has played at one strength, the rest at another. */
+        const columns = (n: number, top: Float32Array, bottom: Float32Array, ink: string, a0: number, later: number) => {
+          const a1 = a0 + (later - a0) * ahead;
+          const at = Math.min(split, n);
+          ctx.fillStyle = ink;
+          ctx.globalAlpha = a0;
+          for (let x = 0; x < at; x++) ctx.fillRect(x, top[x], 1, Math.max(1, bottom[x] - top[x]));
+          ctx.globalAlpha = a1;
+          for (let x = at; x < n; x++) ctx.fillRect(x, top[x], 1, Math.max(1, bottom[x] - top[x]));
+          ctx.globalAlpha = 1;
+        };
 
-        // pick the pyramid level for this zoom
-        const spp = (viewLen * fs) / w; // samples per pixel
-        let level = wf.levels[0];
-        for (const lv of wf.levels) {
-          if (lv.spb <= spp * 1.0001) level = lv;
-          else break;
-        }
-        const { spb, mins, maxs, rms } = level;
-        const buckets = mins.length;
-        const startBucket = (v.start * fs) / spb;
-        const bucketsPerPx = spp / spb;
-
-        for (let x = 0; x < w; x++) {
-          const b0 = Math.max(0, Math.floor(startBucket + x * bucketsPerPx));
-          const b1 = Math.min(buckets, Math.max(b0 + 1, Math.ceil(startBucket + (x + 1) * bucketsPerPx)));
-          if (b0 >= buckets) break;
-          let mn = 1, mx = -1, rm = 0, cnt = 0;
-          for (let b = b0; b < b1; b++) {
-            if (mins[b] < mn) mn = mins[b];
-            if (maxs[b] > mx) mx = maxs[b];
-            rm += rms[b] * rms[b];
-            cnt++;
+        // The master first: where the lanes lie one over the other it stands
+        // behind the source, and what shows around the edge is what the
+        // console added. Its peaks cover the whole track, so it sits exactly
+        // under the source at every zoom.
+        if (st.processedView && pp && risen > 0) {
+          const first = (v.start * fs) / pp.spb;
+          const per = (viewLen * fs) / w / pp.spb;
+          let n = 0;
+          for (; n < x1; n++) {
+            const b0 = Math.max(0, Math.floor(first + n * per));
+            const b1 = Math.min(pp.mins.length, Math.max(b0 + 1, Math.ceil(first + (n + 1) * per)));
+            if (b0 >= pp.mins.length) break;
+            let mn = 1, mx = -1;
+            for (let b = b0; b < b1; b++) {
+              if (pp.mins[b] < mn) mn = pp.mins[b];
+              if (pp.maxs[b] > mx) mx = pp.maxs[b];
+            }
+            colTop[n] = outMid - Math.min(1, mx) * amp * risen;
+            colBot[n] = outMid - Math.max(-1, mn) * amp * risen;
           }
-          if (cnt === 0) continue;
-          // A float source (or a drift repair) can peak past full scale:
-          // the lane shows full scale and nothing spills into its neighbours.
-          rm = Math.min(1, Math.sqrt(rm / cnt));
-          const played = x <= playX;
-          ctx.fillStyle = played ? 'rgba(255,77,0,0.42)' : colBar;
-          const y0 = srcMid - Math.min(1, mx) * srcAmp;
-          const y1 = srcMid - Math.max(-1, mn) * srcAmp;
-          ctx.fillRect(x, y0, 1, Math.max(1, y1 - y0));
-          ctx.fillStyle = played ? colSignal : colRms;
-          ctx.fillRect(x, srcMid - rm * srcAmp, 1, Math.max(1, rm * 2 * srcAmp));
+          const lit = !st.bypass;
+          columns(n, colTop, colBot, colSignal, lit ? 1 : 0.42, lit ? 0.46 : 0.24);
+        }
+
+        // The source: its peaks, and its body (RMS) inside them.
+        {
+          const spp = (viewLen * fs) / w; // samples per pixel
+          let level = wf.levels[0];
+          for (const lv of wf.levels) {
+            if (lv.spb <= spp * 1.0001) level = lv;
+            else break;
+          }
+          const { spb, mins, maxs, rms } = level;
+          const buckets = mins.length;
+          const startBucket = (v.start * fs) / spb;
+          const bucketsPerPx = spp / spb;
+          let n = 0;
+          for (; n < x1; n++) {
+            const b0 = Math.max(0, Math.floor(startBucket + n * bucketsPerPx));
+            const b1 = Math.min(buckets, Math.max(b0 + 1, Math.ceil(startBucket + (n + 1) * bucketsPerPx)));
+            if (b0 >= buckets) break;
+            let mn = 1, mx = -1, rm = 0, cnt = 0;
+            for (let b = b0; b < b1; b++) {
+              if (mins[b] < mn) mn = mins[b];
+              if (maxs[b] > mx) mx = maxs[b];
+              rm += rms[b] * rms[b];
+              cnt++;
+            }
+            // A float source (or a drift repair) can peak past full scale:
+            // the lane shows full scale and nothing spills into its neighbours.
+            colTop[n] = cnt === 0 ? srcMid : srcMid - Math.min(1, mx) * amp;
+            colBot[n] = cnt === 0 ? srcMid : srcMid - Math.max(-1, mn) * amp;
+            colRmsV[n] = cnt === 0 ? 0 : Math.min(1, Math.sqrt(rm / cnt)) * amp;
+          }
+          // On its own it is what you follow; beside the master, only while
+          // it is the one you hear.
+          const lit = !outShown || st.bypass;
+          columns(n, colTop, colBot, lit ? pal.src : colSpec, lit ? 0.55 : 0.5, lit ? 0.26 : 0.24);
+          for (let x = 0; x < n; x++) { colTop[x] = srcMid - colRmsV[x]; colBot[x] = srcMid + colRmsV[x]; }
+          columns(n, colTop, colBot, lit ? pal.text : pal.src, lit ? 1 : 0.8, lit ? 0.42 : 0.34);
+        }
+
+        if (apart > 0.02) {
+          ctx.globalAlpha = apart;
+          ctx.fillStyle = colHair;
+          ctx.fillRect(0, Math.round(topY + bodyH * 0.505), w, 1);
+          ctx.globalAlpha = 1;
         }
       }
 
       // bar/beat grid: a drifting track's comes from its tracked beats, a
       // steady track's is one fixed grid anchored to the first bar
-      const tp = st.tempo;
       if (st.gridEnabled && tp && tp.bpm > 0 && tp.drift && tp.beats.length > 1) {
         const beats = tp.beats;
         const barPx = ((240 / tp.bpm) / viewLen) * w;
         if (barPx > 7) {
-          ctx.font = `8px 'IBM Plex Mono', monospace`;
+          ctx.font = FONT;
           ctx.textBaseline = 'top';
           for (let i = Math.max(0, lowerBound(beats, v.start) - 1); i < beats.length; i++) {
             const sec = beats[i];
@@ -477,15 +543,15 @@ export function Waveform() {
             if (x < -1) continue;
             const pos = (((i - tp.downbeat) % 4) + 4) % 4;
             if (pos === 0) {
-              ctx.fillStyle = specMode ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.14)';
+              ctx.fillStyle = specMode ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.10)';
               ctx.fillRect(x, topY, 1, waveH);
               const bar = Math.floor((i - tp.downbeat) / 4) + 1;
-              if (barPx > 44 && bar >= 1) {
+              if (barPx > 52 && bar >= 1) {
                 ctx.fillStyle = specMode ? 'rgba(255,255,255,0.65)' : 'rgba(255,255,255,0.5)';
-                ctx.fillText(`${bar}`, x + 3, topY + waveH - 10);
+                ctx.fillText(`${bar}`, x + 4, topY + bodyH - 12);
               }
             } else if (barPx > 72) {
-              ctx.fillStyle = specMode ? 'rgba(255,255,255,0.13)' : 'rgba(255,255,255,0.07)';
+              ctx.fillStyle = specMode ? 'rgba(255,255,255,0.13)' : 'rgba(255,255,255,0.05)';
               ctx.fillRect(x, topY, 1, waveH);
             }
           }
@@ -497,22 +563,22 @@ export function Waveform() {
         const barPx = (barSec / viewLen) * w;
         if (barPx > 7) {
           const firstVisibleBar = Math.max(0, Math.floor((v.start - anchor) / barSec));
-          ctx.font = `8px 'IBM Plex Mono', monospace`;
+          ctx.font = FONT;
           ctx.textBaseline = 'top';
           for (let bar = firstVisibleBar; ; bar++) {
             const sec = anchor + bar * barSec;
             if (sec > v.end) break;
             const x = secToX(sec);
             if (x < -1) continue;
-            ctx.fillStyle = specMode ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.14)';
+            ctx.fillStyle = specMode ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.10)';
             ctx.fillRect(x, topY, 1, waveH);
-            if (barPx > 44) {
+            if (barPx > 52) {
               ctx.fillStyle = specMode ? 'rgba(255,255,255,0.65)' : 'rgba(255,255,255,0.5)';
-              ctx.fillText(`${bar + 1}`, x + 3, topY + waveH - 10);
+              ctx.fillText(`${bar + 1}`, x + 4, topY + bodyH - 12);
             }
             // beat ticks inside the bar when there's room
             if (barPx > 72) {
-              ctx.fillStyle = specMode ? 'rgba(255,255,255,0.13)' : 'rgba(255,255,255,0.07)';
+              ctx.fillStyle = specMode ? 'rgba(255,255,255,0.13)' : 'rgba(255,255,255,0.05)';
               for (let bt = 1; bt < 4; bt++) {
                 const bx = secToX(sec + bt * beatSec);
                 if (bx >= 0 && bx <= w) ctx.fillRect(bx, topY, 1, waveH);
@@ -522,97 +588,97 @@ export function Waveform() {
         }
       }
 
-      // section boundaries + labels
-      if (st.tempo && st.tempo.sections.length > 1) {
-        ctx.font = `8px 'IBM Plex Mono', monospace`;
-        ctx.textBaseline = 'top';
+      // the sections: a tab each over the waves (press one to go there), and
+      // a rule down through them where one gives way to the next
+      if (sectH > 0 && st.tempo) {
+        ctx.font = FONT_TAB;
+        ctx.textBaseline = 'middle';
         for (const sect of st.tempo.sections) {
-          const x = secToX(sect.startSec);
-          if (x < -80 || x > w + 4) continue;
-          if (sect.startSec > 0.5) {
-            ctx.fillStyle = colSignal;
-            ctx.globalAlpha = 0.55;
+          const x = secToX(sect.startSec), xe = secToX(sect.endSec);
+          if (xe < 0 || x > w) continue;
+          const x0 = Math.max(0, x), x2 = Math.min(w, xe);
+          const here = st.playheadSec >= sect.startSec && st.playheadSec < sect.endSec;
+          const over = hoverZone === 'sections' && hv!.x >= x && hv!.x < xe;
+          ctx.fillStyle = pal.text;
+          ctx.globalAlpha = over ? 0.2 : here ? 0.13 : 0.045;
+          ctx.fillRect(x0, bandY, Math.max(0, x2 - x0 - 1), SECTION_H - 1);
+          if (sect.startSec > 0.5 && x >= 0) {
+            ctx.globalAlpha = 0.24;
             ctx.fillRect(x, topY, 1, waveH);
-            ctx.globalAlpha = 1;
           }
-          const sectW = ((sect.endSec - sect.startSec) / viewLen) * w;
-          if (sectW > 46) {
-            ctx.fillStyle = sect.label === 'PEAK' ? colSignal : colSpec;
-            ctx.fillText(sect.label, Math.max(2, x) + 4, topY + 13);
+          ctx.globalAlpha = 1;
+          if (x2 - x0 > ctx.measureText(sect.label).width + 14) {
+            ctx.fillStyle = here || over ? pal.text : sect.label === 'PEAK' ? colSignal : colSpec;
+            ctx.fillText(sect.label, x0 + 7, bandY + SECTION_H / 2 + 0.5);
           }
         }
       }
 
-      // short-term loudness lane along the bottom of the wave area
-      const lane = engine.loudnessLane;
-      if (st.loudnessLane && lane && lane.values.length > 1) {
-        const laneH = Math.min(30, waveH * 0.22);
-        const laneY = topY + waveH - laneH;
-        ctx.fillStyle = 'rgba(0,0,0,0.30)';
-        ctx.fillRect(0, laneY, w, laneH);
+      // short-term loudness, in a strip of its own: the source's in grey, the
+      // master's in orange, the target as a dotted rule
+      if (lane && lufsH > 0) {
+        const laneY = topY + waveH - lufsH;
+        ctx.fillStyle = colWell;
+        ctx.fillRect(0, laneY, w, lufsH);
+        ctx.fillStyle = colHair;
+        ctx.fillRect(0, laneY, w, 1);
+        const LO = -32, HI = -4;
         const lufsToY = (lv: number) =>
-          laneY + laneH - Math.max(0, Math.min(1, (lv + 36) / 36)) * laneH;
-        // target marker
-        ctx.fillStyle = 'rgba(255,255,255,0.35)';
-        ctx.fillRect(0, lufsToY(st.targetLufs), w, 1);
-        // filled area + line
-        ctx.beginPath();
-        let started = false;
-        for (let x = 0; x <= w; x += 2) {
-          const sec = v.start + (x / w) * viewLen;
-          const idx = Math.max(0, Math.min(lane.values.length - 1, Math.round(sec / lane.stepSec)));
-          const y = lufsToY(lane.values[idx]);
-          if (!started) { ctx.moveTo(x, y); started = true; }
-          else ctx.lineTo(x, y);
-        }
-        ctx.strokeStyle = colSignal;
-        ctx.lineWidth = 1.2;
-        ctx.globalAlpha = 0.9;
-        ctx.stroke();
+          laneY + 3 + (1 - Math.max(0, Math.min(1, (lv - LO) / (HI - LO)))) * (lufsH - 5);
+        ctx.fillStyle = pal.text;
+        ctx.globalAlpha = 0.4;
+        const ty = Math.round(lufsToY(st.targetLufs));
+        for (let x = 0; x < w; x += 6) ctx.fillRect(x, ty, 2, 1);
         ctx.globalAlpha = 1;
-        // processed master's loudness line over the source's (the master
-        // is rendered over the whole track: a trimmed end is silence in it)
-        const ppLane = st.processedView ? engine.processedPreview?.lane : null;
-        if (ppLane && ppLane.values.length > 1) {
+        // The master is rendered over the whole track: a trimmed end is silence in it.
+        const line = (values: ArrayLike<number>, stepSec: number, ink: string, width: number) => {
           ctx.beginPath();
-          let begun = false;
           for (let x = 0; x <= w; x += 2) {
             const sec = v.start + (x / w) * viewLen;
-            const idx = Math.max(0, Math.min(ppLane.values.length - 1, Math.round(sec / ppLane.stepSec)));
-            const y = lufsToY(ppLane.values[idx]);
-            if (!begun) { ctx.moveTo(x, y); begun = true; }
-            else ctx.lineTo(x, y);
+            const idx = Math.max(0, Math.min(values.length - 1, Math.round(sec / stepSec)));
+            const y = lufsToY(values[idx]);
+            if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
           }
-          ctx.strokeStyle = '#FBFAF7';
-          ctx.lineWidth = 1;
-          ctx.globalAlpha = 0.85;
+          ctx.strokeStyle = ink;
+          ctx.lineWidth = width;
+          ctx.lineJoin = 'round';
           ctx.stroke();
+        };
+        line(lane.values, lane.stepSec, colSpec, 1.2);
+        const ppLane = st.processedView ? engine.processedPreview?.lane : null;
+        if (ppLane && ppLane.values.length > 1) line(ppLane.values, ppLane.stepSec, colSignal, 1.6);
+        if (lufsH >= 22) {
+          ctx.font = FONT;
+          ctx.textBaseline = 'top';
+          const text = 'LUFS';
+          ctx.fillStyle = colWell;
+          ctx.globalAlpha = 0.8;
+          ctx.fillRect(0, laneY + 3, ctx.measureText(text).width + 9, 13);
           ctx.globalAlpha = 1;
+          ctx.fillStyle = colSpec;
+          ctx.fillText(text, 5, laneY + 5);
         }
-        ctx.fillStyle = colSpec;
-        ctx.font = `8px 'IBM Plex Mono', monospace`;
-        ctx.textBaseline = 'top';
-        ctx.fillText(ppLane ? 'ST LUFS · SRC ▬ OUT —' : 'ST LUFS · SRC', 3, laneY + 2);
       }
 
       // tempo lane: where the tempo drifts, against the tempo it set out at
       const dr = tp?.drift;
-      if (st.tempoLane && tp && dr && tp.curve) {
+      if (bpmH > 0 && tp && dr && tp.curve) {
         const cv = tp.curve;
-        const laneH = Math.min(40, waveH * 0.28);
-        const lufsH = st.loudnessLane && engine.loudnessLane ? Math.min(30, waveH * 0.22) + 1 : 0;
+        const laneH = bpmH;
         const laneY = topY + waveH - lufsH - laneH;
-        ctx.fillStyle = 'rgba(0,0,0,0.30)';
+        ctx.fillStyle = colWell;
         ctx.fillRect(0, laneY, w, laneH);
+        ctx.fillStyle = colHair;
+        ctx.fillRect(0, laneY, w, 1);
         const vals = cv.bpm.filter(Number.isFinite);
         const lo = Math.min(dr.refBpm, ...vals);
         const hi = Math.max(dr.refBpm, ...vals);
         const span = Math.max(0.5, hi - lo);
-        const bpmToY = (b: number) => laneY + 12 + (1 - (b - lo) / span) * (laneH - 16);
+        const bpmToY = (b: number) => laneY + 15 + (1 - (b - lo) / span) * (laneH - 19);
         const laneLabel = `BPM · ${dr.refBpm.toFixed(1)} → ${dr.endBpm.toFixed(1)}`;
-        ctx.font = `8px 'IBM Plex Mono', monospace`;
+        ctx.font = FONT;
         ctx.textBaseline = 'top';
-        const labelEnd = 3 + ctx.measureText(laneLabel).width;
+        const labelEnd = 5 + ctx.measureText(laneLabel).width;
         // drift regions: an amber wash, tagged where each begins
         for (const r of dr.regions) {
           const x0 = Math.max(0, secToX(r.startSec));
@@ -626,7 +692,7 @@ export function Waveform() {
           const delta = r.peakBpm - dr.refBpm;
           const tag = `DRIFT ${delta >= 0 ? '+' : '−'}${Math.abs(delta).toFixed(1)} BPM`;
           const tx = Math.max(x0 + 4, labelEnd + 10);
-          if (x1 - tx > ctx.measureText(tag).width + 4) ctx.fillText(tag, tx, laneY + 2);
+          if (x1 - tx > ctx.measureText(tag).width + 4) ctx.fillText(tag, tx, laneY + 4);
           ctx.globalAlpha = 1;
         }
         // the tempo the track set out at
@@ -653,43 +719,7 @@ export function Waveform() {
         trace();
         ctx.restore();
         ctx.fillStyle = colSpec;
-        ctx.fillText(laneLabel, 3, laneY + 2);
-      }
-
-      // processed-master lane (OUT): ghosted over the source, or in its own
-      // lane below it when SPLIT is on. Its peaks cover the whole track, so
-      // it sits exactly under the source at every zoom.
-      const pp = engine.processedPreview;
-      if (st.processedView && pp && !specMode) {
-        const split = st.outSplit;
-        const outMid = split ? topY + waveH * 0.78 : midY;
-        const outAmp = split ? waveH * 0.225 : waveH * 0.46;
-        if (split) {
-          ctx.strokeStyle = colHair;
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(0, outMid + 0.5);
-          ctx.lineTo(w, outMid + 0.5);
-          ctx.stroke();
-        }
-        const startBucketP = (v.start * fs) / pp.spb;
-        const bucketsPerPxP = (viewLen * fs) / w / pp.spb;
-        ctx.fillStyle = colSignal;
-        for (let x = 0; x < w; x++) {
-          const b0 = Math.max(0, Math.floor(startBucketP + x * bucketsPerPxP));
-          const b1 = Math.min(pp.mins.length, Math.max(b0 + 1, Math.ceil(startBucketP + (x + 1) * bucketsPerPxP)));
-          if (b0 >= pp.mins.length) break;
-          let mn = 1, mx = -1;
-          for (let b = b0; b < b1; b++) {
-            if (pp.mins[b] < mn) mn = pp.mins[b];
-            if (pp.maxs[b] > mx) mx = pp.maxs[b];
-          }
-          ctx.globalAlpha = split ? (x <= playX ? 0.85 : 0.5) : 0.34;
-          const y0 = outMid - mx * outAmp;
-          const y1 = outMid - mn * outAmp;
-          ctx.fillRect(x, y0, 1, Math.max(1, y1 - y0));
-        }
-        ctx.globalAlpha = 1;
+        ctx.fillText(laneLabel, 5, laneY + 4);
       }
 
       // top & tail: what the export leaves out goes dark and hatched
@@ -711,12 +741,12 @@ export function Waveform() {
           ctx.lineTo(x + waveH, topY);
         }
         ctx.stroke();
-        ctx.font = `8px 'IBM Plex Mono', monospace`;
+        ctx.font = FONT;
         ctx.textBaseline = 'top';
         const tw = ctx.measureText(label).width;
-        if (x1 - x0 > tw + 26) {
+        if (x1 - x0 > tw + 36) {
           ctx.fillStyle = colSpec;
-          ctx.fillText(label, labelAtEnd ? x1 - tw - 6 : x0 + 12, topY + 24);
+          ctx.fillText(label, labelAtEnd ? x1 - tw - 18 : x0 + 18, topY + 24);
         }
         ctx.restore();
       };
@@ -729,7 +759,7 @@ export function Waveform() {
       const keptLen = k1 - k0;
       const gainY = (sec: number) => {
         const g = fadeGainAt(sec - k0, fi, fo, st.fadeInCurve, st.fadeOutCurve, keptLen);
-        return topY + waveH * (1 - g * 0.94) - waveH * 0.015;
+        return topY + bodyH * (1 - g * 0.94) - bodyH * 0.015;
       };
       const drawCurve = (fromSec: number, toSec: number) => {
         const x0 = Math.max(0, secToX(fromSec));
@@ -772,7 +802,7 @@ export function Waveform() {
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(x + 0.5, handleY + HANDLE);
-        ctx.lineTo(x + 0.5, topY + waveH);
+        ctx.lineTo(x + 0.5, topY + bodyH);
         ctx.stroke();
       };
       drawHandle(k0 + fi, fi > 0);
@@ -796,10 +826,10 @@ export function Waveform() {
       // the brackets themselves are elements over the canvas (they take
       // focus and the keyboard): put them where their rules are
       {
-        const gh = Math.max(14, Math.min(32, waveH * 0.36));
+        const gh = Math.max(14, Math.min(36, bodyH * 0.36));
         // Clear of the fade handles at the top when there is the height for it.
-        const centred = topY + waveH / 2 - gh / 2;
-        const gy = centred >= topY + 28 ? centred : Math.max(topY + 2, Math.min(topY + 28, topY + waveH - gh - 2));
+        const centred = topY + bodyH / 2 - gh / 2;
+        const gy = centred >= topY + 28 ? centred : Math.max(topY + 2, Math.min(topY + 28, topY + bodyH - gh - 2));
         placeGrip(gripStartRef.current, secToX(k0), 'start', gy, gh);
         placeGrip(gripEndRef.current, secToX(k1), 'end', gy, gh);
       }
@@ -835,13 +865,13 @@ export function Waveform() {
               if (whole >= 1 && Math.abs(bars - whole) < 0.03) text += ` · ${whole} BAR${whole > 1 ? 'S' : ''}`;
             }
           }
-          ctx.font = `8px 'IBM Plex Mono', monospace`;
+          ctx.font = FONT;
           ctx.textBaseline = 'top';
           const tw = ctx.measureText(text).width;
           const tx = Math.max(2, Math.min(w - tw - 6, Math.max(2, lx0) + 4));
           if (text !== 'LOOP') {
             ctx.fillStyle = 'rgba(0,0,0,0.6)';
-            ctx.fillRect(tx - 3, topY + 22, tw + 6, 12);
+            ctx.fillRect(tx - 4, topY + 21, tw + 8, 15);
             ctx.fillStyle = colSignal;
           }
           ctx.fillText(text, tx, topY + 24);
@@ -850,18 +880,20 @@ export function Waveform() {
 
       // hover readout: the time, the bar and beat on a tempo grid, then
       // short-term LUFS (or, over the spectrogram, the frequency)
-      if (hv && dragMode.current === null && (hoverZone === 'wave' || hoverZone === 'ruler')) {
+      if (hv && dragMode.current === null && hoverZone !== null && hoverZone !== 'overview') {
         const sec = v.start + (Math.max(0, Math.min(w, hv.x)) / w) * viewLen;
         let text = timecode(sec, 1);
         if (tp && tp.bpm > 0) {
           const at = barBeatAt(sec, tp);
           if (at) text += ` · BAR ${at.bar}.${at.beat}`;
         }
-        if (hoverZone === 'ruler') {
+        if (hoverZone === 'sections') {
+          text += ' · CLICK TO GO THERE · DOUBLE-CLICK LOOPS IT';
+        } else if (hoverZone === 'ruler') {
           const inLoop = st.loopStartSec !== null && st.loopEndSec !== null && sec >= st.loopStartSec && sec <= st.loopEndSec;
           text += inLoop ? ' · DRAG TO MOVE THE LOOP' : ' · DRAG TO LOOP';
         } else if (specMode) {
-          text += ` · ${freqText(specFreqAt(1 - (hv.y - topY) / waveH))}`;
+          text += ` · ${freqText(specFreqAt(1 - Math.min(1, (hv.y - topY) / bodyH)))}`;
         } else {
           const hLane = engine.loudnessLane;
           if (hLane && hLane.values.length > 1) {
@@ -873,21 +905,44 @@ export function Waveform() {
         if (hoverZone === 'wave' && st.tempo?.drift && st.tempo.curve) {
           text += ` · ${curveAt(st.tempo.curve, sec).toFixed(1)} BPM`;
         }
-        ctx.font = `9px 'IBM Plex Mono', monospace`;
+        ctx.font = FONT_READ;
         ctx.textBaseline = 'top';
         const tw = ctx.measureText(text).width;
-        const tx = Math.max(3, hv.x + 6 + tw > w ? hv.x - tw - 6 : hv.x + 6);
-        ctx.fillStyle = specMode ? 'rgba(0,0,0,0.7)' : 'rgba(0,0,0,0.55)';
-        ctx.fillRect(tx - 3, topY + 2, tw + 6, 13);
-        ctx.fillStyle = '#FBFAF7';
-        ctx.fillText(text, tx, topY + 4);
+        const tx = Math.max(6, Math.min(w - tw - 6, hv.x + 12 + tw > w ? hv.x - tw - 12 : hv.x + 12));
+        ctx.fillStyle = colWell;
+        ctx.globalAlpha = 0.88;
+        ctx.fillRect(tx - 6, topY + 3, tw + 12, 19);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = pal.text;
+        ctx.fillText(text, tx, topY + 7);
       }
 
-      // playhead (paper-white over the spectrogram so it stays visible)
+      // which lane is which, over whatever a trim or a fade put there
+      if (!specMode && apart > 0.02 && bodyH > 84) {
+        ctx.globalAlpha = apart;
+        ctx.font = FONT_TAB;
+        // Clear of the trim bracket, wherever it stands.
+        const cut = secToX(st.trimStartSec ?? 0);
+        const nx = cut > 4 && cut < w * 0.6 ? cut + 19 : 19;
+        ctx.textBaseline = 'top';
+        const name = (text: string, y: number, ink: string) => {
+          const tw = ctx.measureText(text).width;
+          ctx.fillStyle = colWell;
+          ctx.fillRect(nx - 4, y - 3, tw + 8, 15);
+          ctx.fillStyle = ink;
+          ctx.fillText(text, nx, y);
+        };
+        name('SOURCE', topY + 5, st.bypass ? pal.text : colSpec);
+        name('MASTER', Math.round(topY + bodyH * 0.505) + 5, st.bypass ? colSpec : colSignal);
+        ctx.globalAlpha = 1;
+      }
+
+      // the playhead: a paper hairline through everything, under an orange flag
       if (playX >= 0 && playX <= w) {
-        ctx.fillStyle = specMode ? '#FBFAF7' : colSignal;
-        ctx.fillRect(playX - 0.5, topY, 1, waveH);
-        ctx.fillRect(playX - 3.5, topY, 7, 7);
+        ctx.fillStyle = pal.text;
+        ctx.fillRect(Math.round(playX) - 0.5, bandY, 1, topY + waveH - bandY);
+        ctx.fillStyle = colSignal;
+        ctx.fillRect(Math.round(playX) - 4.5, bandY, 9, 9);
       }
 
       // hover crosshair
@@ -953,10 +1008,10 @@ export function Waveform() {
       ctx.fillStyle = colHair;
       ctx.fillRect(0, rulerY, w, 1);
       ctx.fillStyle = colSpec;
-      ctx.font = `9px 'IBM Plex Mono', monospace`;
+      ctx.font = FONT;
       ctx.textBaseline = 'middle';
       // As many labels as the width can carry, each a whole multiple of the step.
-      const stepSec = rulerStep(viewLen, Math.max(4, Math.floor(w / 90)));
+      const stepSec = rulerStep(viewLen, Math.max(4, Math.floor(w / 96)));
       for (const t of rulerTicks(v.start, v.end, stepSec)) {
         const x = secToX(t);
         ctx.fillRect(x, rulerY, 1, 4);
@@ -990,17 +1045,18 @@ export function Waveform() {
       const v = view.current;
       return ((sec - v.start) / (v.end - v.start)) * r.width;
     };
-    const zoneAt = (clientY: number): 'overview' | 'wave' | 'ruler' => {
+    const zoneAt = (clientY: number): 'overview' | 'sections' | 'wave' | 'ruler' => {
       const r = rect();
       const y = clientY - r.top;
       if (isZoomed() && y <= OVERVIEW_H + 1) return 'overview';
+      if (y < (isZoomed() ? OVERVIEW_H + 2 : 0) + sectionBand()) return 'sections';
       return y >= r.height - RULER_H ? 'ruler' : 'wave';
     };
 
     const hitHandle = (clientX: number, clientY: number): 'fadeIn' | 'fadeOut' | null => {
       const r = rect();
       const y = clientY - r.top;
-      const topY = isZoomed() ? OVERVIEW_H + 2 : 0;
+      const topY = (isZoomed() ? OVERVIEW_H + 2 : 0) + sectionBand();
       if (y < topY || y > topY + 26) return null;
       const x = clientX - r.left;
       const s = st();
@@ -1011,7 +1067,7 @@ export function Waveform() {
     };
 
     /** The loop edge under the pointer (the nearer, when both are in reach). */
-    const hitLoopEdge = (clientX: number, zone: 'wave' | 'ruler'): 'loopStart' | 'loopEnd' | null => {
+    const hitLoopEdge = (clientX: number, zone: 'wave' | 'ruler' | 'sections'): 'loopStart' | 'loopEnd' | null => {
       const s = st();
       if (s.loopStartSec === null || s.loopEndSec === null) return null;
       const x = clientX - rect().left;
@@ -1096,6 +1152,12 @@ export function Waveform() {
       const sec = secAt(e.clientX);
       const loop: [number, number] | null =
         s.loopStartSec !== null && s.loopEndSec !== null ? [s.loopStartSec, s.loopEndSec] : null;
+      if (zone === 'sections') {
+        // A tab: to the start of that section (its start may be cut off the front).
+        const sect = s.tempo?.sections.find((q) => sec >= q.startSec && sec < q.endSec);
+        if (sect) s.seekSec(Math.max(sect.startSec, kept()[0]));
+        return;
+      }
       const edge = hitLoopEdge(e.clientX, zone);
       if (edge) {
         pending = { kind: edge, x0: e.clientX, sec0: sec, loop };
@@ -1147,6 +1209,7 @@ export function Waveform() {
         const sec = secAt(e.clientX);
         canvas.style.cursor =
           zone === 'overview' ? 'grab'
+          : zone === 'sections' ? 'pointer'
           : zone === 'wave' && hitHandle(e.clientX, e.clientY) ? 'ew-resize'
           : hitLoopEdge(e.clientX, zone) ? 'ew-resize'
           : zone === 'ruler' && insideLoop(sec) ? 'grab'
@@ -1334,15 +1397,9 @@ export function Waveform() {
     }
   };
 
-  const layout = source.channels === 1 ? 'MONO'
-    : source.channels === 2 ? 'STEREO'
-    : `${SURROUND[source.channels] ?? `${source.channels} CH`} → STEREO`;
-  const sourceLine = `SOURCE · ${(source.originalSampleRate / 1000).toFixed(1)} KHZ${
-    source.originalBitDepth ? ` · ${source.originalBitDepth} BIT` : ''
-  } · ${layout} · ${lufsText(source.lufs)} IN`;
-  const keepsLine = cutHead || cutTail ? `KEEPS ${timecode(keepEnd - keepStart, 1)} OF ${timecode(d, 1)}` : null;
+  const keepsLine = cutHead || cutTail ? `KEEPS ${timecode(keepEnd - keepStart, 1)}` : null;
   const busyLine = specComputing ? 'ANALYSING SPECTRUM…'
-    : processedView && previewPending ? 'RENDERING MASTER PREVIEW…'
+    : processedView && previewPending ? 'RENDERING…'
     : null;
 
   // The controls live in a header row above the canvas, never on it: over
@@ -1350,12 +1407,12 @@ export function Waveform() {
   return (
     <section className="wavesection">
       <div className="wavehead">
-        <span className={`spec wavehead-status ${busyLine ? 'busy' : ''}`}>
-          <span>{busyLine ?? (keepsLine ? `${sourceLine} ·` : sourceLine)}</span>
-          {!busyLine && keepsLine && <span className="keeps">{keepsLine}</span>}
+        <CompareSwitch />
+        <span className={`spec wavehead-status ${busyLine ? 'busy' : 'keeps'}`} role="status">
+          {busyLine ?? keepsLine}
         </span>
         <div className="wave-controls" role="toolbar" aria-label="Waveform view">
-          <span className="wseg">
+          <span className="wseg pick">
             <button className={waveView === 'wave' ? 'on' : ''} aria-pressed={waveView === 'wave'} title="Waveform view"
               onClick={() => setWaveView('wave')}>WAVE</button>
             <button className={waveView === 'spec' ? 'on' : ''} aria-pressed={waveView === 'spec'} title="Spectrogram of the source"
@@ -1365,6 +1422,11 @@ export function Waveform() {
             <button className={gridEnabled && hasTempo ? 'on' : ''} aria-pressed={gridEnabled && hasTempo} disabled={!hasTempo}
               title="Bar and beat grid from the detected tempo"
               onClick={() => setGridEnabled(!gridEnabled)}>GRID</button>
+            <button className={metronome ? 'on' : ''} aria-pressed={metronome} disabled={!hasTempo}
+              title={!hasTempo ? 'Metronome · no steady pulse in this track to click to'
+                : drifting ? 'Metronome on the tracked beats, following the drift · never exported'
+                : `Metronome at ${bpm.toFixed(1)} BPM · never exported`}
+              onClick={() => setMetronome(!metronome)}>CLICK</button>
             <button className={loudnessLane ? 'on' : ''} aria-pressed={loudnessLane}
               title="Short-term loudness lane"
               onClick={() => setLoudnessLane(!loudnessLane)}>LUFS</button>

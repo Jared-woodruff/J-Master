@@ -46,6 +46,13 @@ contextBridge.exposeInMainWorld('jmaster', {
     ipcRenderer.invoke('jmaster:saveFile', defaultName, data),
   windowControl: (action: 'minimize' | 'maximize' | 'close'): void =>
     ipcRenderer.send('jmaster:window', action),
+  /** Told now and whenever the window is maximised or restored. Returns the unsubscribe. */
+  onMaximized: (cb: (on: boolean) => void): (() => void) => {
+    const listener = (_e: unknown, on: boolean) => cb(on);
+    ipcRenderer.on('jmaster:maximized', listener);
+    ipcRenderer.send('jmaster:window', 'state');
+    return () => { ipcRenderer.removeListener('jmaster:maximized', listener); };
+  },
   pickFiles: (): Promise<{ name: string; path: string }[] | null> =>
     ipcRenderer.invoke('jmaster:pickFiles'),
   readFileByPath: (path: string): Promise<ArrayBuffer> =>

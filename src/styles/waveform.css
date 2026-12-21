@@ -66,11 +66,5 @@
 
 /* FOLLOW is on but holding off (you moved the view away from the playhead):
    an open lamp instead of a lit one. */
-.wseg button.on.held {
-  background: var(--surface-control);
-  color: var(--text-accent);
-  outline: 1px solid var(--signal-500);
-  outline-offset: -1px;
-}
-.wseg button.on.held:hover:not(:disabled) { background: var(--surface-inset); color: var(--text-accent); }
-.wseg button.on.held:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.wseg button.on.held { color: var(--text-accent); }
+.wseg button.on.held::before { background: transparent; outline: 1px solid var(--signal-500); outline-offset: -1px; }

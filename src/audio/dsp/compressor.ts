@@ -20,6 +20,7 @@ export class GlueCompressor {
   /** Current gain reduction in dB (positive number), for the meter. */
   grDb = 0;
   private amount = 0;
+  private resting = false;
   /** 0..1: takes the whole stage to nothing over the first tenth of the knob. */
   private depth = 0;
   private makeupDb = 0;
@@ -53,7 +54,9 @@ export class GlueCompressor {
   get active(): boolean { return this.amount > 0.001; }
 
   processBlock(L: Float32Array, R: Float32Array, start: number, len: number): void {
-    if (!this.active) { this.grDb = 0; return; }
+    // Resting, it forgets: it wakes to what is playing then, not to a level from before.
+    if (!this.active) { if (!this.resting) { this.reset(); this.resting = true; } return; }
+    this.resting = false;
     const { attCoef, relCoef, grAttCoef, grRelCoef, msCoef, thresholdDb, ratio, kneeDb, makeupLin, depth } = this;
     let envDb = this.envDb, grSmDb = this.grSmDb, msSm = this.msSm;
     const halfKnee = kneeDb / 2;

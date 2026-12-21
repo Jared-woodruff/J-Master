@@ -67,8 +67,10 @@ Continuous parameters are slewed per 128-sample block (~15 ms) for a
 zipperless console. The match/advanced EQ banks keep one biquad per band
 for the chain's life and retune it in place when its spec changes, so a
 drag never resets the other bands' filter state. A band is tuned by
-`tuneBand()` in `src/audio/dsp/eqband.ts`, and the EQ drawer draws its
-response from that same function: what is drawn is what is heard.
+`tuneBand()` in `src/audio/dsp/eqband.ts`, beside the functions that tune
+TONE, SHAPE, AIR and the match curve. `src/lib/tone-curve.ts` adds up the
+responses of those same filters for the CURVE under the dials, and
+`tests/curve.test.ts` holds the drawing to the chain within 0.1 dB.
 
 The 4× oversampler (`oversampler.ts`) is two halfband stages with a block
 API (`up()` returns a 4× view, `down()` writes back) and a whole-sample
@@ -133,8 +135,9 @@ copy of the source the worker keeps) and the live chain plays at the gain
 that solve found: the export's own. Until it lands, a quick estimate from
 the loudest excerpt carries. The solve's result is the `masterEstimate`
 the UI shows (where an export would land, how hard the limiter works,
-whether the target can be reached). Tracks over 20 minutes are solved only
-while the OUT view is showing, or on export.
+whether the target can be reached). The solved audio is also the orange
+lane on the waveform. Tracks over 20 minutes open with OUT off, and are
+solved only once it is switched on, or on export.
 
 ### Phase lessons (learned the measured way)
 

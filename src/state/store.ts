@@ -7,8 +7,7 @@ import {
 } from '../audio/dsp/params';
 import {
   engine, MeterFrame, SourceInfo, ExportStats, ExportProgress,
-  type MasterEstimate, type RenderReport,
-} from '../audio/engine';
+  type MasterEstimate, type RenderReport, AUTO_SOLVE_MAX_SEC } from '../audio/engine';
 import type { TempoInfo } from '../audio/engine';
 import {
   EXPORT_RATES,
@@ -450,6 +449,20 @@ function trackParams(s: JMasterState, base: ChainParams, item: BatchItem): Chain
   return p;
 }
 
+/** How long a queued track runs once its trims are taken; undefined until its length is known. */
+export function keptItemSec(s: JMasterState, item: BatchItem): number | undefined {
+  if (item.durationSec === undefined) return undefined;
+  // A drift repair plays in place of the loaded file, at its own length.
+  const repaired = s.driftRepair && s.trackPath && batchSources.get(item.id)?.path === s.trackPath;
+  return keptLength(trackParams(s, chainParamsFrom(s), item), repaired && s.source ? s.source.durationSec : item.durationSec);
+}
+
+/** The album's running time as far as it has been measured, gaps included. */
+export function albumRuntimeSec(s: JMasterState): number {
+  return s.batchItems.reduce((a, it) => a + (keptItemSec(s, it) ?? 0), 0)
+    + s.albumGapSec * Math.max(0, s.batchItems.length - 1);
+}
+
 /**
  * A batch or album track's audio: when it is the loaded track and a drift
  * repair plays in place of that file, the repair (with its own loudness);
@@ -712,10 +725,16 @@ interface JMasterState extends TrackCorrections {
   exportHistory: ExportHistoryEntry[];
   lastExport: LastExport | null;
   processedView: boolean;
+  /** The choice behind it, kept between tracks and sessions (a very long track opens without). */
+  masterView: boolean;
   /** OUT comparison layout: ghost overlay (false) or split lanes (true). */
   outSplit: boolean;
   /** Mirror of engine.previewPending, so the UI re-renders when it flips. */
   previewPending: boolean;
+  /** The last solve came back with nothing. */
+  previewFailed: boolean;
+  /** Where the last solve landed when that was short of the target; null when it got there. */
+  landedShort: number | null;
   /** Shared release metadata written into exports (title is per-track). */
   meta: { artist: string; album: string; year: string; genre: string; catalog: string; comment: string };
   toasts: Toast[];
@@ -748,6 +767,7 @@ interface JMasterState extends TrackCorrections {
   clearTrim(): void;
   setAirRestore(amount: number): void;
   setSourceFix(mode: SourceFix): void;
+  setBassMono(on: boolean): void;
   setBypass(on: boolean): void;
   setMonitor(mode: MonitorMode): void;
   setNormPreview(platformId: string | null): void;
@@ -956,10 +976,19 @@ export function chainParamsFrom(s: JMasterState): ChainParams {
  * Quieter masters play as mastered (the turn-down-only model the DIAG
  * delivery table uses; boosting depends on each service's peak rules).
  */
-export function normPreviewGainDb(s: { normPreview: string | null; targetLufs: number }): number {
+export function normPreviewGainDb(s: { normPreview: string | null; targetLufs: number; landedShort: number | null }): number {
   if (!s.normPreview) return 0;
   const p = PLATFORMS.find((x) => x.id === s.normPreview);
-  return p ? Math.min(0, p.targetLufs - s.targetLufs) : 0;
+  return p ? Math.min(0, p.targetLufs - masterLufs(s)) : 0;
+}
+
+/**
+ * How loud the master is, as far as anyone knows: the target, or what the
+ * last solve measured when the ceiling holds it short of that. (Kept while
+ * the next solve runs, so nothing jumps back to the target and out again.)
+ */
+export function masterLufs(s: { targetLufs: number; landedShort: number | null }): number {
+  return s.landedShort === null ? s.targetLufs : Math.min(s.targetLufs, s.landedShort);
 }
 
 function pushParams(get: Getter): void {
@@ -1144,6 +1173,9 @@ const settingsStorage = debouncedStorage<JMasterState>();
 export const useStore = create<JMasterState>()(persist((set, get) => {
   historySet = set;
   engine.onMeters((m) => {
+    // Sent before the last play, pause, stop or seek reached the audio: its
+    // levels are real, but where it says the transport is, is a move behind.
+    if (m.stale) { set({ meters: m }); return; }
     set({
       meters: m,
       playing: m.playing,
@@ -1236,9 +1268,12 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
     exportOpusKbps: 192 as const,
     exportHistory: [],
     lastExport: null,
-    processedView: false,
-    outSplit: false,
+    processedView: true,
+    masterView: true,
+    outSplit: true,
     previewPending: false,
+    previewFailed: false,
+    landedShort: null,
     meta: {
       artist: '',
       album: '',
@@ -1318,7 +1353,7 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
           ...NO_CORRECTIONS, matchEqGains: [],
           diagIssues: issues, diagChecks: checks, diagOpen: false,
           driftRepair: null, repairing: null, repairOpen: false,
-          masterItReport: null, lastExport: null,
+          masterItReport: null, lastExport: null, landedShort: null,
         });
         // Undo belongs to a track: stepping back past a load would bring
         // the previous track's corrections onto this one.
@@ -1348,7 +1383,12 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
           }));
         }
         pushParams(get);
-        if (get().processedView) engine.scheduleProcessedPreview(chainParamsFrom(get()), 100);
+        // A set of an hour is not rendered whole just for having been opened:
+        // OUT waits to be asked.
+        const showMaster = get().masterView && source.durationSec <= AUTO_SOLVE_MAX_SEC;
+        set({ processedView: showMaster });
+        if (showMaster) engine.scheduleProcessedPreview(chainParamsFrom(get()), 100);
+        else engine.releasePreview();
         get().pushToast(`LOADED ${name.toUpperCase()}`, 'run');
         if (source.repairedSamples > 0) {
           get().pushToast(`${source.repairedSamples} BROKEN SAMPLES (NaN/∞) IN THE FILE · SILENCED`, 'warn');
@@ -1557,18 +1597,21 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
       set({ albumOpen: open, albumResult: open ? null : get().albumResult });
     },
 
+    // What the sheet's fields say goes into the image and its CUE: once one
+    // of them changes, the last result is not that album any more.
     setAlbumUpc(upc) {
-      set({ albumUpc: upc.replace(/\D/g, '').slice(0, 13) });
+      set({ albumUpc: upc.replace(/\D/g, '').slice(0, 13), albumResult: null });
     },
 
     setAlbumGap(sec) {
-      set({ albumGapSec: Math.max(0, Math.min(5, +sec.toFixed(1))) });
+      set({ albumGapSec: Math.max(0, Math.min(5, +sec.toFixed(1))), albumResult: null });
     },
 
     setItemIsrc(id, isrc) {
       const clean = isrc.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
       set((s) => ({
         batchItems: s.batchItems.map((it) => (it.id === id ? { ...it, isrc: clean } : it)),
+        albumResult: null,
       }));
     },
 
@@ -1625,13 +1668,13 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
       // Durations the scan has measured are checked now; any it hasn't (still
       // scanning, or unreadable) are checked as each track decodes, before
       // its render, so an image that breaks the limits is never committed.
-      const known = get().batchItems.filter((it) => it.durationSec !== undefined);
-      const short = known.filter((it) => it.durationSec! < CD_MIN_TRACK_SEC).length;
+      const known = get().batchItems.map((it) => keptItemSec(get(), it)).filter((sec) => sec !== undefined);
+      const short = known.filter((sec) => sec < CD_MIN_TRACK_SEC).length;
       if (short > 0) {
         get().pushToast(`CD TRACKS RUN ${CD_MIN_TRACK_SEC} S AT LEAST · ${short} TOO SHORT`, 'fault');
         return;
       }
-      const knownTotal = known.reduce((a, it) => a + it.durationSec!, 0) + s.albumGapSec * (order.length - 1);
+      const knownTotal = known.reduce((a, sec) => a + sec, 0) + s.albumGapSec * (order.length - 1);
       if (knownTotal > CD_MAX_SEC) {
         get().pushToast(`${mmss(knownTotal)} WON’T FIT ON A CD · 79:57 AT MOST`, 'fault');
         return;
@@ -1674,12 +1717,6 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
           setPhase(`TRACK ${idx + 1}/${order.length} · RENDERING`, base);
           const audio = await itemAudio(get(), src);
           const { l, r, durationSec } = audio;
-          if (durationSec < CD_MIN_TRACK_SEC) {
-            throw new Error(`TRACK ${idx + 1} IS ${durationSec.toFixed(1)} S · CD TRACKS NEED ${CD_MIN_TRACK_SEC}`);
-          }
-          if (totalSamples / 44100 + durationSec > CD_MAX_SEC) {
-            throw new Error(`TRACK ${idx + 1} RUNS PAST 79:57 · WON’T FIT ON A CD`);
-          }
           // Not scanned yet (ASSEMBLE came first): diagnosed here, so its
           // fixes go on the disc like its siblings'.
           let cur = item;
@@ -1696,6 +1733,14 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
           }
           const lufs = audio.lufs ?? cur.lufs ?? (await engine.measureLufs(l, r));
           const itemParams = trackParams(get(), params, cur);
+          // Counted as it will be on the disc: a trimmed track is shorter than its file.
+          const keptSec = keptLength(itemParams, durationSec);
+          if (keptSec < CD_MIN_TRACK_SEC) {
+            throw new Error(`TRACK ${idx + 1} IS ${keptSec.toFixed(1)} S · CD TRACKS NEED ${CD_MIN_TRACK_SEC}`);
+          }
+          if (totalSamples / 44100 + keptSec > CD_MAX_SEC) {
+            throw new Error(`TRACK ${idx + 1} RUNS PAST 79:57 · WON’T FIT ON A CD`);
+          }
           // Mastered straight to CD rate and depth: converted by the app's
           // own filter BEFORE the loudness solve, so the ceiling is held on
           // the very samples that go on the disc.
@@ -2086,6 +2131,13 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
       if (mode === get().sourceFix) return;
       record(get, 'sourcefix');
       set({ sourceFix: mode });
+      pushParams(get);
+    },
+
+    setBassMono(on) {
+      if (on === get().bassMono) return;
+      record(get, 'bassmono');
+      set({ bassMono: on });
       pushParams(get);
     },
 
@@ -2624,7 +2676,7 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
           if (saved) {
             const onDisk = isPath(saved);
             history.push({
-              name: fileName, path: onDisk ? saved : null, format: stats.format,
+              name: onDisk ? baseName(saved) : fileName, path: onDisk ? saved : null, format: stats.format,
               bytes: stats.bytes, lufs: stats.integratedLufs,
               truePeakDb: stats.truePeakDb, when,
             });
@@ -2765,7 +2817,7 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
     },
 
     setProcessedView(on) {
-      set({ processedView: on });
+      set({ processedView: on, masterView: on });
       if (on) {
         engine.scheduleProcessedPreview(chainParamsFrom(get()), 100);
       } else {
@@ -2797,7 +2849,7 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
       if (bridge?.chooseDirectory) {
         try {
           const dir = await bridge.chooseDirectory();
-          if (dir) set({ batchDir: dir });
+          if (dir) set({ batchDir: dir, albumResult: null });
         } catch (err) {
           get().pushToast(`CAN'T USE THAT FOLDER · ${fileErrorText(err)}`, 'fault');
         }
@@ -2983,7 +3035,9 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
       loudnessLane: bool(p.loudnessLane, current.loudnessLane),
       tempoLane: bool(p.tempoLane, current.tempoLane),
       followPlayhead: bool(p.followPlayhead, current.followPlayhead),
-      outSplit: bool(p.outSplit, current.outSplit),
+      masterView: bool(p.masterView, current.masterView),
+      // Before the master was shown from the start, off was only the default.
+      outSplit: typeof p.masterView === 'boolean' ? bool(p.outSplit, current.outSplit) : current.outSplit,
       autoFix: bool(p.autoFix, current.autoFix),
       recentFiles: (Array.isArray(p.recentFiles) ? p.recentFiles : [])
         .filter((r) => typeof r?.name === 'string' && typeof r?.path === 'string').slice(0, 6),
@@ -3034,6 +3088,7 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
     loudnessLane: s.loudnessLane,
     tempoLane: s.tempoLane,
     followPlayhead: s.followPlayhead,
+    masterView: s.masterView,
     outSplit: s.outSplit,
     recentFiles: s.recentFiles,
     userPresets: s.userPresets,
@@ -3075,9 +3130,15 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
 // store so the UI re-renders when a solve lands.
 engine.onPreviewUpdate = () => {
   const s = useStore.getState();
-  if (s.previewPending !== engine.previewPending || s.masterEstimate !== engine.masterEstimate) {
-    useStore.setState({ previewPending: engine.previewPending, masterEstimate: engine.masterEstimate });
-  }
+  const est = engine.masterEstimate;
+  if (s.previewPending === engine.previewPending && s.masterEstimate === est && s.previewFailed === engine.previewFailed) return;
+  const landedShort = est ? (est.measured && !est.reached ? est.lufs : null) : s.landedShort;
+  const gainWas = normPreviewGainDb(s);
+  useStore.setState({
+    previewPending: engine.previewPending, masterEstimate: est, previewFailed: engine.previewFailed, landedShort,
+  });
+  // The playback preview is set from where the master lands: tell the audio.
+  if (normPreviewGainDb(useStore.getState()) !== gainWas) pushParams(useStore.getState);
 };
 
 /** What a report needs to know about one render: the file, its figures, and the console that made it. */

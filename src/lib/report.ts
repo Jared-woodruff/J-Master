@@ -76,7 +76,7 @@ function laneSvg(lane: number[], stepSec: number, targetLufs: number, durationSe
   let open = false;
   lane.forEach((v, i) => {
     if (!Number.isFinite(v) || v <= -70) { open = false; return; }
-    const x = (((i + 0.5) * stepSec) / total) * W;
+    const x = ((i * stepSec) / total) * W;   // each point is centred on its own time
     pts += `${open ? 'L' : 'M'}${x.toFixed(1)} ${y(v).toFixed(1)}`;
     open = true;
   });

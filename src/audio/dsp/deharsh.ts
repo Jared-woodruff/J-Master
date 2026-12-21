@@ -32,6 +32,7 @@ export class DeHarsh {
   private grAtt: number;
   private grRel: number;
   private amount = 0;
+  private resting = false;
   private fs: number;
 
   constructor(sampleRate: number) {
@@ -61,14 +62,16 @@ export class DeHarsh {
 
   processBlock(L: Float32Array, R: Float32Array, start: number, len: number): void {
     if (!this.active) {
-      if (this.appliedGrDb !== 0) {
+      // Resting: it wakes with nothing left over from before.
+      if (!this.resting) {
+        this.reset();
         this.cutL.setIdentity();
         this.cutR.setIdentity();
-        this.appliedGrDb = 0;
+        this.resting = true;
       }
-      this.grSmDb = 0;
       return;
     }
+    this.resting = false;
     const { envAtt, envRel, amount, cutL, cutR } = this;
     const attStep = Math.min(1, this.grAtt * STEP);
     const relStep = Math.min(1, this.grRel * STEP);

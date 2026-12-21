@@ -75,10 +75,11 @@ const OVERLAY = `(() => {
 })()`;
 
 /**
+ * JMASTER_PORT: another debugging port, so two scripts can run at once.
  * `exe`: a packaged J-Master.exe to drive in place of the build in this
  * folder (a smoke test of what was actually shipped).
  */
-export async function launchApp({ port = 9235, width = 1440, height = 900, scale = 1.5, exe = null } = {}) {
+export async function launchApp({ port = Number(process.env.JMASTER_PORT) || 9235, width = 1440, height = 900, scale = 1.5, exe = null } = {}) {
   const profile = mkdtempSync(join(tmpdir(), 'jmaster-media-'));
   // Electron itself only for the build in this folder: since Electron 42 the
   // first import downloads its binary, which a packaged exe never needs.

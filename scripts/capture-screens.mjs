@@ -65,16 +65,19 @@ try {
 
   // The advanced EQ drawer: a high-pass, a cut in the SIDE only, a bell and
   // a shelf, with MID and SIDE drawn apart over the live spectrum.
-  await app.store(`(st().setWaveView('wave'), st().setAdvEqOpen(true),
+  await app.store(`(st().setWaveView('wave'), st().setProcessedView(true), st().setOutSplit(true), st().setAdvEqOpen(true),
     st().setAdvBand(0, { type: 'highpass', freq: 32 }), st().setAdvBand(1, { gainDb: -3, freq: 220, ch: 'side' }),
     st().setAdvBand(3, { gainDb: 3, freq: 3200, q: 1.4 }), st().setAdvBand(5, { gainDb: 2 }),
     st().seekSec(20), st().togglePlay(), 1)`);
   await app.eval(`document.querySelectorAll('.eqband')[1]?.click()`);
+  await waitPreview();
   await sleep(2400);
   await shoot('03-adv-eq');
 
   // PAPER, the light theme.
-  await app.store(`(st().togglePlay(), st().setAdvEqOpen(false), st().setTheme('paper'), st().seekSec(56), st().togglePlay(), 1)`);
+  await app.store(`(st().togglePlay(), st().setAdvEqOpen(false), st().setTheme('paper'), 1)`);
+  await waitPreview();
+  await app.store(`(st().seekSec(56), st().togglePlay(), 1)`);
   await sleep(2400);
   await shoot('05-paper');
 
@@ -90,7 +93,7 @@ try {
   await app.key('Escape', 'Escape');
 
   // Top and tail trimmed, fades from the trim points, a free loop, the
-  // master drawn over the source, and the loudness history.
+  // master under the source, and the loudness history.
   await app.store(`(st().setTrim('start', 3.2), st().setTrim('end', 74), st().setFade('in', 1.5), st().setFade('out', 5),
     st().setLoopRange(17.45, 34.9), st().setProcessedView(true), st().setClipMode('soft'), st().setMeterView('loudness'), 1)`);
   await waitPreview();
@@ -128,7 +131,7 @@ try {
       console.log('skipped 10-report (needs Microsoft Edge)');
     }
   }
-  await app.store(`(st().clearTrim(), st().setFade('in', 0), st().setFade('out', 0), st().setProcessedView(false), st().setClipMode('off'),
+  await app.store(`(st().clearTrim(), st().setFade('in', 0), st().setFade('out', 0), st().setClipMode('off'),
     st().setMeterView('spectrum'), st().setExportFormat('wav'), st().setExportBitDepth(24), st().setExportRate(48000), 1)`);
   await settle(app, 800);
 

@@ -1,15 +1,35 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore, findPreset, consoleMatchesPreset, summarizeMacros } from '../state/store';
-import { PRESETS } from '../audio/dsp/params';
+import { PRESETS, type MacroValues } from '../audio/dsp/params';
 
 interface RowPreset {
   id: string;
   name: string;
   spec: string;
   targetLufs: number;
+  macros: MacroValues;
   genre?: string;
   user?: boolean;
   pinned?: boolean;
+}
+
+/** The dials in console order, and where each one rests. */
+const DIALS: [keyof MacroValues, number][] = [
+  ['tone', 0], ['shape', 0], ['air', 0], ['smooth', 0], ['character', 0], ['density', 0], ['impact', 0], ['width', 1],
+];
+
+/** A preset's fingerprint: its eight dials as bars, up for more and down for less. */
+function Print({ macros }: { macros: MacroValues }) {
+  return (
+    <svg className="print" viewBox="0 0 39 16" width="39" height="16" aria-hidden="true">
+      <path className="base" d="M0 8h39" />
+      {DIALS.map(([k, rest], i) => {
+        const v = Math.max(-1, Math.min(1, macros[k] - rest));
+        const len = Math.abs(v) * 7.5;
+        return len < 0.3 ? null : <rect key={k} x={i * 5} y={v > 0 ? 8 - len : 8} width="4" height={len} />;
+      })}
+    </svg>
+  );
 }
 
 export function PresetRack() {
@@ -42,7 +62,7 @@ export function PresetRack() {
     !q || p.name.toLowerCase().includes(q) || p.spec.toLowerCase().includes(q) || (p.genre ?? '').toLowerCase().includes(q);
   const all: RowPreset[] = [
     ...userPresets.map((u) => ({
-      id: u.id, name: u.name, spec: summarizeMacros(u.macros), targetLufs: u.targetLufs, genre: u.genre,
+      id: u.id, name: u.name, spec: summarizeMacros(u.macros), targetLufs: u.targetLufs, macros: u.macros, genre: u.genre,
       user: true, pinned: !!u.favourite,
     })),
     ...PRESETS.map((p) => ({ ...p, pinned: favourites.includes(p.id) })),
@@ -102,7 +122,10 @@ export function PresetRack() {
             <span className="pname">{p.name}</span>
             <span className="plufs">{p.targetLufs}</span>
           </span>
-          <span className={`spec pspec ${isModified ? 'mod' : ''}`}>{isModified ? 'MODIFIED' : p.spec}</span>
+          <span className="prow">
+            <span className={`spec pspec ${isModified ? 'mod' : ''}`}>{isModified ? 'MODIFIED' : p.spec}</span>
+            <Print macros={isModified ? macros : p.macros} />
+          </span>
         </button>
         {/* Each kind of row action keeps its own key: a button that turned
             from REVERT into DELETE under the pointer took the second click. */}
@@ -128,6 +151,13 @@ export function PresetRack() {
       </div>
     );
   };
+
+  // Whatever picked it (AUTO, undo, the palette, a project): the preset in
+  // use is on show.
+  const inUse = base?.id;
+  useEffect(() => {
+    listRef.current?.querySelector('button.preset.on')?.scrollIntoView({ block: 'nearest' });
+  }, [inUse]);
 
   const amountPct = Math.round(presetAmount * 100);
 

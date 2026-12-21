@@ -28,7 +28,7 @@ import {
   ChainParams, defaultParams, dbToLin, defaultAdvEq, eqBandActive, keptRange, MATCH_EQ_CENTERS,
   type AdvEqBand, type EqChannel,
 } from './params';
-import { tuneBand } from './eqband';
+import { MATCH_MIN_DB, tuneAir, tuneBand, tuneMatch, tuneShape, tuneTone } from './eqband';
 
 const SLEW_MS = 15;
 /** A trimmed edge with no fade of its own gets this ramp, so a cut mid-sound can't click. */
@@ -184,6 +184,8 @@ export class MasterChain {
   }
 
   setParams(p: ChainParams): void {
+    // REF passes these by: whatever they still hold is from when it went on.
+    if (this.p.bypass && !p.bypass) this.resetSkippedByRef();
     this.p = { ...p };
     this.tone.set(p.tone);
     this.shape.set(p.shape);
@@ -220,17 +222,22 @@ export class MasterChain {
     this.applyDynamics();
   }
 
-  reset(): void {
+  /** The stages REF leaves out (the ones it runs keep their delays, so REF and the master stay in step). */
+  private resetSkippedByRef(): void {
     for (const b of [this.hpfL, this.hpfR, this.tiltLoL, this.tiltLoR, this.tiltHiL, this.tiltHiR,
       this.shapeAL, this.shapeAR, this.shapeBL, this.shapeBR, this.airL, this.airR,
       ...this.matchL, ...this.matchR, ...this.advL, ...this.advR]) b.reset();
-    this.restoreProc.reset();
-    this.sat.reset();
     this.comp.reset();
     this.trans.reset();
     this.widthProc.reset();
     this.deharsh.reset();
     this.stems.reset();
+  }
+
+  reset(): void {
+    this.resetSkippedByRef();
+    this.restoreProc.reset();
+    this.sat.reset();
     this.clip.reset();
     this.limiter.reset();
     this.posDelay.reset();
@@ -252,15 +259,12 @@ export class MasterChain {
       const gains = p.matchEqGains ?? [];
       for (let i = 0; i < MATCH_EQ_CENTERS.length; i++) {
         const g = gains[i] ?? 0;
-        const on = Math.abs(g) >= 0.05;
+        const on = Math.abs(g) >= MATCH_MIN_DB;
         const bl = this.matchL[i], br = this.matchR[i];
         if (on && !this.matchOn[i]) { bl.reset(); br.reset(); }
         this.matchOn[i] = on;
         if (!on) continue;
-        const f = MATCH_EQ_CENTERS[i];
-        if (i === 0) bl.setLowShelf(fs, f * 1.4, g, 0.8);
-        else if (i === MATCH_EQ_CENTERS.length - 1) bl.setHighShelf(fs, f * 0.8, g, 0.8);
-        else bl.setPeaking(fs, f, g, 1.1);
+        tuneMatch(bl, fs, i, g);
         br.copyCoefficientsFrom(bl);
       }
     }
@@ -291,21 +295,15 @@ export class MasterChain {
 
   private applyEq(): void {
     const fs = this.fs;
-    const tone = this.tone.current;
-    const tiltDb = tone * 4.5;
-    this.tiltLoL.setLowShelf(fs, 700, -tiltDb, 0.6);
-    this.tiltHiL.setHighShelf(fs, 700, tiltDb, 0.6);
+    tuneTone(this.tiltLoL, this.tiltHiL, fs, this.tone.current);
     this.tiltLoR.copyCoefficientsFrom(this.tiltLoL);
     this.tiltHiR.copyCoefficientsFrom(this.tiltHiL);
 
-    const shape = this.shape.current;
-    // Forward: presence up at 3 kHz, low-mids trimmed at 450 Hz. Scooped: inverse.
-    this.shapeAL.setPeaking(fs, 3000, shape * 4, 0.9);
-    this.shapeBL.setPeaking(fs, 450, -shape * 2.5, 0.9);
+    tuneShape(this.shapeAL, this.shapeBL, fs, this.shape.current);
     this.shapeAR.copyCoefficientsFrom(this.shapeAL);
     this.shapeBR.copyCoefficientsFrom(this.shapeBL);
 
-    this.airL.setHighShelf(fs, 13000, this.air.current * 6, 0.75);
+    tuneAir(this.airL, fs, this.air.current);
     this.airR.copyCoefficientsFrom(this.airL);
   }
 

@@ -13,6 +13,7 @@ export class TransientShaper {
   private gAtt: number;
   private gRel: number;
   private amount = 0; // -1..1
+  private resting = false;
 
   constructor(sampleRate: number) {
     this.fastAtt = 1 - Math.exp(-1 / (sampleRate * 0.0002));
@@ -30,7 +31,9 @@ export class TransientShaper {
   get active(): boolean { return Math.abs(this.amount) > 0.001; }
 
   processBlock(L: Float32Array, R: Float32Array, start: number, len: number): void {
-    if (!this.active) return;
+    // Resting, it forgets: the first hit after it wakes is judged on its own.
+    if (!this.active) { if (!this.resting) { this.reset(); this.resting = true; } return; }
+    this.resting = false;
     const { fastAtt, fastRel, slowAtt, slowRel, gAtt, gRel, amount } = this;
     let fastEnv = this.fastEnv, slowEnv = this.slowEnv, gainSmDb = this.gainSmDb;
     for (let i = start; i < start + len; i++) {

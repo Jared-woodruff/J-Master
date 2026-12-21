@@ -2,7 +2,7 @@
 // one 44.1 kHz / 16-bit image WAV with frame-aligned tracks, a CUE sheet
 // carrying CD-TEXT / ISRC / UPC, and a manifest. (Reorder tracks in BATCH.)
 import type { CSSProperties } from 'react';
-import { useStore, ean13, ISRC_RE } from '../state/store';
+import { useStore, albumRuntimeSec, ean13, ISRC_RE } from '../state/store';
 import { useSheetFocus } from '../lib/use-sheet-focus';
 import { Phrases } from './Phrases';
 import { baseName } from '../state/files';
@@ -26,6 +26,8 @@ export function AlbumDialog() {
   const chooseBatchDir = useStore((s) => s.chooseBatchDir);
   const assembleAlbum = useStore((s) => s.assembleAlbum);
   const dither = useStore((s) => s.exportDither);
+  // As it will run on the disc: trims taken, gaps counted.
+  const runtimeSec = useStore((s) => (s.albumOpen ? albumRuntimeSec(s) : 0));
 
   const sheetRef = useSheetFocus<HTMLDivElement>(open);
 
@@ -37,7 +39,6 @@ export function AlbumDialog() {
   const upcBad = upc.length >= 12 && !ean13(upc);
   // What the scan has measured so far, against what a disc holds (79:57).
   const known = items.filter((it) => it.durationSec !== undefined);
-  const runtimeSec = known.reduce((a, it) => a + (it.durationSec ?? 0), 0) + gap * Math.max(0, items.length - 1);
   const tooLong = runtimeSec > 79 * 60 + 57;
   const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
   const bridge = (window as any).jmaster;
@@ -51,7 +52,7 @@ export function AlbumDialog() {
         <div>
           <div className="display dtitle">Album / CD</div>
           <div className="spec dsub">
-            <Phrases text={`${meta.album ? meta.album.toUpperCase() : 'NO ALBUM NAME (SET IT IN BATCH)'} · ${items.length} TRACKS · 44.1 KHZ / 16-BIT IMAGE + CUE`} />
+            <Phrases text={`${meta.album ? meta.album.toUpperCase() : 'NO ALBUM NAME (SET IT IN BATCH)'} · ${items.length} ${items.length === 1 ? 'TRACK' : 'TRACKS'} · 44.1 KHZ / 16-BIT IMAGE + CUE`} />
           </div>
         </div>
 

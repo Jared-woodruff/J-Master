@@ -12,6 +12,7 @@ import { encodeFlacFromInt, quantizeStereo } from '../src/audio/flac';
 import { encodeAudio } from '../src/audio/encode';
 import { Md5 } from '../src/audio/md5';
 import { decodeAiff, aiffFormat } from '../src/audio/aiff';
+import { encodeOggOpus } from '../src/audio/ogg-opus';
 import { fft } from '../src/audio/dsp/fft';
 import { song, sine, rmsDb } from './lib/signals';
 
@@ -349,4 +350,30 @@ test('AIFF: other rates, a file cut short, and what it will not take', () => {
   const ulaw = Buffer.from(aiffFile('sowt', 16, 44100, s.l, s.r));
   ulaw.write('ulaw', ulaw.indexOf('sowt'), 'latin1');
   assert.equal(decodeAiff(ulaw.buffer.slice(ulaw.byteOffset, ulaw.byteOffset + ulaw.length) as ArrayBuffer), null);
+});
+
+// ── Opus ──────────────────────────────────────────────────────────────
+test('Opus: an encoder that fails while its queue is full ends the export, with its reason', async () => {
+  const g = globalThis as any;
+  const was = [g.AudioEncoder, g.AudioData];
+  g.AudioData = class { close() { /* nothing held */ } };
+  g.AudioEncoder = class {
+    state = 'configured';
+    encodeQueueSize = 0;
+    constructor(private cb: { error(e: unknown): void }) {}
+    configure() { /* taken */ }
+    addEventListener() { /* and never heard from: a closed encoder sends no 'dequeue' */ }
+    removeEventListener() { /* nothing to remove */ }
+    encode() {
+      if (this.state === 'closed') throw new Error('encode on a closed encoder');
+      if (++this.encodeQueueSize === 65) setTimeout(() => { this.state = 'closed'; this.cb.error(new Error('the encoder gave up')); }, 5);
+    }
+    async flush() { if (this.state === 'closed') throw new Error('flush on a closed encoder'); }
+    close() { this.state = 'closed'; }
+  };
+  try {
+    const x = new Float32Array(48000 * 4);
+    const late = new Promise((_, no) => { setTimeout(() => no(new Error('still waiting')), 2000).unref(); });
+    await assert.rejects(Promise.race([encodeOggOpus(x, x, 48000, 192), late]), /the encoder gave up/);
+  } finally { [g.AudioEncoder, g.AudioData] = was; }
 });

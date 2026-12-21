@@ -3,7 +3,8 @@
 // before falling. Log frequency from 20 Hz to 20 kHz, level in dB (the
 // analyser's own float readings, not 8-bit steps). With SLOPE on, the
 // display tilts 4.5 dB an octave around 1 kHz so a balanced mix reads level
-// and what stands out is what actually stands out.
+// and what stands out is what actually stands out. Before anything has
+// played it shows the source on average, in grey.
 import { useRef } from 'react';
 import { useStore } from '../../state/store';
 import { engine } from '../../audio/engine';
@@ -66,6 +67,7 @@ function makeDraw(hover: { x: number | null }): DrawFn {
   let lastSlope: boolean | null = null;
   let lastHover: number | null = null;
   let lastMs = 0;
+  let avg = new Float32Array(0);
 
   return ({ ctx, w, h }, fresh) => {
     const st = useStore.getState();
@@ -139,9 +141,24 @@ function makeDraw(hover: { x: number | null }): DrawFn {
     for (const [f] of GRID_HZ) ctx.fillRect(Math.round(hzToX(f) * w), 0, 1, h);
     for (const db of GRID_DB) ctx.fillRect(0, Math.round(y(db)), w, 1);
 
-    // OUT: solid bars.
     const barW = w / n;
     const gap = barW >= 3 ? 1 : 0;
+
+    // Nothing on the glass yet: what the source is made of.
+    const idle = shot.playheadSec < 0 ? engine.readAverageDb() : null;
+    if (idle) {
+      if (avg.length !== n) avg = new Float32Array(n);
+      spectrumBands(idle, engine.sampleRate, avg, FLOOR);
+      ctx.fillStyle = pal.spec;
+      ctx.globalAlpha = 0.5;
+      for (let b = 0; b < n; b++) {
+        const top = y(avg[b] + tiltAt(b));
+        if (top < h) ctx.fillRect(b * barW, top, Math.max(1, barW - gap), h - top);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // OUT: solid bars.
     ctx.fillStyle = pal.signal;
     ctx.globalAlpha = 0.92;
     for (let b = 0; b < n; b++) {
@@ -184,20 +201,21 @@ function makeDraw(hover: { x: number | null }): DrawFn {
       const left = align === 'right' ? tx - tw : tx;
       ctx.globalAlpha = 0.78;
       ctx.fillStyle = pal.well;
-      ctx.fillRect(left - 1.5, ty - 8, tw + 3, 10);
+      ctx.fillRect(left - 2, ty - 9, tw + 4, 12);
       ctx.globalAlpha = 1;
       ctx.fillStyle = pal.spec;
       ctx.fillText(text, tx, ty);
     };
     for (const [f, label, always] of GRID_HZ) {
-      if (!always && w < 250) continue;
+      if (!always && w < 340) continue;
       plate(label, Math.round(hzToX(f) * w) + 3, h - 3, 'left');
     }
     for (const db of GRID_DB) {
       const gy = Math.round(y(db));
-      if (gy > 12 && gy < h - 14) plate(String(db), w - 3, gy - 2, 'right');
+      if (gy > 14 && gy < h - 18) plate(String(db), w - 3, gy - 2, 'right');
     }
     ctx.textAlign = 'left';
+    if (idle && hover.x === null) plate('SOURCE · AVERAGE', w / 2 - ctx.measureText('SOURCE · AVERAGE').width / 2, 13, 'left');
 
     // The pointer: a hairline, and what it is pointing at.
     if (hover.x !== null && hover.x >= 0 && hover.x <= w) {
@@ -210,7 +228,8 @@ function makeDraw(hover: { x: number | null }): DrawFn {
       const hz = xToHz(Math.max(0, Math.min(1, hover.x / w)));
       const out = shot.out[b];
       const src = shot.src[b];
-      const lines = [`${hzText(hz)} · ${noteName(hz)}`, out > SILENT_DB ? `OUT ${out.toFixed(1)} DB` : 'OUT --.-'];
+      const lines = [`${hzText(hz)} · ${noteName(hz)}`,
+        idle ? `SOURCE ${avg[b].toFixed(1)} DB` : out > SILENT_DB ? `OUT ${out.toFixed(1)} DB` : 'OUT --.-'];
       if (out > SILENT_DB && src > SILENT_DB) lines.push(`${signed(out - src)} VS SRC`);
       drawChip(ctx, lines, hover.x, w, pal.well, pal.text);
       if (out > SILENT_DB) {
