@@ -133,3 +133,15 @@ test('the EQ and the lanes survive a restart with the rest of the sound', () => 
   assert.equal(saved.stems.air, 1.5);
   assert.deepEqual(saved.favourites, ['pop']);
 });
+
+test('settings from before the master was shown open with both lanes; a choice since is kept', async () => {
+  // OLD never said either way: today's defaults.
+  assert.equal(st().masterView, true);
+  assert.equal(st().outSplit, true);
+  const merge = b.useStore.persist.getOptions().merge!;
+  const now = merge({ outSplit: false }, st());
+  assert.equal(now.outSplit, true, 'an off that was only the old default');
+  const chosen = merge({ masterView: false, outSplit: false }, st());
+  assert.equal(chosen.masterView, false);
+  assert.equal(chosen.outSplit, false);
+});

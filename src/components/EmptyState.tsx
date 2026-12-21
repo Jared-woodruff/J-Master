@@ -1,6 +1,6 @@
 import { useStore } from '../state/store';
 import { pickAndLoadFile } from '../lib/filepick';
-import { Logo } from './Logo';
+import { Turntable } from './Turntable';
 
 // Drops are routed by FileDrop; this screen only reflects the drag state.
 export function EmptyState() {
@@ -23,68 +23,73 @@ export function EmptyState() {
     return useStore.getState().loadFile(bridge.readFileByPath(r.path), r.name, r.path);
   };
 
+  const head = loading ? ['Reading', 'the', 'track']
+    : !over ? ['Master', 'the', 'track']
+    : imagesOnly ? ['That’s', 'an', 'image']
+    : many ? ['Drop', String(drag!.count - drag!.images), 'tracks']
+    : ['Drop', 'to', 'master'];
+
   return (
     <div className="empty">
-      <div className={`dropzone frame ${over ? (imagesOnly ? 'dragover reject' : 'dragover') : ''}`}>
+      <div className={`dropzone ${over ? (imagesOnly ? 'dragover reject' : 'dragover') : ''} ${loading ? 'reading' : ''}`}>
+        <div className="plate"><Turntable state={loading ? 'play' : over && !imagesOnly ? 'cue' : 'idle'} /></div>
         <span className="xh tl">+</span><span className="xh tr">+</span>
         <span className="xh bl">+</span><span className="xh br">+</span>
 
-        <Logo size={56} />
-        {loading ? (
-          <>
-            <div className="display headline">Reading the track<span className="accentdot">.</span></div>
-            <div className="spec" title={loadingName ?? undefined}
-              style={{ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {(loadingName ?? '').toUpperCase()}
+        <div className="startcopy">
+          <h1 className="display headline">
+            {head[0]}<br />{head[1]}<br />{head[2]}<span className="accentdot">.</span>
+          </h1>
+          {loading ? (
+            <div className="startload">
+              <div className="spec-value startname" title={loadingName ?? undefined}>{loadingName ?? ''}</div>
+              <div className="loadbar" role="progressbar" aria-label="Loading"><span /></div>
+              <div className="spec" role="status">{loadPhase ?? 'LOADING'}</div>
             </div>
-            <div className="loadbar" role="progressbar" aria-label="Loading"><span /></div>
-            <div className="spec" style={{ color: 'var(--text-accent)' }}>{loadPhase ?? 'LOADING'}</div>
-          </>
-        ) : over ? (
-          <>
-            <div className="display headline">
-              {imagesOnly ? 'That’s an image' : many ? `Drop ${drag!.count - drag!.images} tracks` : 'Drop to master'}
-              <span className="accentdot">.</span>
-            </div>
-            <div className="spec">
+          ) : over ? (
+            <div className="spec startnote">
               {imagesOnly
                 ? 'LOAD A TRACK FIRST · COVER ART GOES ON THE COVER TILE IN EXPORT'
                 : many
                   ? 'THE FIRST OPENS IN THE CONSOLE · ALL OF THEM QUEUE IN BATCH'
                   : 'WAV · FLAC · MP3 · OGG · OPUS · M4A · AIFF · .JMASTER PROJECTS'}
             </div>
-          </>
-        ) : (
-          <>
-            <div className="display headline">
-              Master the track<span className="accentdot">.</span>
-            </div>
-            <div className="spec">
-              DROP A TRACK · WAV, FLAC, MP3 OR OPUS OUT · LOUDNESS SOLVED FOR STREAMING
-            </div>
-            <button className="btn btn-accent btn-lg" onClick={() => void pickAndLoadFile()}
-              title="Open audio or a .jmaster project · Ctrl+O">
-              OPEN FILE
-            </button>
-            <div className="spec" style={{ opacity: 0.7 }}>
-              ANY GENERATOR, ANY DAW, ANY WAV · EVERYTHING PROCESSED ON THIS MACHINE
-            </div>
-            <div className="spec keyhints">
-              <kbd>CTRL K</kbd> EVERY ACTION BY NAME · <kbd>?</kbd> KEYS · <kbd>B</kbd> BATCH AN ALBUM
-            </div>
-            {canRecent && (
-              <div className="recent" role="group" aria-label="Recent files">
-                <span className="spec rlabel">RECENT</span>
-                {recent.map((r) => (
-                  <button key={r.path} className="recent-item" title={r.path} onClick={() => void openRecent(r)}>
-                    <span className="rname">{r.name}</span>
-                    <span className="rdir path-tail"><bdi>{r.path.replace(/[\\/][^\\/]*$/, '')}</bdi></span>
-                  </button>
-                ))}
+          ) : (
+            <>
+              <div className="startgo">
+                <button className="btn btn-accent btn-xl" onClick={() => void pickAndLoadFile()}
+                  title="Open audio or a .jmaster project · Ctrl+O">
+                  OPEN FILE →
+                </button>
+                <span className="spec">OR DROP A TRACK<br />ANYWHERE HERE</span>
               </div>
-            )}
-          </>
-        )}
+              {canRecent ? (
+                <div className="recent" role="group" aria-label="Recent files">
+                  <span className="spec rlabel">RECENT</span>
+                  {recent.map((r) => (
+                    <button key={r.path} className="recent-item" title={r.path} onClick={() => void openRecent(r)}>
+                      <span className="rname">{r.name}</span>
+                      <span className="rdir path-tail"><bdi>{r.path.replace(/[\\/][^\\/]*$/, '')}</bdi></span>
+                      <span className="rgo" aria-hidden="true">→</span>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <dl className="startspec">
+                  <div><dt>TAKES</dt><i className="leader" /><dd>ANY TRACK, ANY GENERATOR, ANY DAW</dd></div>
+                  <div><dt>MAKES</dt><i className="leader" /><dd>WAV · FLAC · MP3 · OPUS</dd></div>
+                  <div><dt>LOUDNESS</dt><i className="leader" /><dd>SOLVED TO YOUR TARGET</dd></div>
+                  <div><dt>RUNS</dt><i className="leader" /><dd>ON THIS MACHINE, NOTHING UPLOADED</dd></div>
+                </dl>
+              )}
+              <div className="spec keyhints">
+                <span className="nw"><kbd>CTRL K</kbd> EVERY ACTION</span>
+                <span className="nw"><kbd>?</kbd> KEYS</span>
+                <span className="nw"><kbd>B</kbd> BATCH AN ALBUM</span>
+              </div>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );

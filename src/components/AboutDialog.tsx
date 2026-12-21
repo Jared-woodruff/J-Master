@@ -129,6 +129,11 @@ export function AboutDialog() {
                 </p>
               )}
 
+              {/* A download or check that failed while an update is on offer. */}
+              {found && u.problem && (
+                <p className="about-note about-bad" role="status"><span className="lamp fault" /> {u.problem}</p>
+              )}
+
               {u.phase === 'available' && !u.file && (
                 <p className="about-note">That release has no build for this PC. The release notes list what it has.</p>
               )}

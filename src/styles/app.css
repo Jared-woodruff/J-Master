@@ -124,21 +124,63 @@
 .winbtn:hover { background: var(--surface-inset); color: var(--text-body); }
 .winbtn.close:hover { background: var(--fault-500); color: #fff; }
 
-/* main workspace: scrolls vertically instead of clipping when the window
-   is shorter than the waveform + deck minimums. */
+/* ── the console, laid out as a signal path ──────────────────────────
+   Left to right: a sound to start from, the console that shapes it, and
+   the master rail, which runs the full height and ends in EXPORT. The
+   waveform lies over the first two. Scrolls as one page instead of
+   clipping when the window is shorter than all that. */
 .workspace {
   display: grid;
-  grid-template-rows: max-content minmax(140px, 30fr) minmax(280px, 42fr);
+  grid-template-columns: clamp(196px, 17vw, 300px) minmax(0, 1fr) clamp(300px, 23.5vw, 440px);
+  grid-template-rows: max-content minmax(150px, 33fr) minmax(300px, 41fr);
+  grid-template-areas:
+    'strip strip rail'
+    'wave wave rail'
+    'presets console rail';
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
 }
-/* Short screens (a 1366 × 768 laptop): the controls outrank waveform
-   height, so the deck takes what it needs to show the whole console and
-   the waveform keeps the rest. */
-@media (max-height: 780px) {
-  .workspace { grid-template-rows: max-content minmax(140px, 19fr) minmax(280px, 53fr); }
+.trackstrip { grid-area: strip; }
+.wavesection { grid-area: wave; }
+.panel-presets { grid-area: presets; }
+.panel-console { grid-area: console; }
+.rail { grid-area: rail; }
+/* An open drawer is where the work is: the waveform lends it the height. */
+.workspace:has(.adveq.open), .workspace:has(.stemrow) {
+  grid-template-rows: max-content minmax(150px, 22fr) minmax(300px, 52fr);
 }
+.workspace:has(.adveq.open):has(.stemrow) {
+  grid-template-rows: max-content minmax(150px, 12fr) minmax(300px, 62fr);
+}
+/* Short screens (a 1366 × 768 laptop): the controls outrank waveform height. */
+@media (max-height: 800px) {
+  .workspace { grid-template-rows: max-content minmax(150px, 22fr) minmax(300px, 38fr); }
+  .workspace:has(.adveq.open), .workspace:has(.stemrow) {
+    grid-template-rows: max-content minmax(150px, 1fr) minmax(300px, max-content);
+  }
+}
+
+.rail {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface-raised);
+  border-left: 1px solid var(--border-hairline);
+}
+/* These two scroll inside; the console between them decides the row's height. */
+@media (min-width: 1061px) { .rail, .panel-presets { contain: size; } }
+.rail > .panel-meters { flex: 1 1 0; }
+.rail > .outputbox { flex: none; }
+
+/* The console comes on station by station, once, when a track lands. */
+@keyframes station { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.workspace > * { animation: station 260ms var(--ease-mech) backwards; }
+.workspace > .wavesection { animation-delay: 40ms; }
+.workspace > .panel-presets { animation-delay: 80ms; }
+.workspace > .panel-console { animation-delay: 120ms; }
+.workspace > .rail { animation-delay: 160ms; }
 
 /* status bar */
 .statusbar {
@@ -155,12 +197,12 @@
   display: flex;
   gap: 0;
   border: 1px solid var(--border-mid);
-  height: 18px;
+  height: 20px;
   -webkit-app-region: no-drag;
 }
 .statusbar .theme-switch button {
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 10px;
   letter-spacing: 0.1em;
   padding: 0 8px;
   color: var(--text-spec);
@@ -181,7 +223,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-4);
-  min-height: 64px;
+  min-height: 68px;
   padding: var(--space-2) var(--space-4);
   border-bottom: 1px solid var(--border-hairline);
   min-width: 0;
@@ -189,36 +231,39 @@
 .transport { display: flex; gap: 1px; background: var(--border-mid); border: 1px solid var(--border-mid); }
 .transport button {
   width: 44px;
-  height: 42px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 15px;
   background: var(--surface-control);
   color: var(--text-body);
-  transition: background var(--dur-fast) var(--ease-mech);
+  transition: background var(--dur-fast) var(--ease-mech), color var(--dur-fast) var(--ease-mech);
 }
-.transport button:hover:not(:disabled) { background: var(--surface-inset); }
+/* Play is the one you reach for. */
+.transport button:nth-child(2) { width: 60px; }
+.transport button:hover:not(:disabled) { background: var(--surface-inset); color: var(--text-accent); }
 .transport button:disabled { color: var(--text-disabled); cursor: not-allowed; }
 .transport button.play-on { background: var(--fill-accent); color: #fff; }
-.transport button.play-on:hover { background: var(--fill-accent-hover); }
+.transport button.play-on:hover { background: var(--fill-accent-hover); color: #fff; }
 
 .timecode {
   font-family: var(--font-mono);
-  font-size: 21px;
+  font-size: clamp(20px, 2vw, 30px);
   font-weight: 500;
-  letter-spacing: 0.02em;
+  letter-spacing: -0.01em;
+  line-height: 1;
   white-space: nowrap;
-  min-width: 196px;
+  font-variant-numeric: tabular-nums;
 }
-.timecode .total { color: var(--text-spec); font-size: 14px; }
+.timecode .total { color: var(--text-spec); font-size: 0.56em; letter-spacing: 0.02em; }
 
 /* The track info keeps a real minimum width, so when space runs out the
    actions wrap to a second line instead of the name clipping to nothing. */
-.trackmeta { flex: 1 1 220px; min-width: 200px; display: flex; flex-direction: column; gap: 2px; justify-content: center; overflow: hidden; }
+.trackmeta { flex: 1 1 220px; min-width: 200px; display: flex; flex-direction: column; gap: 3px; justify-content: center; overflow: hidden; }
 .trackmeta .name {
   font-weight: 700;
-  font-size: 15px;
+  font-size: 16px;
+  line-height: 1.25;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -227,10 +272,8 @@
 .trackmeta .specs { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); overflow: hidden; }
 .trackmeta .specs .spec { flex: none; }
 
-.strip-actions .btn-sm { padding: 0 10px; }
-
 /* Actions wrap onto extra lines instead of clipping off-screen; groups
-   (analyse, listen, files) wrap as units and read apart by spacing. */
+   wrap as units and read apart by spacing. */
 .strip-actions {
   display: flex;
   gap: var(--space-2) var(--space-4);
@@ -241,11 +284,19 @@
   min-width: 0;
 }
 .strip-group { display: flex; gap: 6px; align-items: center; }
-.strip-actions .strip-export { padding: 0 14px; }
-
-@media (max-width: 900px) {
-  .timecode { min-width: 0; font-size: 17px; }
-  .timecode .total { font-size: 12px; }
+.strip-actions .btn-sm { height: 32px; padding: 0 12px; }
+.strip-actions .strip-export { padding: 0 16px; }
+/* The way out lives at the foot of the master rail; up here only while the
+   rail is down the page (see the narrow layout). */
+@media (min-width: 1061px) { .strip-export { display: none; } }
+/* One row, down to the narrowest the console sits beside the rail. */
+@media (max-width: 1240px) {
+  .trackstrip { gap: var(--space-2) var(--space-3); }
+  .transport button { width: 38px; height: 42px; }
+  .transport button:nth-child(2) { width: 50px; }
+  .trackmeta { flex-basis: 170px; min-width: 170px; }
+  .trackmeta .specs { gap: 0 10px; }
+  .strip-actions .btn-sm { padding: 0 10px; }
 }
 
 /* ── waveform ───────────────────────────────────────────────────────── */
@@ -254,21 +305,19 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-2);
+  container: wave / inline-size;
+  anchor-name: --wave;
 }
 .wavehead {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  min-height: 22px;
+  flex-wrap: wrap;
+  gap: 6px var(--space-3);
+  min-height: 28px;
   flex: none;
 }
-/* Short of room, the source's own reading gives way (the header above
-   repeats most of it), never how much the trim keeps. */
-.wavehead-status { min-width: 0; display: flex; gap: var(--space-2); }
-.wavehead-status > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.wavehead-status > .keeps { flex: none; }
+.wavehead-status { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-secondary); }
 .wavehead-status.busy { color: var(--text-accent); }
 .waveframe {
   flex: 1;
@@ -278,12 +327,37 @@
   min-height: 0;
 }
 .waveframe canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+/* What you hear: two sides of one switch, and the key to the colours. */
+.hear { display: flex; flex: none; border: 1px solid var(--border-mid); background: var(--border-mid); gap: 1px; }
+.hear button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 12px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  background: var(--surface-page);
+  color: var(--text-spec);
+  transition: background var(--dur-fast) var(--ease-mech), color var(--dur-fast) var(--ease-mech);
+}
+.hear button b { font-weight: 500; letter-spacing: 0; font-variant-numeric: tabular-nums; min-width: 5ch; text-align: right; }
+.hear button b.pending { opacity: 0.45; }
+.hear button:hover { background: var(--surface-inset); color: var(--text-body); }
+.hear button:active { transform: translateY(var(--press-shift)); }
+.hear button.on { background: var(--surface-control); color: var(--text-body); }
+.hear .hear-src.on .lamp { background: var(--text-body); }
+.hear .hear-out.on .lamp { background: var(--signal-500); }
+
+/* View switches: a lamp each, so orange means "lit" and never shouts. */
 .wave-controls {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 6px;
-  flex: none;
   margin-left: auto;
 }
 .wseg {
@@ -294,65 +368,77 @@
 }
 .wseg:empty { display: none; }
 .wseg button {
-  min-width: 22px;
-  height: 20px;
-  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 8px;
   font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.04em;
-  background: var(--surface-control);
-  color: var(--text-secondary);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  background: var(--surface-page);
+  color: var(--text-spec);
   transition: background var(--dur-fast) var(--ease-mech), color var(--dur-fast) var(--ease-mech);
 }
+.wseg button[aria-pressed]::before { content: ''; width: 5px; height: 5px; background: var(--border-mid); }
 .wseg button:hover:not(:disabled) { background: var(--surface-inset); color: var(--text-body); }
-.wseg button:disabled { opacity: 0.4; cursor: default; }
-.wseg button.on { background: var(--signal-500); color: #fff; }
+.wseg button:disabled { color: var(--text-disabled); cursor: default; }
+.wseg button.on { background: var(--surface-control); color: var(--text-body); }
+.wseg button.on::before { background: var(--signal-500); }
+/* One of two: the choice is filled, as every other either/or is. */
+.wseg.pick button::before { display: none; }
+.wseg.pick button.on { background: var(--fill-primary); color: var(--fill-primary-text); }
 
-/* Narrow: the source line yields to the controls (the same specs live in
-   the track strip and the DIAG sheet). */
-@media (max-width: 860px) {
-  .wavehead-status:not(.busy) { display: none; }
+@container wave (max-width: 1040px) { .wavehead-status.keeps { visibility: hidden; } }
+/* Tighter keys before the row has to break in two. */
+@container wave (max-width: 900px) {
+  .wavehead-status { display: none; }
+  .wave-controls { gap: 4px; }
+  .wseg button { padding: 0 5px; gap: 4px; min-width: 22px; letter-spacing: 0.03em; }
+  .hear button { padding: 0 8px; gap: 6px; }
 }
+@container wave (max-width: 790px) { .hear button b { display: none; } }
 
-/* ── lower deck ─────────────────────────────────────────────────────── */
-.deck {
-  display: grid;
-  /* 248 px holds the longest built-in preset name and description whole. */
-  grid-template-columns: minmax(170px, 248px) minmax(0, 1fr) minmax(230px, 292px);
-  border-top: 1px solid var(--border-hairline);
-  min-height: 0;
-}
-
+/* ── the panels ─────────────────────────────────────────────────────── */
 .panel { min-height: 0; min-width: 0; overflow: hidden; display: flex; flex-direction: column; }
-.panel + .panel { border-left: 1px solid var(--border-hairline); }
+.panel-presets, .panel-console { border-top: 1px solid var(--border-hairline); }
+.panel-console { border-left: 1px solid var(--border-hairline); }
 
-/* Narrow: console takes the full width, presets and meters share the row
-   below it, so nothing gets crushed out of reach. */
+/* Narrow: strip, waveform and console take the full width, and presets and
+   the master rail share the row below, so nothing gets crushed out of
+   reach. Every panel takes the height its contents need and the workspace
+   scrolls as one page: no panel scrolling inside a page that also scrolls.
+   Only the preset list, which is long, keeps a height. */
 @media (max-width: 1060px) {
-  /* Stacked, every panel takes the height its contents need and the
-     workspace scrolls as one page: no panel scrolling inside a page that
-     also scrolls. Only the preset list, which is long, keeps a height. */
-  .deck {
-    grid-template-columns: minmax(170px, 1fr) minmax(0, 1.4fr);
-    grid-template-rows: max-content max-content;
+  .workspace, .workspace:has(.stemrow), .workspace:has(.adveq.open), .workspace:has(.adveq.open):has(.stemrow) {
+    grid-template-columns: minmax(196px, 1fr) minmax(0, 1.5fr);
+    grid-template-rows: max-content minmax(190px, 260px) max-content max-content;
+    grid-template-areas:
+      'strip strip'
+      'wave wave'
+      'console console'
+      'presets rail';
   }
-  .panel-console { grid-column: 1 / -1; grid-row: 1; border-left: none; overflow: visible; }
+  .panel-console { border-left: none; overflow: visible; }
   .panel-console .console-body { overflow-y: visible; flex: none; }
-  .panel-presets { grid-column: 1; grid-row: 2; border-top: 1px solid var(--border-hairline); max-height: 480px; }
-  .panel-meters { grid-column: 2; grid-row: 2; border-top: 1px solid var(--border-hairline); }
-  .workspace { grid-template-rows: max-content minmax(150px, 260px) max-content; }
+  .panel-presets { position: relative; min-height: 480px; }
+  /* As tall as the rail beside it, however long the list. */
+  .panel-presets .presetlist { flex: 1 1 0; }
+  .rail { border-top: 1px solid var(--border-hairline); }
+  .rail > .panel-meters { flex: none; overflow: visible; }
 }
 
 .panel-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-4) var(--space-2);
+  min-height: 40px;
+  padding: 6px 0;
   border-top: 2px solid var(--border-strong);
   margin: 0 var(--space-4);
-  padding-left: 0;
-  padding-right: 0;
   flex: none;
 }
 .panel-head .title {
@@ -360,9 +446,12 @@
   font-stretch: var(--display-stretch);
   font-weight: 800;
   text-transform: uppercase;
-  font-size: 13px;
+  font-size: 14px;
   letter-spacing: 0.01em;
 }
+.headtools { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 6px 10px; }
+.headtools .seg { height: 26px; }
+.headtools .seg button { min-width: 28px; }
 
 /* presets rack */
 .preset-filter {
@@ -376,11 +465,11 @@
 .preset-filter input {
   flex: 1;
   min-width: 0;
-  height: 26px;
+  height: 28px;
   padding: 0 8px;
   font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.1em;
+  font-size: 11px;
+  letter-spacing: 0.08em;
   border: none;
   background: transparent;
   color: var(--text-body);
@@ -390,21 +479,26 @@
 .preset-filter:focus-within { border-color: var(--signal-500); }
 .preset-filter button {
   width: 24px;
-  height: 26px;
+  height: 28px;
   font-family: var(--font-mono);
   color: var(--text-spec);
 }
 .preset-filter button:hover { color: var(--text-body); }
 
-.presetlist { overflow-y: auto; flex: 1; padding: 0 var(--space-4) var(--space-4); }
+.panel-presets { container: rack / inline-size; }
+.presetlist { overflow-y: auto; flex: 1; padding: 0 0 var(--space-4) var(--space-4); scrollbar-gutter: stable; }
+@container rack (max-width: 226px) {
+  .preset .print { display: none; }
+  .panel-head .spec { letter-spacing: 0.04em; }
+}
 .preset {
   width: 100%;
   text-align: left;
-  padding: 6px 10px;
+  padding: 7px 8px 7px 10px;
   border-left: 2px solid transparent;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   transition: background var(--dur-fast) var(--ease-mech);
   min-width: 0;
 }
@@ -419,7 +513,7 @@
 }
 .preset .pname {
   font-weight: 700;
-  font-size: 12.5px;
+  font-size: 13px;
   letter-spacing: 0.02em;
   white-space: nowrap;
   overflow: hidden;
@@ -428,12 +522,22 @@
 }
 .preset .plufs {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   color: var(--text-spec);
   flex: none;
 }
+.preset .prow:last-child { align-items: center; }
+/* The preset's dials as bars, up for more and down for less. */
+.preset .prow:last-child { gap: 6px; }
+.print { flex: none; width: 34px; height: 14px; }
+.print .base { stroke: var(--border-mid); stroke-width: 1; }
+.print rect { fill: var(--graphite-500); transition: fill var(--dur-fast) var(--ease-mech); }
+.preset:hover .print rect { fill: var(--text-secondary); }
+.preset.on .print rect { fill: var(--signal-500); }
 .preset .pspec {
-  font-size: 9.5px;
+  font-size: 10px;
+  letter-spacing: 0;
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -446,14 +550,14 @@
 .preset-filter .psave {
   width: auto;
   padding: 0 8px;
-  font-size: 9.5px;
+  font-size: 10px;
   letter-spacing: 0.1em;
   white-space: nowrap;
   border-left: 1px solid var(--border-hairline);
 }
 .preset-filter .psave:disabled { opacity: 0.4; cursor: default; }
 .preset-filter.naming { border-color: var(--signal-500); }
-.presetgroup { padding: 8px 10px 3px; font-size: 9px; opacity: 0.65; }
+.presetgroup { padding: 10px 10px 4px; font-size: 10px; }
 .presetrow { position: relative; display: flex; align-items: stretch; }
 .presetrow .preset { flex: 1; }
 .presetrow.modified .preset { border-left-style: dashed; }
@@ -461,12 +565,12 @@
 .presetrow .prowact {
   position: absolute;
   right: 6px;
-  bottom: 5px;
-  height: 18px;
+  bottom: 6px;
+  height: 20px;
   min-width: 20px;
   padding: 0 6px;
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 10px;
   letter-spacing: 0.1em;
   color: var(--text-secondary);
   background: var(--surface-inset);
@@ -509,7 +613,7 @@
   margin: 0 var(--space-4) var(--space-2);
   flex: none;
 }
-.preset-amount .spec { font-size: 9.5px; }
+.preset-amount .spec { font-size: 10px; }
 .preset-amount .spec-value { width: 38px; text-align: right; font-size: 11px; flex: none; }
 .preset-amount .spec-value.off { color: var(--text-accent); }
 .preset-amount input[type='range'] {
@@ -525,14 +629,14 @@
 }
 /* Two flat colours meeting at the value: the travelled part in signal. */
 .preset-amount input[type='range']::-webkit-slider-runnable-track {
-  height: 3px;
+  height: 4px;
   background: linear-gradient(to right, var(--signal-500) 0 var(--fill, 66%), var(--border-mid) var(--fill, 66%) 100%);
 }
 .preset-amount input[type='range']::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: 7px;
-  height: 15px;
-  margin-top: -6px;
+  width: 8px;
+  height: 18px;
+  margin-top: -7px;
   background: var(--text-body);
   border: none;
   border-radius: 0;
@@ -546,114 +650,165 @@
   display: flex;
   flex-direction: column;
   padding: 0 var(--space-4) var(--space-4);
-  gap: var(--space-3);
+  gap: 10px;
   overflow-y: auto;
   container-type: inline-size;
 }
-/* Hairline grid lines come from a 1px gap over the border colour, so the
-   row can re-flow to any column count without orphaned borders. */
+/* The signal path. Hairline grid lines come from a 1px gap over the border
+   colour, so the row can re-flow to any column count without orphaned
+   borders. Dials take what the console gives them, in width and height. */
 .knobrow {
+  --knob: clamp(54px, min(9.7cqi, 9.8vh), 122px);
   display: grid;
   grid-template-columns: repeat(8, minmax(0, 1fr));
   gap: 1px;
   border: 1px solid var(--border-hairline);
   background: var(--border-hairline);
+  flex: none;
 }
 .knobcell {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: var(--space-3) var(--space-1) var(--space-2);
+  padding: 0 4px var(--space-2);
   gap: 4px;
   position: relative;
   background: var(--surface-raised);
   min-width: 0;
   overflow: hidden;
+  transition: background var(--dur-fast) var(--ease-mech);
 }
-.knobcell .spec {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.knobrow .knobcell:hover { background: var(--surface-control); }
+/* The line the sound runs along, with a lamp for each module on it. */
+.knobrow .knobcell::before {
+  content: '';
+  position: absolute;
+  top: 13px;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--border-mid);
 }
-/* Hint captions run tighter than labels so they fit whole in a cell. */
-.knobcell > .spec:not(.klabel) { letter-spacing: 0.04em; }
+.node {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 26px;
+  flex: none;
+}
+.node > span {
+  width: 10px;
+  height: 10px;
+  background: var(--surface-raised);
+  border: 1px solid var(--graphite-500);
+  /* A gap in the line either side of the lamp. */
+  outline: 4px solid var(--surface-raised);
+  transition: background var(--dur-fast) var(--ease-mech), border-color var(--dur-fast) var(--ease-mech), outline-color var(--dur-fast) var(--ease-mech);
+}
+.knobrow .knobcell:hover .node > span { outline-color: var(--surface-control); }
+.node.on > span { background: var(--signal-500); border-color: var(--signal-500); }
+.node.held > span { border-color: var(--signal-500); }
+.node:hover:not(:disabled) > span { border-color: var(--text-body); }
+.node:active:not(:disabled) { transform: translateY(var(--press-shift)); }
+.node:disabled { cursor: default; }
+.node:focus-visible { outline-offset: -4px; }
 
-.knobcell .klabel { font-size: 10px; }
+.knobcell .spec { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.knobcell .klabel { font-size: 11px; font-weight: 500; letter-spacing: 0.1em; color: var(--text-secondary); }
+.knobcell.live .klabel { color: var(--text-body); }
+/* Hint captions run tighter than labels so they fit whole in a cell. */
+.knobcell .kcaption { font-size: 10px; letter-spacing: 0.02em; }
 .knobcell .kvalue {
-  font-family: var(--font-mono); font-size: 12px; color: var(--text-body); cursor: text;
-  background: none; border: 0; padding: 0 2px; line-height: inherit;
+  font-family: var(--font-mono);
+  font-size: clamp(15px, 1.75cqi, 20px);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-spec);
+  cursor: text;
+  background: none; border: 0; padding: 0 4px; line-height: 1.25;
 }
+.knobcell.live .kvalue { color: var(--text-body); }
 .knobcell .kvalue:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: 1px; }
 .knobcell .kvalue:hover { color: var(--text-accent); }
 .kvalue-entry {
-  width: 56px;
-  height: 18px;
+  width: 62px;
+  height: 24px;
   padding: 0 4px;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 14px;
   text-align: center;
   border-radius: 0;
 }
-.knob-svg { cursor: ns-resize; touch-action: none; }
-.knob-svg .knob-face { transition: stroke var(--dur-fast) var(--ease-mech); }
-.knob-svg:hover .knob-face { stroke: var(--border-mid); }
-.knob-svg.grabbed .knob-face { stroke: var(--signal-500); stroke-width: 1.5; }
-.knobcell .kvalue.grabbed { color: var(--text-accent); }
 
-.subrow { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 4fr); gap: var(--space-3); align-items: stretch; }
+/* The figure sits in the gap the ring leaves at its foot. */
+.knob-svg + .kvalue, .knob-svg + .kvalue-entry { margin-top: calc(var(--knob, 58px) * -0.13); position: relative; }
+
+/* The dial. */
+.knob-svg {
+  display: block;
+  width: var(--knob, 58px);
+  height: var(--knob, 58px);
+  flex: none;
+  cursor: ns-resize;
+  touch-action: none;
+}
+.knob-ring line { stroke: var(--border-mid); stroke-width: 1.8; transition: stroke 140ms var(--ease-mech); }
+.knob-ring line.lit { stroke: var(--signal-500); stroke-width: 2.8; }
+.knob-face { fill: var(--surface-control); stroke: var(--graphite-600); stroke-width: 1.2; transition: stroke var(--dur-fast) var(--ease-mech); }
+.knob-groove { fill: none; stroke: var(--border-hairline); stroke-width: 1; }
+.knob-hand { transform-origin: 50px 50px; transition: transform 260ms var(--ease-mech); }
+.knob-hand line { stroke: var(--text-spec); stroke-width: 4.5; }
+.knob-spindle { fill: var(--graphite-500); transition: fill var(--dur-fast) var(--ease-mech); }
+.knob-svg.engaged .knob-hand line { stroke: var(--text-body); }
+.knob-svg.engaged .knob-spindle { fill: var(--signal-500); }
+.knob-svg:hover .knob-face { stroke: var(--text-spec); }
+.knob-svg.grabbed .knob-face { stroke: var(--signal-500); stroke-width: 2; }
+.knob-svg.grabbed .knob-hand line { stroke: var(--signal-500); }
+/* Under the hand it answers at once; set from elsewhere, it sweeps there. */
+.knob-svg.grabbed .knob-hand, .knob-svg.grabbed .knob-ring line { transition: none; }
+svg.knob-svg:focus-visible { outline: none; }
+.knob-svg:focus-visible:not(.grabbed) .knob-face { stroke: var(--focus-ring); stroke-width: 3; }
+/* What the module is taking off right now, 0 to 12 dB round the sweep. */
+.knob-live {
+  --live: 0;
+  fill: none;
+  stroke: var(--text-body);
+  stroke-width: 2.6;
+  stroke-dasharray: var(--live) 2;
+}
+.knobcell .kvalue.grabbed { color: var(--text-accent); }
 
 /* stem lanes */
 .stemrow {
+  --knob: 50px;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--space-1);
   border: 1px solid var(--border-hairline);
   background: var(--surface-raised);
-  padding: 4px var(--space-4) 4px var(--space-3);
+  padding: 6px var(--space-4) 6px var(--space-3);
+  flex: none;
 }
-.stemrow .knobcell { padding: 4px 6px 2px; border-left: none; }
+.stemrow .knobcell { padding: 2px 8px 0; min-width: 76px; gap: 2px; }
 .stemrow .knobcell + .knobcell { border-left: 1px solid var(--border-hairline); }
-.stemrow .stemlabel { line-height: 1.25; flex: none; }
-.stemrow .stemhint { margin-left: auto; text-align: right; font-size: 8.5px; max-width: 300px; white-space: normal; text-wrap: balance; line-height: 1.5; }
+.stemrow .knobcell .klabel { font-size: 10px; }
+.stemrow .knobcell .kvalue { font-size: 12px; color: var(--text-body); }
+.stemrow .stemlabel { line-height: 1.3; flex: none; color: var(--text-secondary); margin-right: var(--space-2); }
+.stemrow .stemhint { flex: 1 1 200px; margin-left: auto; text-align: right; font-size: 10px; letter-spacing: 0.06em; white-space: normal; text-wrap: balance; line-height: 1.6; }
 /* RESTORE is a different kind of control from the four trims: set apart. */
-.stemrow .knobcell.restore { margin-left: var(--space-2); border-left: 1px solid var(--border-mid) !important; padding-left: 12px; }
+.stemrow .knobcell.restore { margin-left: var(--space-2); border-left: 1px solid var(--border-mid) !important; padding-left: 14px; }
 
-/* The console's own width (not the window's) decides what to shed: first
-   the hint captions (before they truncate), and the landing line sets
-   tighter; then THIS TRACK and OUTPUT stack, before either gets narrower
-   than its controls, with the landing line on top where it stays in view;
-   then the knob row folds. Each step leaves 10 px to spare, because these
-   widths are taken before a scrollbar has its share. And all of it sits
-   below the rules it changes: a container query adds no weight of its own,
-   so above them it would lose. */
-@container (max-width: 816px) {
-  .knobcell > .spec:not(.klabel) { display: none; }
-}
-@container (660px < width <= 816px) {
-  .outputbox .estimate { font-size: 10px; letter-spacing: 0.04em; }
-}
-@container (max-width: 660px) {
-  .subrow { grid-template-columns: minmax(0, 1fr); reading-flow: grid-order; }
-  .subrow .outputbox { order: -1; }
-  .knobcell .klabel { letter-spacing: 0.06em; }
-}
-@container (max-width: 560px) {
-  .knobrow { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .stemrow .stemhint { display: none; }
-}
-
-/* advanced EQ drawer */
-.adveq {
-  border: 1px solid var(--border-hairline);
-  background: var(--surface-raised);
-  padding: var(--space-3) var(--space-4);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-.adveq-canvas { position: relative; height: 140px; border: 1px solid var(--border-hairline); }
+/* the curve, and the EQ that opens on it */
+.adveq { display: flex; flex-direction: column; gap: 6px; flex: 1 1 96px; min-height: 84px; }
+.adveq.open { min-height: 214px; }
+.adveq-canvas { position: relative; flex: 1 1 0; min-height: 0; border: 1px solid var(--border-hairline); background: var(--surface-well); }
 .adveq-canvas canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.adveq:not(.open) .adveq-canvas { transition: border-color var(--dur-fast) var(--ease-mech); }
+.adveq:not(.open) .adveq-canvas:hover { border-color: var(--graphite-500); }
+.platelabel { position: absolute; left: 7px; top: 5px; font-size: 10px; letter-spacing: 0.1em; color: var(--graphite-400); pointer-events: none; }
 /* The six bands as tabs; the one being edited is underlined in signal. */
 .eqbands {
   display: grid;
@@ -661,18 +816,19 @@
   gap: 1px;
   background: var(--border-hairline);
   border: 1px solid var(--border-hairline);
+  flex: none;
 }
 .eqband {
   display: flex;
   align-items: baseline;
-  gap: 5px;
+  gap: 6px;
   min-width: 0;
-  padding: 4px 6px 3px;
+  padding: 5px 8px 4px;
   background: var(--surface-control);
   border-bottom: 2px solid transparent;
   font-family: var(--font-mono);
-  font-size: 9.5px;
-  letter-spacing: 0.04em;
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
   color: var(--text-spec);
   white-space: nowrap;
   overflow: hidden;
@@ -684,32 +840,112 @@
 .eqband.live .v { color: var(--text-accent); }
 .eqband.on { background: var(--surface-inset); border-bottom-color: var(--signal-500); }
 .eqband.on .n { color: var(--text-body); }
-.eqinspect { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-.eqinspect .seg { height: 24px; }
-.eqinspect .btn-sm { height: 24px; padding: 0 8px; font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.08em; }
+/* One line on a 1440 px window, RESET and all. */
+.eqinspect { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 7px; flex: none; }
+.eqinspect .seg { height: 26px; }
+.eqinspect .seg button { padding: 0 6px; letter-spacing: 0.03em; }
+.eqinspect .btn-sm { height: 26px; padding: 0 9px; font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0.06em; }
 .eqfield { display: inline-flex; align-items: center; gap: 5px; }
-.eqfield .spec { font-size: 9.5px; }
-.eqfield input { height: 24px; padding: 0 6px; font-size: 11px; text-align: right; }
-@container (max-width: 780px) {
+.eqfield .spec { font-size: 10px; letter-spacing: 0.08em; }
+.eqfield input { height: 26px; padding: 0 5px; font-size: 12px; text-align: right; }
+.eqtail { display: inline-flex; align-items: center; gap: 10px; margin-left: auto; }
+.eqtail .spec { font-size: 10px; letter-spacing: 0.06em; }
+
+/* this track: its own four fixes, in one row */
+.trackbay {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr 1fr 1fr;
+  gap: 1px;
+  border: 1px solid var(--border-hairline);
+  background: var(--border-hairline);
+  flex: none;
+}
+.baycell { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 7px 10px 9px; background: var(--surface-raised); }
+.baylabel { font-size: 10px; letter-spacing: 0.1em; }
+.bayrow { display: flex; align-items: center; gap: 6px; height: 26px; min-width: 0; }
+.bayrow .stepper { height: 26px; }
+.bayrow .arrow { letter-spacing: 0; }
+.bayx { width: 22px; height: 22px; margin-left: auto; flex: none; font-family: var(--font-mono); color: var(--text-spec); }
+.bayx:hover { background: var(--surface-inset); color: var(--text-body); }
+.baybtn { height: 26px; padding: 0 7px; font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0.06em; color: var(--text-accent); }
+.curvebtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 8px;
+  flex: none;
+  border: 1px solid var(--border-mid);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+  min-width: 62px;
+}
+.curvebtn:hover { background: var(--surface-inset); color: var(--text-body); }
+.curvebtn:active { transform: translateY(var(--press-shift)); }
+.curvebtn path { fill: none; stroke: var(--signal-500); stroke-width: 1.6; }
+
+/* a number you can take hold of */
+.scrub {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-body);
+  white-space: nowrap;
+  cursor: ew-resize;
+  touch-action: none;
+  transition: color var(--dur-fast) var(--ease-mech);
+}
+.scrub:hover, .scrub.held { color: var(--text-accent); }
+.scrub:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: 2px; }
+.scrub.clock { padding: 0 2px; }
+.stepper .scrub { min-width: 56px; height: 100%; }
+input.scrub-entry { cursor: text; text-align: center; border-radius: 0; padding: 0 2px; height: 24px; width: 62px; }
+.stepper input.scrub-entry { width: 56px; height: 100%; border: none; }
+
+/* The console's own width (not the window's) decides what to shed: first
+   the hint captions (before they truncate), then THIS TRACK folds in two,
+   then the signal path folds. Each step leaves 10 px to spare, because these
+   widths are taken before a scrollbar has its share. And all of it sits
+   below the rules it changes: a container query adds no weight of its own,
+   so above them it would lose. */
+@container (max-width: 800px) {
+  .knobcell .kcaption { display: none; }
   .adveq .hide-narrow { display: none; }
 }
-@container (max-width: 560px) {
+@container (max-width: 720px) {
+  .baycell { padding-left: 8px; padding-right: 6px; }
+  .bayrow { gap: 4px; }
+  .curvebtn { min-width: 0; padding: 0 5px; }
+  .curvebtn span { display: none; }
+  .bayrow .stepper button { width: 19px; }
+  .bayrow .stepper .scrub { min-width: 48px; font-size: 12px; }
+  .knobcell .klabel { font-size: 10px; letter-spacing: 0.04em; }
+}
+@container (max-width: 540px) {
+  .trackbay { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .knobrow { grid-template-columns: repeat(4, minmax(0, 1fr)); --knob: 60px; }
+  .stemrow .stemhint { display: none; }
   .eqbands { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
-
-.fadesbox, .outputbox {
-  border: 1px solid var(--border-hairline);
-  background: var(--surface-raised);
-  padding: var(--space-3) var(--space-4);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+/* Short windows: the lanes take the curve's place rather than push it out. */
+@media (max-height: 800px) and (min-width: 1061px) {
+  .console-body:has(.stemrow) .adveq:not(.open) { display: none; }
+  .baycell { padding: 5px 10px 6px; gap: 3px; }
+  .adveq.open { min-height: 184px; }
 }
+/* Stacked, nothing decides the curve's height for it. */
+@media (max-width: 1060px) {
+  .adveq { flex: none; height: 130px; }
+  .adveq.open { height: 270px; }
+}
+
 .boxlabel { display: flex; justify-content: space-between; align-items: baseline; }
 
-.fade-row { display: flex; align-items: center; gap: var(--space-2); }
-.fade-row .spec { width: 62px; flex: none; }
-.fade-row .btn-sm { height: 24px; padding: 0 8px; font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.08em; }
 .stepper {
   display: flex;
   align-items: center;
@@ -717,7 +953,7 @@
   height: var(--control-h-sm);
 }
 .stepper button {
-  width: 26px;
+  width: 24px;
   height: 100%;
   font-family: var(--font-mono);
   color: var(--text-secondary);
@@ -732,18 +968,20 @@
 .seg { display: flex; border: 1px solid var(--border-mid); height: var(--control-h-sm); }
 .seg button {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 10.5px;
   letter-spacing: 0.08em;
-  padding: 0 8px;
+  padding: 0 9px;
   color: var(--text-spec);
+  transition: background var(--dur-fast) var(--ease-mech), color var(--dur-fast) var(--ease-mech);
 }
+.seg button:hover:not(:disabled):not(.on) { background: var(--surface-inset); color: var(--text-body); }
 .seg button.on { background: var(--fill-primary); color: var(--fill-primary-text); }
 /* "Active but closed": a drawer whose settings are in play shows a lamp. */
 .seg button .seglamp {
   display: inline-block;
   width: 5px;
   height: 5px;
-  margin-left: 5px;
+  margin-left: 6px;
   vertical-align: 1px;
   background: var(--signal-500);
 }
@@ -752,50 +990,89 @@
 .seg button.segicon svg { display: block; }
 .seg button:disabled { opacity: 0.35; cursor: default; }
 
-/* output box */
+/* ── the output stage: where it should land, and the way out ─────────── */
+.outputbox {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin: 0 var(--space-4);
+  padding: 10px 0 var(--space-4);
+  border-top: 2px solid var(--border-strong);
+}
+.target-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+.target-row .tgroup { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.target-row .tgroup + .tgroup { border-left: 1px solid var(--border-hairline); padding-left: var(--space-3); }
+.target-row .spec { font-size: 10px; letter-spacing: 0.08em; }
+.target-row .tval { display: flex; align-items: center; justify-content: space-between; height: 32px; }
+.scrub.big { font-size: clamp(22px, 1.8vw, 30px); font-weight: 600; letter-spacing: -0.03em; flex: 1; }
+input.scrub-entry.big { height: 32px; min-width: 0; width: 100%; letter-spacing: 0; }
+.nudge { width: 24px; height: 28px; flex: none; font-family: var(--font-mono); font-size: 15px; color: var(--text-spec); }
+.nudge:hover { background: var(--surface-inset); color: var(--text-body); }
+.nudge:active { transform: translateY(var(--press-shift)); }
+
+/* Loudness laid out flat, quiet to loud, with the places music goes. */
+.runway { position: relative; height: 18px; padding: 0 12px; margin: 0 -12px; cursor: ew-resize; touch-action: none; }
+.runway-line { position: relative; height: 16px; }
+.runway-line > i { position: absolute; }
+.runway-line::before { content: ''; position: absolute; left: 0; right: 0; top: 8px; height: 1px; background: var(--border-mid); }
+.runway-line .tick { top: 5px; width: 1px; height: 7px; background: var(--border-mid); }
+.runway-line .fill { left: 0; right: 0; top: 7px; height: 3px; background: var(--signal-500); transform-origin: 0 50%; transition: transform var(--dur-fast) var(--ease-mech); }
+.runway-line .at { top: 0; width: 3px; height: 16px; margin-left: -1.5px; background: var(--signal-500); transition: left var(--dur-fast) var(--ease-mech); }
+.runway-line .lands { top: 4px; width: 9px; height: 9px; margin-left: -4.5px; background: var(--text-body); border: 1px solid var(--surface-raised); transition: left var(--dur-med) var(--ease-mech); }
+.runway-line .lands.short { background: var(--warn-500); }
+
 .platgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--border-hairline); border: 1px solid var(--border-hairline); }
 .platgrid button {
-  background: var(--surface-control);
+  background: var(--surface-page);
   font-family: var(--font-mono);
-  font-size: 9.5px;
-  letter-spacing: 0.06em;
-  padding: 6px 2px;
-  color: var(--text-secondary);
-  transition: background var(--dur-fast) var(--ease-mech);
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  height: 24px;
+  padding: 0 2px;
+  color: var(--text-spec);
+  transition: background var(--dur-fast) var(--ease-mech), color var(--dur-fast) var(--ease-mech);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .platgrid button:hover { background: var(--surface-inset); color: var(--text-body); }
-.platgrid button.on { background: var(--fill-accent); color: #fff; }
+.platgrid button.on { background: var(--surface-control); color: var(--text-body); outline: 1px solid var(--signal-500); outline-offset: -1px; }
+.cliprow { display: flex; align-items: center; gap: var(--space-3); }
+.cliprow .spec { font-size: 10px; letter-spacing: 0.1em; }
+.cliprow .seg { height: 26px; }
 
-/* Each value travels with its own stepper; in a narrow box a whole pair
-   wraps to the next line rather than a unit dropping under its number. */
-.target-row {
-  display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
-  gap: var(--space-2) var(--space-4);
+.estimate { display: flex; align-items: center; gap: 8px; min-width: 0; height: 16px; }
+.estimate .spec { color: var(--text-body); letter-spacing: 0.06em; overflow: hidden; text-overflow: ellipsis; }
+.estimate.warn .spec { color: var(--text-warn); }
+.estimate.pending .spec { color: var(--text-secondary); }
+.estimate.pending .lamp { animation: blink 900ms steps(2, jump-none) infinite; }
+@keyframes blink { from { opacity: 1; } to { opacity: 0.25; } }
+.rail-export { width: 100%; height: 46px; font-size: 16px; font-weight: 700; letter-spacing: 0.02em; }
+@media (max-height: 800px) and (min-width: 1061px) {
+  .outputbox { gap: 7px; padding: 8px 0 10px; }
+  .platgrid button { height: 21px; }
+  .cliprow .seg { height: 24px; }
+  .rail-export { height: 40px; }
 }
-.target-row .tgroup { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.target-row .tval { display: flex; align-items: center; gap: var(--space-2); }
-.target-row .big {
-  font-family: var(--font-mono);
-  font-size: 18px;
-  font-weight: 600;
-  white-space: nowrap;
-  min-width: 3.4em;
+@media (max-height: 745px) and (min-width: 1061px) {
+  .outputbox { gap: 5px; padding: 6px 0 8px; }
+  .target-row .tval { height: 28px; }
+  .platgrid button { height: 19px; }
+  .cliprow .seg { height: 22px; }
+  .rail-export { height: 36px; }
 }
-.target-row .spec { white-space: nowrap; }
 
 /* meters: rows never squash; a short column scrolls instead of clipping */
-.meters-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 0 var(--space-4) var(--space-4); overflow-y: auto; }
+.meters-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 var(--space-4) var(--space-3); overflow-y: auto; }
 .meters-body > * { flex-shrink: 0; }
-.mon-seg { align-items: center; height: 24px; }
+.mon-seg { align-items: center; height: 26px; }
 /* Content-sized: SPOTIFY and YOUTUBE need more room than OFF or L. */
-.mon-seg button { flex: 1 1 auto; padding: 0 4px; }
-.mon-seg button.on { background: var(--fill-accent); color: #fff; }
-.mon-seg .monlabel { padding: 0 7px; border-left: 1px solid var(--border-mid); font-size: 9px; }
-.mon-seg button { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.normnote { font-size: 9.5px; margin-top: -2px; overflow: hidden; text-overflow: ellipsis; }
+.mon-seg button { flex: 1 1 auto; height: 100%; padding: 0 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Anything but the plain master in stereo is a way of listening: say so. */
+.mon-seg button.on.away { background: var(--signal-500); color: var(--graphite-950); font-weight: 600; }
+.mon-seg .monlabel { width: 48px; flex: none; padding: 0 7px; font-size: 10px; letter-spacing: 0.08em; }
+.mon-seg .monlabel + button { border-left: 1px solid var(--border-mid); }
+.mon-seg .monlabel.turned { padding: 0; text-align: center; letter-spacing: 0; color: var(--text-accent); }
 .meter-track {
   flex: 1;
   height: 10px;
@@ -807,58 +1084,117 @@
 .meter-fill { position: absolute; top: 0; bottom: 0; left: 0; background: var(--graphite-300); }
 .meter-fill.accent { background: var(--signal-500); }
 .meter-fill.warn { background: var(--warn-500); }
-.seg.tabseg { height: 18px; }
-.seg.tabseg button { font-size: 9px; padding: 0 7px; }
+.seg.tabseg { height: 26px; }
+.seg.tabseg button { font-size: 10.5px; padding: 0 7px; }
 
-/* ── empty state ────────────────────────────────────────────────────── */
-.empty {
-  display: flex;
-  align-items: safe center;
-  justify-content: center;
-  padding: var(--space-7);
-  min-height: 0;
-  overflow-y: auto;
-}
+/* ── the start screen ───────────────────────────────────────────────── */
+.empty { display: grid; min-height: 0; min-width: 0; padding: var(--space-4); overflow: hidden; }
 .dropzone {
-  width: min(720px, 90%);
-  border: 1px solid var(--border-hairline);
-  background: var(--surface-raised);
-  padding: var(--space-8) var(--space-7);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-4);
   position: relative;
-  text-align: center;
+  display: grid;
+  align-items: safe center;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden auto;
+  container-type: size;
+  border: 1px solid var(--border-hairline);
   transition: border-color var(--dur-fast) var(--ease-mech);
 }
+.dropzone .xh { position: absolute; font-family: var(--font-mono); font-size: 14px; line-height: 1; color: var(--graphite-500); pointer-events: none; }
+.dropzone .xh.tl { top: 10px; left: 12px; }
+.dropzone .xh.tr { top: 10px; right: 12px; }
+.dropzone .xh.bl { bottom: 10px; left: 12px; }
+.dropzone .xh.br { bottom: 10px; right: 12px; }
 .dropzone.dragover { border-color: var(--signal-500); }
+.dropzone.dragover .xh { color: var(--signal-500); }
 .dropzone.dragover.reject { border-color: var(--border-mid); }
-.dropzone .headline { font-size: clamp(28px, 6vw, 40px); }
-/* Spec lines wrap inside the frame rather than run past it. */
-.dropzone > .spec { max-width: 100%; white-space: normal; line-height: 1.6; }
+.startcopy {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: clamp(14px, 3.4cqh, 34px);
+  width: min(640px, 100%);
+  margin-left: clamp(0px, 3cqi, 72px);
+  padding: 28px 40px;
+}
+.dropzone .headline { margin: 0; font-size: clamp(34px, min(8.6cqi, 13cqh), 148px); line-height: 0.88; letter-spacing: -0.03em; white-space: nowrap; }
 .dropzone .accentdot, .dropcard .accentdot { color: var(--signal-500); }
-/* Short windows: the same sheet, tighter, so RECENT stays in view. */
-@media (max-height: 720px) {
-  .dropzone { padding: var(--space-5) var(--space-6); gap: var(--space-3); }
-  .dropzone .headline { font-size: clamp(24px, 5vw, 32px); }
+.startgo { display: flex; align-items: center; gap: var(--space-4); }
+.startgo .spec { line-height: 1.6; }
+.btn-xl { height: 56px; padding: 0 30px; font-size: 17px; font-weight: 700; }
+.startnote { white-space: normal; line-height: 1.7; color: var(--text-secondary); max-width: 540px; }
+.startspec { width: min(480px, 100%); margin: 0; display: flex; flex-direction: column; gap: 7px; font-family: var(--font-mono); font-size: 11.5px; letter-spacing: 0.06em; }
+.startspec > div { display: flex; align-items: baseline; }
+.startspec dt { color: var(--text-spec); }
+.startspec dd { margin: 0; color: var(--text-body); }
+.empty .keyhints { display: flex; flex-wrap: wrap; gap: 8px 20px; white-space: normal; }
+.empty .keyhints kbd { margin-right: 4px; font-size: 10px; line-height: 15px; }
+.startload { display: flex; flex-direction: column; gap: 12px; width: min(440px, 100%); }
+.startload .startname { font-size: 15px; overflow: hidden; text-overflow: ellipsis; }
+.startload .loadbar { width: 100%; max-width: none; }
+.startload .spec { color: var(--text-accent); }
+
+/* The record: line work only, filling the right of the plate. */
+.plate { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.turntable {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  height: min(98cqh, 58cqi);
+  aspect-ratio: 1.1;
+  transform: translateY(-50%);
+  overflow: visible;
+  fill: none;
+  stroke: var(--graphite-600);
+  stroke-width: 1.4;
+}
+:root[data-theme='paper'] .turntable { stroke: var(--graphite-300); }
+.turntable svg, .tt-platter { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.tt-platter { transform-origin: calc(100% * 500 / 1100) 50%; will-change: transform; }
+.tt-draft { stroke: var(--border-hairline); stroke-width: 1.4; }
+.tt-rim { stroke-width: 3; fill: var(--surface-raised); stroke: var(--graphite-500); }
+.tt-tick.long { stroke-width: 2.4; stroke: var(--graphite-400); }
+.tt-groove { stroke: var(--border-mid); stroke-width: 1.1; }
+.tt-dead { stroke-width: 2.4; }
+.tt-inner { stroke-width: 1.6; }
+.tt-text { fill: var(--text-secondary); stroke: none; font-family: var(--font-mono); font-size: 19px; font-weight: 500; letter-spacing: 0.05em; }
+.tt-mark { fill: var(--graphite-500); stroke: none; }
+.tt-spindle { fill: var(--signal-500); stroke: none; }
+.tt-arm, .tt-pivot { stroke: var(--text-body); stroke-width: 5; }
+.tt-arm .tt-shell, .tt-arm .tt-weight { fill: var(--text-body); stroke: none; }
+.tt-pivot { fill: var(--surface-page); stroke-width: 3.4; }
+.tt-pivot.in { fill: var(--text-body); }
+.tt-arm { transform-origin: 1010px 118px; transform: rotate(4deg); transition: transform 620ms var(--ease-mech); }
+.turntable[data-state='cue'] .tt-arm { transform: rotate(17deg); }
+.turntable[data-state='play'] .tt-arm { transform: rotate(23deg); }
+.turntable[data-state='cue'] .tt-rim, .turntable[data-state='play'] .tt-rim { stroke: var(--signal-500); }
+/* Narrow or short of width, the plate slides behind the words and steps back. */
+@container (max-width: 1000px) {
+  .turntable { right: -30cqi; height: min(98cqh, 84cqi); opacity: 0.45; }
+}
+@container (max-height: 560px) {
+  .startcopy { gap: 14px; padding: 16px 40px; }
+  .btn-xl { height: 46px; font-size: 15px; }
 }
 
-/* Recent files: left-aligned rows, the name first, its folder after
-   (cut from the left so the nearest folder stays readable). */
-.recent { display: flex; flex-direction: column; align-items: stretch; gap: 2px; margin-top: 4px; width: min(460px, 100%); }
-.recent .rlabel { align-self: flex-start; padding-left: 10px; opacity: 0.55; }
+/* Recent files: the name first, its folder after (cut from the left so the
+   nearest folder stays readable). */
+.recent { display: flex; flex-direction: column; align-items: stretch; width: min(520px, 100%); border-top: 1px solid var(--border-mid); }
+.recent .rlabel { padding: 8px 0 4px; }
 .recent-item {
-  display: flex; align-items: baseline; gap: 12px; width: 100%;
-  padding: 6px 10px; border: 1px solid transparent; background: none;
-  color: var(--text-body); font-family: var(--font-mono); font-size: 12px; text-align: left; cursor: pointer;
-  transition: background var(--dur-fast) var(--ease-mech), border-color var(--dur-fast) var(--ease-mech);
+  display: flex; align-items: baseline; gap: 14px; width: 100%;
+  padding: 8px 10px 8px 0; border: 0; border-top: 1px solid var(--border-hairline); background: var(--surface-page);
+  color: var(--text-body); font-size: 14px; font-weight: 550; text-align: left; cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-mech), padding var(--dur-fast) var(--ease-mech);
 }
-.recent-item:hover { background: var(--surface-inset); border-color: var(--border-hairline); }
+.recent-item:hover { background: var(--surface-control); padding-left: 10px; }
 .recent-item:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: -1px; }
 .recent-item:active { transform: translateY(1px); }
 .recent-item .rname { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.recent-item .rdir { flex: 0 1 auto; max-width: 48%; font-size: 10px; letter-spacing: 0.06em; color: var(--text-spec); }
+.recent-item .rdir { flex: 0 1 auto; max-width: 46%; font-family: var(--font-mono); font-weight: 400; font-size: 11px; letter-spacing: 0.02em; color: var(--text-spec); }
+.recent-item .rgo { flex: none; color: var(--signal-500); opacity: 0; transition: opacity var(--dur-fast) var(--ease-mech); }
+.recent-item:hover .rgo, .recent-item:focus-visible .rgo { opacity: 1; }
 
 /* ── file drag + loading ────────────────────────────────────────────── */
 /* The veil never takes pointer events: drags keep hit-testing the
@@ -989,6 +1325,7 @@
 .about-actions { margin-top: 12px; flex-wrap: wrap; }
 .about-actions .grow { flex: 1; }
 .about-thumb { font-family: var(--font-mono); letter-spacing: 0.04em; }
+.about-bad { color: var(--text-warn); }
 .about-legal { color: var(--text-spec); }
 
 /* batch */
@@ -1020,7 +1357,7 @@
    selects and states line up. It fits the longest step a render names and
    any loudness; a failure's reason takes a second line. */
 .batchrow .bstate { flex: none; width: 140px; min-height: 22px; display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 4px; }
-.batchrow .bphase { font-size: 9.5px; letter-spacing: 0.06em; line-height: 1.3; }
+.batchrow .bphase { font-size: 10px; letter-spacing: 0.06em; line-height: 1.3; }
 .batchrow .bphase.fault { color: var(--fault-500); text-align: right; white-space: normal; overflow-wrap: anywhere; text-wrap: balance; }
 .batchrow .bresult { color: var(--text-body); }
 .batchrow .bresult.warn { color: var(--text-warn); }
@@ -1030,7 +1367,7 @@
   width: 118px;
   height: 22px;
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 10px;
   letter-spacing: 0.05em;
   background: var(--surface-control);
   color: var(--text-secondary);
@@ -1047,7 +1384,7 @@
   height: 20px;
   padding: 0 7px;
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 10px;
   letter-spacing: 0.08em;
   color: var(--text-spec);
   border: 1px solid var(--border-hairline);
@@ -1119,7 +1456,7 @@
 .cover-tile:hover:not(:disabled) { border-color: var(--signal-500); }
 .cover-tile.has { border-style: solid; border-color: var(--border-mid); }
 .cover-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.cover-tile .spec { font-size: 9px; }
+.cover-tile .spec { font-size: 10px; }
 .cover-info {
   display: flex;
   flex-direction: column;
@@ -1130,7 +1467,7 @@
   flex: 1;
 }
 .cover-info .line1 { font-family: var(--font-mono); font-size: 12px; color: var(--text-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.cover-info .line2 { font-size: 9.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.cover-info .line2 { font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 
 /* tooltip: a graphite spec plate in both themes */
 .tip {
@@ -1150,9 +1487,10 @@
   pointer-events: none;
   animation: fade-in 90ms var(--ease-mech);
 }
-.tip .tipmain { display: block; }
+.tip .tipmain { display: block; text-wrap: pretty; }
 .tip .tipmeta {
   display: block;
+  text-wrap: balance;
   margin-top: 4px;
   font-family: var(--font-mono);
   font-size: 10px;
@@ -1174,7 +1512,23 @@
 }
 
 /* toasts */
-.toasts { position: fixed; left: var(--space-4); bottom: 34px; display: flex; flex-direction: column; gap: var(--space-2); z-index: 60; max-width: calc(100vw - 2 * var(--space-4)); }
+.toasts {
+  position: fixed;
+  position-anchor: --wave;
+  left: anchor(center, 50%);
+  /* In the empty middle of the console's heading: off the waveform, and off
+     every control. */
+  bottom: calc(anchor(bottom, 80px) - 38px);
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  z-index: 60;
+  max-width: calc(100vw - 2 * var(--space-4));
+}
+/* A sheet is open: out of its way, on the foot of the window. */
+.app:has(.scrim) .toasts { left: 50%; bottom: 34px; }
 /* A dark plate in both themes, as the design system's Toast: on the white
    PAPER page it has to stand off the sheet, not blend into it. */
 .toast {
@@ -1184,9 +1538,9 @@
   background: var(--graphite-900);
   color: var(--paper);
   border: 1px solid var(--graphite-700);
-  padding: 8px 14px;
+  padding: 11px 16px;
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
   letter-spacing: 0.06em;
   box-shadow: var(--shadow-overlay);
   animation: rise-in var(--dur-med) var(--ease-mech);
@@ -1216,7 +1570,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .toast, .dialog, .dropveil, .dropcard { animation: none; }
+  .toast, .dialog, .dropveil, .dropcard, .workspace > *, .estimate.pending .lamp { animation: none; }
+  .knob-hand, .knob-ring line, .tt-arm { transition: none; }
   .loadbar span { animation-duration: 3s; }
 }
 
@@ -1226,7 +1581,7 @@
 .driftchart .drift-ref { stroke: var(--text-spec); stroke-width: 1; stroke-dasharray: 3 3; }
 .driftchart .drift-curve { fill: none; stroke: var(--text-secondary); stroke-width: 1.5; stroke-linejoin: round; }
 .driftchart .drift-curve.hot { stroke: var(--warn-500); stroke-width: 1.8; }
-.driftchart .drift-label { font: 9px 'IBM Plex Mono', monospace; fill: var(--text-spec); letter-spacing: 0.04em; }
+.driftchart .drift-label { font: 10px 'IBM Plex Mono', monospace; fill: var(--text-spec); letter-spacing: 0.04em; }
 
 /* ── key caps, wherever a key is named ──────────────────────────────── */
 kbd {
@@ -1235,21 +1590,20 @@ kbd {
   border: 1px solid var(--border-mid);
   border-bottom-width: 2px;
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 10px;
   letter-spacing: 0.06em;
   line-height: 13px;
   color: var(--text-secondary);
   white-space: nowrap;
 }
 .titlemenu .cmd { display: inline-flex; align-items: center; gap: 7px; }
-.empty .keyhints { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; opacity: 0.75; white-space: normal; }
 
 /* ── tempo reading (half / double time) ─────────────────────────────── */
 .tempo-octave { display: inline-flex; flex: none; height: 15px; border: 1px solid var(--border-hairline); align-self: center; }
 .tempo-octave button {
   padding: 0 5px;
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 10px;
   line-height: 1;
   color: var(--text-spec);
 }
@@ -1262,24 +1616,13 @@ kbd {
   height: 18px;
   padding: 0 6px;
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 10px;
   letter-spacing: 0.1em;
   color: var(--text-body);
   border: 1px solid var(--signal-500);
   white-space: nowrap;
 }
 .chipfix:hover { background: var(--surface-inset); }
-.fade-row.trimrow .val { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fade-row.trimrow .btn { height: 22px; padding: 0 8px; font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.08em; }
-
-/* ── output: clip, and where the master will land ───────────────────── */
-.outputbox .target-row .seg { height: 24px; }
-.outputbox .target-row .btn-sm { height: 24px; padding: 0 8px; font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.08em; }
-.boxlabel .estimate { color: var(--text-body); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.boxlabel .estimate.warn { color: var(--text-warn); }
-.boxlabel { gap: var(--space-3); }
-.boxlabel > .spec:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-
 /* ── export / batch: the format rows ────────────────────────────────── */
 .fmtrow { flex-wrap: wrap; }
 .fmtrow .fmtbreak { flex-basis: 100%; height: 0; }
@@ -1318,9 +1661,10 @@ kbd {
   cursor: pointer;
 }
 .cmdrow.at { background: var(--surface-inset); border-left-color: var(--signal-500); }
-.cmdrow .cmdgroup { width: 84px; flex: none; font-size: 9.5px; }
+.cmdrow .cmdgroup { width: 84px; flex: none; font-size: 10px; }
 .cmdrow .cmdlabel { flex: 1; min-width: 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cmdrow .cmdon { display: inline-flex; align-items: center; gap: 5px; flex: none; font-size: 9px; color: var(--text-accent); }
+.cmdrow .cmdhint { margin-left: 10px; font-family: var(--font-mono); font-size: 11px; color: var(--text-spec); }
+.cmdrow .cmdon { display: inline-flex; align-items: center; gap: 5px; flex: none; font-size: 10px; color: var(--text-accent); }
 .cmdrow kbd { flex: none; }
-.cmdfoot { display: flex; gap: 14px; padding: 7px 16px; border-top: 1px solid var(--border-hairline); font-size: 9px; }
+.cmdfoot { display: flex; gap: 14px; padding: 7px 16px; border-top: 1px solid var(--border-hairline); font-size: 10px; }
 .cmdfoot .grow { flex: 1; }

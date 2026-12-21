@@ -75,10 +75,11 @@ const OVERLAY = `(() => {
 })()`;
 
 /**
+ * JMASTER_PORT: another debugging port, so two scripts can run at once.
  * `exe`: a packaged J-Master.exe to drive in place of the build in this
  * folder (a smoke test of what was actually shipped).
  */
-export async function launchApp({ port = 9235, width = 1440, height = 900, scale = 1.5, exe = null } = {}) {
+export async function launchApp({ port = Number(process.env.JMASTER_PORT) || 9235, width = 1440, height = 900, scale = 1.5, exe = null } = {}) {
   const profile = mkdtempSync(join(tmpdir(), 'jmaster-media-'));
   // Electron itself only for the build in this folder: since Electron 42 the
   // first import downloads its binary, which a packaged exe never needs.
@@ -109,16 +110,29 @@ export async function launchApp({ port = 9235, width = 1440, height = 900, scale
   const problems = [];
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
-    if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); return; }
+    if (m.id && pending.has(m.id)) { pending.get(m.id).res(m); pending.delete(m.id); return; }
     if (m.method === 'Runtime.exceptionThrown') problems.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
     if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') problems.push(m.params.args.map((a) => a.value ?? a.description ?? '').join(' '));
     const listener = listeners.get(m.method);
     if (typeof listener === 'function') listener(m.params);
   };
+  // When the app goes, so does every answer still due, and whoever waits for
+  // one is told: a window can close before it answers the call that closed it.
+  let gone = null;
+  ws.onclose = () => {
+    gone = new Error('the app closed before it answered');
+    for (const { rej } of pending.values()) rej(gone);
+    pending.clear();
+  };
   const send = (method, params = {}) => {
-    const id = ++seq;
-    ws.send(JSON.stringify({ id, method, params }));
-    return new Promise((res) => pending.set(id, res));
+    const answer = new Promise((res, rej) => {
+      if (gone) { rej(gone); return; }
+      const id = ++seq;
+      pending.set(id, { res, rej });
+      ws.send(JSON.stringify({ id, method, params }));
+    });
+    answer.catch(() => {});   // a call nobody waits for (a frame's ack) must not end the script
+    return answer;
   };
   const evalJs = async (expr) => {
     const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true });

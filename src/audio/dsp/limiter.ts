@@ -49,6 +49,47 @@ for (let p = 1; p < TP_OS; p++) PHASES.push(designPhase(p / TP_OS));
 /** The largest |gain| any phase can apply: interpolation's worst overshoot. */
 const PHASE_L1 = Math.max(1, ...PHASES.map((h) => h.reduce((a, v) => a + Math.abs(v), 0)));
 
+// The phases come in mirrored pairs (1/8 with 7/8, 2/8 with 6/8, 3/8 with
+// 5/8), and the middle one mirrors itself. Folding the window about its
+// centre gives a pair its even part E and its odd part O; the two phases are
+// then E + O and E − O, and the larger of their magnitudes is |E| + |O|. Half
+// the arithmetic, in seven sums that don't wait on one another. Laid out one
+// row per sample pair: E1 O1 E2 O2 E3 O3 and the middle phase.
+const FOLD = 7;
+const FOLDED = new Float64Array((TP_TAPS / 2) * FOLD);
+for (let n = 0; n < TP_TAPS / 2; n++) {
+  for (let p = 0; p < 3; p++) {
+    const a = PHASES[p][n], b = PHASES[p][TP_TAPS - 1 - n];
+    FOLDED[n * FOLD + 2 * p] = (a + b) / 2;
+    FOLDED[n * FOLD + 2 * p + 1] = (a - b) / 2;
+  }
+  FOLDED[n * FOLD + 6] = PHASES[3][n];
+}
+
+/** The peak between the two middle samples of the TP_TAPS from `x[o]`, both included. */
+function segmentPeak(x: Float32Array, o: number): number {
+  let e1 = 0, o1 = 0, e2 = 0, o2 = 0, e3 = 0, o3 = 0, mid = 0;
+  for (let i = o, j = o + TP_TAPS - 1, c = 0; i < j; i++, j--, c += FOLD) {
+    const a = x[i], b = x[j];
+    const s = a + b, d = a - b;
+    e1 += FOLDED[c] * s; o1 += FOLDED[c + 1] * d;
+    e2 += FOLDED[c + 2] * s; o2 += FOLDED[c + 3] * d;
+    e3 += FOLDED[c + 4] * s; o3 += FOLDED[c + 5] * d;
+    mid += FOLDED[c + 6] * s;
+  }
+  let peak = Math.abs(x[o + TP_LAG - 1]);
+  const b = Math.abs(x[o + TP_LAG]);
+  if (b > peak) peak = b;
+  const p1 = Math.abs(e1) + Math.abs(o1);
+  if (p1 > peak) peak = p1;
+  const p2 = Math.abs(e2) + Math.abs(o2);
+  if (p2 > peak) peak = p2;
+  const p3 = Math.abs(e3) + Math.abs(o3);
+  if (p3 > peak) peak = p3;
+  const m = Math.abs(mid);
+  return m > peak ? m : peak;
+}
+
 /**
  * Streaming 8x true-peak estimator for one channel. Each push returns the
  * peak of one segment of the waveform (the samples TP_LAG and TP_LAG − 1
@@ -63,7 +104,7 @@ const PHASE_L1 = Math.max(1, ...PHASES.map((h) => h.reduce((a, v) => a + Math.ab
  */
 export class TruePeakDetector {
   // Written twice, TP_TAPS apart, so every window is one straight run.
-  private hist = new Float64Array(TP_TAPS * 2);
+  private hist = new Float32Array(TP_TAPS * 2);
   private pos = 0;
   // Sliding maximum of |x| over the window (monotonic deque, ring-indexed).
   private qVal = new Float64Array(TP_TAPS + 1);
@@ -101,18 +142,7 @@ export class TruePeakDetector {
     if (bound <= floor) return bound;
 
     // hist[pos + j] is the j-th oldest of the last TP_TAPS samples.
-    const o = this.pos;
-    const a = Math.abs(hist[o + TP_LAG - 1]);
-    const b = Math.abs(hist[o + TP_LAG]);
-    let peak = a > b ? a : b;
-    for (let p = 0; p < PHASES.length; p++) {
-      const h = PHASES[p];
-      let acc = 0;
-      for (let n = 0; n < TP_TAPS; n++) acc += h[n] * hist[o + n];
-      const v = acc < 0 ? -acc : acc;
-      if (v > peak) peak = v;
-    }
-    return peak;
+    return segmentPeak(hist, this.pos);
   }
 }
 
@@ -163,22 +193,15 @@ export class TruePeakEnvelope {
     return v;
   }
 
+  /** The window at the buffer's ends, with the zeros past them. */
+  private edge = new Float32Array(TP_TAPS);
+
   private segment(x: Float32Array, i: number): number {
     const o = i - TP_TAPS + 1;                     // oldest sample in the window
-    const at = (k: number) => (k >= 0 && k < x.length ? x[k] : 0);
-    const a = Math.abs(at(o + TP_LAG - 1));
-    const b = Math.abs(at(o + TP_LAG));
-    let peak = a > b ? a : b;
-    const inside = o >= 0 && o + TP_TAPS <= x.length;
-    for (let p = 0; p < PHASES.length; p++) {
-      const h = PHASES[p];
-      let acc = 0;
-      if (inside) for (let n = 0; n < TP_TAPS; n++) acc += h[n] * x[o + n];
-      else for (let n = 0; n < TP_TAPS; n++) acc += h[n] * at(o + n);
-      const v = acc < 0 ? -acc : acc;
-      if (v > peak) peak = v;
-    }
-    return peak;
+    if (o >= 0 && o + TP_TAPS <= x.length) return segmentPeak(x, o);
+    const { edge } = this;
+    for (let n = 0; n < TP_TAPS; n++) edge[n] = o + n >= 0 && o + n < x.length ? x[o + n] : 0;
+    return segmentPeak(edge, 0);
   }
 }
 
@@ -200,15 +223,20 @@ class SlidingMin {
   push(idx: number, v: number): number {
     const cap = this.vals.length;
     const { vals, idxs } = this;
+    let head = this.head, tail = this.tail;
     // Ring deque: drop larger values from the back, stale ones from the front.
-    while (this.tail !== this.head && vals[(this.tail - 1 + cap) % cap] >= v) {
-      this.tail = (this.tail - 1 + cap) % cap;
+    while (tail !== head) {
+      const back = tail === 0 ? cap - 1 : tail - 1;
+      if (vals[back] < v) break;
+      tail = back;
     }
-    vals[this.tail] = v;
-    idxs[this.tail] = idx;
-    this.tail = (this.tail + 1) % cap;
-    while (idxs[this.head] <= idx - this.win) this.head = (this.head + 1) % cap;
-    return vals[this.head];
+    vals[tail] = v;
+    idxs[tail] = idx;
+    tail = tail + 1 === cap ? 0 : tail + 1;
+    const stale = idx - this.win;
+    while (idxs[head] <= stale) head = head + 1 === cap ? 0 : head + 1;
+    this.head = head; this.tail = tail;
+    return vals[head];
   }
 }
 

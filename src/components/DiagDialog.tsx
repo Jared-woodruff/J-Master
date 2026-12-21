@@ -4,7 +4,7 @@
 // exists (drift: a repair that stretches the track onto a steady tempo),
 // plus the dynamics report (PLR/LRA) and the per-platform delivery table.
 // Nothing is ever applied silently unless the user has armed AUTO-FIX.
-import { useStore, TEMPO_CHECK, fixApplied as fixCovered } from '../state/store';
+import { useStore, TEMPO_CHECK, fixApplied as fixCovered, masterLufs } from '../state/store';
 import type { DiagIssue } from '../state/store';
 import type { TempoInfo, TempoDrift } from '../audio/engine';
 import { PLATFORMS } from '../audio/dsp/params';
@@ -61,7 +61,7 @@ export function DiagDialog() {
   const toggleDiagIssue = useStore((s) => s.toggleDiagIssue);
   const setAutoFix = useStore((s) => s.setAutoFix);
   const applyDiagFixes = useStore((s) => s.applyDiagFixes);
-  const targetLufs = useStore((s) => s.targetLufs);
+  const landsAt = useStore(masterLufs);
   const macros = useStore((s) => s.macros);
   const bassMono = useStore((s) => s.bassMono);
   const balanceDb = useStore((s) => s.balanceDb);
@@ -111,6 +111,7 @@ export function DiagDialog() {
   const measurable = source.lufs > -70 && source.truePeakDb > -150;
   const plr = source.truePeakDb - source.lufs;
 
+  const anyOpen = issues.some((i) => !fixApplied(i));
   const anyChecked = issues.some((i) => i.checked && !fixApplied(i));
 
   return (
@@ -298,12 +299,12 @@ export function DiagDialog() {
         </div>
 
         <div className="boxlabel" style={{ borderTop: '1px solid var(--border-hairline)', paddingTop: 10 }}>
-          <span className="spec" style={{ color: 'var(--text-body)' }}>DELIVERY AT {targetLufs.toFixed(1)} LUFS</span>
+          <span className="spec" style={{ color: 'var(--text-body)' }}>DELIVERY AT {landsAt.toFixed(1)} LUFS</span>
           <span className="spec">NORMALIZATION</span>
         </div>
         <div className="statgrid">
           {PLATFORMS.filter((p) => ['spotify', 'apple', 'youtube', 'tidal'].includes(p.id)).map((p) => {
-            const delta = targetLufs - p.targetLufs;
+            const delta = landsAt - p.targetLufs;
             return (
               <div className="row" key={p.id}>
                 <span className="spec">{p.name}</span>
@@ -329,9 +330,9 @@ export function DiagDialog() {
           </button>
           <div style={{ display: 'flex', gap: 8 }}>
             <button className="btn btn-secondary" onClick={() => openDiag(false)}>
-              {issues.length === 0 ? 'DONE' : 'SKIP'}
+              {anyOpen ? 'SKIP' : 'DONE'}
             </button>
-            {issues.length > 0 && (
+            {anyOpen && (
               <button className="btn btn-accent" disabled={!anyChecked} onClick={applyDiagFixes}>
                 APPLY SELECTED →
               </button>

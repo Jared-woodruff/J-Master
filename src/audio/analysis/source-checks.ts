@@ -169,9 +169,11 @@ function findCutoff(
     w[i] = 0.35875 - 0.48829 * Math.cos(a) + 0.14128 * Math.cos(2 * a) - 0.01168 * Math.cos(3 * a);
   }
   const norm = 1 / (FFT_SIZE * 0.35875 / 2);
+  // With one side upside down, L + R is silence: listen to L − R then.
+  const sgn = monoSign(L, R);
   for (let f = 0; f < frames; f++) {
     const s = from + f * hop;
-    for (let i = 0; i < FFT_SIZE; i++) { re[i] = 0.5 * (L[s + i] + R[s + i]) * w[i]; im[i] = 0; }
+    for (let i = 0; i < FFT_SIZE; i++) { re[i] = 0.5 * (L[s + i] + sgn * R[s + i]) * w[i]; im[i] = 0; }
     fft(re, im);
     for (let k = 0; k < half; k++) power[k] += (re[k] * re[k] + im[k] * im[k]) * norm * norm;
   }

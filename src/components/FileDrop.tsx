@@ -7,13 +7,14 @@ import { useStore } from '../state/store';
 import type { FileDragInfo } from '../state/store';
 import { loadDroppedFile } from '../lib/filepick';
 import { isImageFile, isLoadableFile } from '../lib/filepath';
+import { closeReadOnlySheets } from '../lib/sheets';
 
 type Route = 'console' | 'batch' | 'match' | 'cover' | 'blocked';
 type State = ReturnType<typeof useStore.getState>;
 
 /**
  * Where a drop would go, from the open dialogs alone. Read-only sheets
- * (diagnosis, keys, the AUTO report) don't block: a drop closes them and
+ * (diagnosis, repair, keys, about, the AUTO report) don't block: a drop closes them and
  * loads, since DIAG opens by itself after most loads.
  */
 function routeFor(s: State): Route {
@@ -58,13 +59,7 @@ function routeDrop(files: File[]): void {
       break;
   }
 
-  const loadable = audio.length > 0 || !!project;
-  if (loadable) {
-    if (s.paletteOpen) s.openPalette(false);
-    if (s.diagOpen) s.openDiag(false);
-    if (s.keysOpen) s.openKeys(false);
-    if (s.masterItReport) s.closeMasterItReport();
-  }
+  if (audio.length > 0 || project) closeReadOnlySheets();
 
   if (project && audio.length === 0) { void loadDroppedFile(project); return; }
   if (audio.length === 0) {

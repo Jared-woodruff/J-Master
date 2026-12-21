@@ -728,6 +728,122 @@ test('a disc that cannot be burned is refused before anything renders', async ()
   for (const k of ['writeFileNew', 'appendFile', 'patchFile']) delete b.bridge[k];
 });
 
+test('album lengths count what a trim keeps', async () => {
+  await fresh();
+  await load('long.wav', { durationSec: 80 * 60 }, 'C:\\q\\long.wav');
+  st().clearBatch();
+  queue('long.wav');
+  await st().addBatchFiles();
+  await settled(() => st().batchItems.every((it: any) => it.scanned));
+  b.useStore.setState((s: any) => ({ batchItems: s.batchItems.map((it: any) => ({ ...it, durationSec: 80 * 60 })), albumGapSec: 2 }));
+  assert.equal(b.mod.albumRuntimeSec(st()), 80 * 60);
+  st().setTrim('start', 60);
+  assert.equal(b.mod.albumRuntimeSec(st()), 79 * 60, 'a minute shorter, and it fits');
+  // A trim fix a queued track will take counts as well.
+  b.useStore.setState({
+    trackPath: null,
+    batchItems: [{ ...st().batchItems[0], fixesEnabled: true, fixes: [{ id: 'silence', checked: true, label: '', fixLabel: '', action: { type: 'trim', startSec: 10, endSec: 0 } }] }],
+  });
+  assert.equal(b.mod.albumRuntimeSec(st()), 80 * 60 - 10);
+  st().clearBatch();
+});
+
+test('changing what goes on the disc puts ASSEMBLE back', async () => {
+  await fresh();
+  queue('t1.wav');
+  await st().addBatchFiles();
+  const done = { imagePath: 'C:\\out\\a.wav', cuePath: 'C:\\out\\a.cue', totalMin: 3 };
+  for (const change of [
+    () => st().setItemIsrc(st().batchItems[0].id, 'AUJMW2600002'),
+    () => st().setAlbumUpc('036000291452'),
+    () => st().setAlbumGap(1),
+  ]) {
+    b.useStore.setState({ albumResult: done });
+    change();
+    assert.equal(st().albumResult, null);
+  }
+  st().clearBatch();
+});
+
+// ── what the master measures ──────────────────────────────────────────
+function solved(over: Record<string, unknown> | null, pending = false, failed = false): void {
+  b.engine.masterEstimate = over && { lufs: -9, reached: true, measured: true, truePeakDb: -1, limiterMaxGrDb: 1, clipMaxGrDb: 0, lra: 5, appliedGainDb: 0, ...over };
+  b.engine.previewPending = pending;
+  b.engine.previewFailed = failed;
+  b.engine.onPreviewUpdate();
+}
+
+test('the platform preview turns down by what the master measures, not by the target', async () => {
+  await fresh();
+  b.useStore.setState({ targetLufs: -8 });
+  st().setNormPreview('spotify');
+  assert.equal(b.engine.__params.monitorGainDb, -6, 'the target, until the solve says otherwise');
+  solved({ lufs: -10.2, reached: false });
+  assert.ok(Math.abs(b.engine.__params.monitorGainDb + 3.8) < 1e-9, `${b.engine.__params.monitorGainDb} dB`);
+  // The next solve is out: the level holds instead of jumping there and back.
+  solved(null, true);
+  assert.ok(Math.abs(b.mod.normPreviewGainDb(st()) + 3.8) < 1e-9);
+  // A target it can reach is the target again.
+  b.useStore.setState({ targetLufs: -12 });
+  assert.equal(b.mod.normPreviewGainDb(st()), -2);
+  solved({ lufs: -12, reached: true });
+  assert.equal(st().landedShort, null);
+  await load('next.wav');
+  assert.equal(st().landedShort, null);
+  st().setNormPreview(null);
+});
+
+test('a failed solve reaches the console', async () => {
+  await fresh();
+  solved(null, false, true);
+  assert.equal(st().previewFailed, true);
+  solved(null, true);
+  assert.equal(st().previewFailed, false);
+  solved({ lufs: -9 });
+});
+
+test('BASS MONO comes off by itself, and undo brings it back', async () => {
+  await fresh();
+  st().setBassMono(true);
+  b.tick(1000);
+  st().setBassMono(false);
+  assert.equal(st().bassMono, false);
+  assert.equal(b.engine.__params.bassMono, false);
+  st().undo();
+  assert.equal(st().bassMono, true);
+  st().setBassMono(false);
+});
+
+test('a frame from before the last move changes the levels, not the transport', () => {
+  const frame = (over: Record<string, unknown>) => ({ playing: false, playhead: 0, momentary: -20, ...over });
+  b.useStore.setState({ playing: true, playheadSec: 3 });
+  for (const fn of b.engine.meterListeners) fn(frame({ stale: true, momentary: -11 }));
+  assert.equal(st().playing, true);
+  assert.equal(st().playheadSec, 3);
+  assert.equal(st().meters.momentary, -11);
+  for (const fn of b.engine.meterListeners) fn(frame({ stale: false, playing: true, playhead: 48000 * 4 }));
+  assert.equal(st().playheadSec, 4);
+  for (const fn of b.engine.meterListeners) fn(frame({}));
+  assert.equal(st().playing, false);
+});
+
+// ── the sheets ────────────────────────────────────────────────────────
+test('a track that arrives closes every sheet that only shows something', async () => {
+  await fresh();
+  const { anySheetOpen, closeReadOnlySheets, closeAllSheets } = await import('../src/lib/sheets');
+  b.useStore.setState({ aboutOpen: true, repairOpen: true, keysOpen: true, diagOpen: true, paletteOpen: true });
+  closeReadOnlySheets();
+  assert.equal(anySheetOpen(st()), false);
+  // From outside the window: the ones that take work in, too, unless one is rendering.
+  b.useStore.setState({ exportOpen: true, batchOpen: true, aboutOpen: true });
+  closeAllSheets();
+  assert.equal(anySheetOpen(st()), false);
+  b.useStore.setState({ exportOpen: true, exporting: { phase: 'RENDERING', pct: 0.5 } });
+  closeAllSheets();
+  assert.equal(st().exportOpen, true, 'a render keeps its sheet');
+  b.useStore.setState({ exportOpen: false, exporting: null });
+});
+
 // ── export settings ───────────────────────────────────────────────────
 test('float is a WAV depth: another format falls back to 24-bit', () => {
   st().setExportFormat('wav');
@@ -799,4 +915,17 @@ test('a take swap gives the engine the new trim before it puts the playhead back
   assert.equal(calls[seek - 1], 'params 10.2-153.0', calls.join(' | '));
   assert.ok(Math.abs(st().playheadSec - 40.8) < 1e-9);
   assert.equal(st().driftRepair, null);
+});
+
+test('the master shows from the start, but a long set waits to be asked', async () => {
+  await fresh('song.wav');
+  assert.equal(st().processedView, true);
+  await load('set.wav', { durationSec: 3600 });
+  assert.equal(st().processedView, false, 'an hour is not rendered for having been opened');
+  await load('next.wav');
+  assert.equal(st().processedView, true, 'and the next song shows its master again');
+  st().setProcessedView(false);
+  await load('after.wav');
+  assert.equal(st().processedView, false, 'switched off by hand, it stays off');
+  st().setProcessedView(true);
 });

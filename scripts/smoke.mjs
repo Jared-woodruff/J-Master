@@ -56,7 +56,7 @@ function signedList(manifest, key) {
   return Buffer.from(JSON.stringify({ manifest, signature: signature.toString('base64'), context }, null, 2));
 }
 
-const app = await launchApp({ port: 9260, width: 1280, height: 800, scale: 1, exe });
+const app = await launchApp({ port: Number(process.env.JMASTER_PORT) || 9260, width: 1280, height: 800, scale: 1, exe });
 const updates = (expr) => app.eval(`(async () => { const u = window.__jmaster.updates; ${expr} })()`);
 const updateState = () => updates(`const s = u.getState();
   return { phase: s.phase, latest: s.latest, problem: s.problem, file: s.file, readyName: s.readyName };`);

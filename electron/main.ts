@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 import { join, basename, extname, dirname, isAbsolute, resolve } from 'node:path';
 import { FolderMemory, isNetworkPath } from './folders';
 import { registerUpdates } from './updates';
+import { writeUnique, writeWhole } from './write';
 
 let win: BrowserWindow | null = null;
 /** A file handed to the app from outside (double-click, a second launch), until the window takes it. */
@@ -43,21 +44,6 @@ const writable = new Set<string>();
 const savedHere = new Set<string>();
 
 const exists = (p: string) => access(p).then(() => true, () => false);
-
-/** `name` in `dir`, numbered " (2)", " (3)"… past files that already exist. */
-async function writeUnique(dir: string, name: string, data: Buffer): Promise<string> {
-  const ext = extname(name);
-  const stem = name.slice(0, name.length - ext.length);
-  for (let n = 1; ; n++) {
-    const full = join(dir, n === 1 ? name : `${stem} (${n})${ext}`);
-    try {
-      await writeFile(full, data, { flag: 'wx' });
-      return full;
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'EEXIST' || n >= 999) throw err;
-    }
-  }
-}
 
 const safeName = (name: string) => String(name).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_');
 
@@ -140,6 +126,10 @@ function createWindow(): void {
       sandbox: true,
     },
   });
+  // The title bar's button says what it will do next.
+  const tellMaximized = () => win?.webContents.send('jmaster:maximized', win.isMaximized());
+  win.on('maximize', tellMaximized);
+  win.on('unmaximize', tellMaximized);
   if (state.maximized) win.maximize();
 
   // The capture and test scripts drive the window over the DevTools
@@ -301,7 +291,7 @@ ipcMain.handle('jmaster:saveProject', async (_e, defaultName: string, json: stri
   if (res.canceled || !res.filePath) return null;
   grantPath(res.filePath);
   folders.remember('save', dirname(res.filePath));
-  await writeFile(res.filePath, json, 'utf8');
+  await writeWhole(res.filePath, json);
   return res.filePath;
 });
 
@@ -334,7 +324,12 @@ ipcMain.on('jmaster:busy', (e, what: unknown) => {
 ipcMain.handle('jmaster:writeFileNew', async (_e, dir: string, name: string, data: ArrayBuffer) => {
   const full = join(checkPath(dir), safeName(name));
   if (full.endsWith('.partial')) {
-    await writeFile(full, Buffer.from(data));
+    try {
+      await writeFile(full, Buffer.from(data));
+    } catch (err) {
+      await unlink(full).catch(() => undefined);
+      throw err;
+    }
     writable.add(pathKey(full));
     return full;
   }
@@ -423,7 +418,7 @@ ipcMain.handle('jmaster:saveFile', async (_e, defaultName: string, data: ArrayBu
   if (res.canceled || !res.filePath) return null;
   grantPath(res.filePath);
   folders.remember('save', dirname(res.filePath));
-  await writeFile(res.filePath, Buffer.from(data));
+  await writeWhole(res.filePath, Buffer.from(data));
   savedHere.add(pathKey(res.filePath));
   return res.filePath;
 });
@@ -482,4 +477,5 @@ ipcMain.on('jmaster:window', (_e, action: string) => {
     if (win.isMaximized()) win.unmaximize();
     else win.maximize();
   } else if (action === 'close') win.close();
+  else if (action === 'state') win.webContents.send('jmaster:maximized', win.isMaximized());
 });

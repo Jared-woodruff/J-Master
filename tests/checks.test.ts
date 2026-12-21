@@ -23,6 +23,14 @@ test('bandwidth: finds where a band-limited source stops', () => {
   }
 });
 
+test('bandwidth: found just the same with one side upside down', () => {
+  const s = song(8);
+  const l = bandLimit(s.l, 15000);
+  const flipped = l.map((v) => -v);
+  const c = analyzeSource(l, flipped, FS);
+  assert.ok(c.cutoffHz !== null && Math.abs(c.cutoffHz - 16500) < 800, `read as ${c.cutoffHz}`);
+});
+
 test('bandwidth: a full-band source has no cut, and a natural roll-off is not one', () => {
   const s = song(12);
   assert.equal(analyzeSource(s.l, s.r, FS).cutoffHz, null, 'full band');

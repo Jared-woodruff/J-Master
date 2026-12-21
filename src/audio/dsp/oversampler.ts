@@ -60,6 +60,24 @@ const OUTER = designHalfband(63, 7.8);
 /** Inner stage: 31 taps, Kaiser β 9. Its transition band is three octaves wide. */
 const INNER = designHalfband(31, 9);
 
+/**
+ * The E branch at one instant: `even` against the inputs up to `w[top]`. The
+ * taps are the same from either end, so each multiplies a pair of inputs, and
+ * the pairs go into four sums that don't wait on one another. (Both filters
+ * have a multiple of eight taps here.)
+ */
+function evenBranch(even: Float64Array, w: Float32Array, top: number): number {
+  const taps = even.length;
+  let a = 0, b = 0, c = 0, d = 0;
+  for (let k = 0, i = top, j = top - taps + 1; i > j; k += 4, i -= 4, j += 4) {
+    a += even[k] * (w[i] + w[j]);
+    b += even[k + 1] * (w[i - 1] + w[j + 1]);
+    c += even[k + 2] * (w[i - 2] + w[j + 2]);
+    d += even[k + 3] * (w[i - 3] + w[j + 3]);
+  }
+  return (a + b) + (c + d);
+}
+
 /** Upsampler by 2: n samples in, 2n out. */
 class Halfband2xUp {
   private readonly even: Float64Array;
@@ -85,13 +103,10 @@ class Halfband2xUp {
     }
     const w = this.work;
     for (let i = 0; i < n; i++) w[keep + i] = inp[off + i];
-    const taps = even.length;
     for (let j = 0; j < n; j++) {
-      const top = keep + j;                 // the newest input for this output pair
-      let acc = 0;
-      for (let k = 0; k < taps; k++) acc += even[k] * w[top - k];
-      out[2 * j] = 2 * acc;                 // even phase: FIR branch
-      out[2 * j + 1] = w[top - oddDelay];   // odd phase: 2 · 0.5 · delay
+      const top = keep + j;                          // the newest input for this output pair
+      out[2 * j] = 2 * evenBranch(even, w, top);     // even phase: FIR branch
+      out[2 * j + 1] = w[top - oddDelay];            // odd phase: 2 · 0.5 · delay
     }
     w.copyWithin(0, n, n + keep);
   }
@@ -126,12 +141,9 @@ class Halfband2xDown {
     }
     const we = this.workE, wo = this.workO;
     for (let j = 0; j < n; j++) { we[keep + j] = inp[2 * j]; wo[keep + j] = inp[2 * j + 1]; }
-    const taps = even.length;
     for (let j = 0; j < n; j++) {
       const top = keep + j;
-      let acc = 0;
-      for (let k = 0; k < taps; k++) acc += even[k] * we[top - k];
-      out[off + j] = acc + 0.5 * wo[top - oddDelay];
+      out[off + j] = evenBranch(even, we, top) + 0.5 * wo[top - oddDelay];
     }
     we.copyWithin(0, n, n + keep);
     wo.copyWithin(0, n, n + keep);

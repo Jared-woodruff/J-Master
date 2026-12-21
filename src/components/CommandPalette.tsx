@@ -14,6 +14,10 @@ interface Command {
   group: string;
   label: string;
   keys?: string;
+  /** Tells two rows with the same words apart. */
+  id?: string;
+  /** Said quietly after the label. */
+  hint?: string;
   /** Left out: always there. */
   when?: (s: State) => boolean;
   /** Shown as lit: the thing is on. */
@@ -22,6 +26,8 @@ interface Command {
 }
 
 const loaded = (s: State) => s.loaded;
+/** The folder a file sits in, by its own name. */
+const folderName = (path: string) => path.split(/[\\/]/).at(-2) ?? '';
 
 function commands(s: State): Command[] {
   const list: Command[] = [
@@ -114,7 +120,8 @@ function commands(s: State): Command[] {
   if (bridge?.readFileByPath) {
     for (const r of s.recentFiles) {
       list.push({
-        group: 'RECENT', label: r.name,
+        // Two files can share a name: the folder tells them apart.
+        group: 'RECENT', label: r.name, id: r.path, hint: folderName(r.path),
         run: (st) => { bridge.allowPath?.(r.path); void st.loadFile(bridge.readFileByPath(r.path), r.name, r.path); },
       });
     }
@@ -213,7 +220,7 @@ export function CommandPalette() {
             const lit = c.on?.(state) ?? false;
             return (
               <div
-                key={`${c.group}:${c.label}`}
+                key={`${c.group}:${c.id ?? c.label}`}
                 id={`cmd-${i}`}
                 role="option"
                 aria-selected={i === cur}
@@ -222,7 +229,7 @@ export function CommandPalette() {
                 onClick={() => run(c)}
               >
                 <span className="spec cmdgroup">{c.group}</span>
-                <span className="cmdlabel">{c.label}</span>
+                <span className="cmdlabel" title={c.id}>{c.label}{c.hint && <span className="cmdhint">{c.hint}</span>}</span>
                 {lit && <span className="spec cmdon"><span className="lamp signal" /> ON</span>}
                 {c.keys && <kbd>{c.keys}</kbd>}
               </div>

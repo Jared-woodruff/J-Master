@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { pageScrollsUnder } from '../lib/scroll';
+import { parseEntry } from '../lib/entry';
 
 interface KnobProps {
   label: string;
@@ -11,7 +12,6 @@ interface KnobProps {
   bipolarFrom?: number;
   format: (v: number) => string;
   onChange: (v: number) => void;
-  size?: number;
   /** Display units per raw unit for typed entry (100 when shown as %). */
   entryScale?: number;
   /**
@@ -20,6 +20,8 @@ interface KnobProps {
    * turn them into no movement at all.
    */
   step?: number;
+  /** Set to the live arc's element: 0 to 1 of the sweep is its `--live`. */
+  liveRef?: (el: SVGPathElement | null) => void;
 }
 
 const SWEEP = 270; // degrees, -135..+135
@@ -34,23 +36,29 @@ function polar(cx: number, cy: number, r: number, deg: number): [number, number]
   return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)];
 }
 
-function arcPath(cx: number, cy: number, r: number, a0: number, a1: number): string {
-  if (Math.abs(a1 - a0) < 0.01) return '';
-  const [x0, y0] = polar(cx, cy, r, a0);
-  const [x1, y1] = polar(cx, cy, r, a1);
-  const large = Math.abs(a1 - a0) > 180 ? 1 : 0;
-  const sweep = a1 > a0 ? 1 : 0;
-  return `M ${x0.toFixed(2)} ${y0.toFixed(2)} A ${r} ${r} 0 ${large} ${sweep} ${x1.toFixed(2)} ${y1.toFixed(2)}`;
-}
-
-/** A typed number however a keyboard writes it: "1,5", "−3", "+2 dB". */
-export function parseEntry(text: string): number {
-  const t = text.replace(/[−–—]/g, '-').replace(',', '.').replace(/[^\d.+-]/g, '');
-  return parseFloat(t);
-}
+// Drawn on a 100-unit plate and sized by the stylesheet (--knob), so a dial
+// grows with the window and stays sharp at any scale.
+const C = 50;
+/** The ring: this many marks around the sweep, every fifth one long. */
+const MARKS = 41;
+const MARK_DEG = SWEEP / (MARKS - 1);
+const RING = Array.from({ length: MARKS }, (_, i) => {
+  const deg = -135 + i * MARK_DEG;
+  const long = i % 5 === 0;
+  const [x0, y0] = polar(C, C, long ? 38.5 : 40.5, deg);
+  const [x1, y1] = polar(C, C, 48, deg);
+  return { deg, x0, y0, x1, y1 };
+});
+/** The live arc, between the ring and the face: all of the sweep, shown by its dash. */
+const LIVE = (() => {
+  const r = 34;
+  const [x0, y0] = polar(C, C, r, -135);
+  const [x1, y1] = polar(C, C, r, 135);
+  return `M ${x0.toFixed(2)} ${y0.toFixed(2)} A ${r} ${r} 0 1 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
+})();
 
 export function Knob({
-  label, value, min, max, defaultValue, bipolarFrom, format, onChange, size = 58, entryScale = 1, step,
+  label, value, min, max, defaultValue, bipolarFrom, format, onChange, entryScale = 1, step, liveRef,
 }: KnobProps) {
   // A drag adds up the movement of each event, so changing to fine (Shift)
   // half-way carries on from where the knob is instead of jumping.
@@ -127,22 +135,15 @@ export function Knob({
   const angle = angleFor(value, min, max);
   const zeroAngle = bipolarFrom !== undefined ? angleFor(bipolarFrom, min, max) : -135;
   const engaged = Math.abs(angle - zeroAngle) > 0.5;
-  const c = size / 2;
-  const rArc = c - 5;
-  const [nx, ny] = polar(c, c, rArc - 6, angle);
-
-  const ticks = [-135, zeroAngle !== -135 ? 0 : -45, 45, 135, -45].filter(
-    (t, i, a) => a.indexOf(t) === i,
-  );
+  const from = Math.min(zeroAngle, angle), to = Math.max(zeroAngle, angle);
 
   return (
     <>
       <span className="spec klabel">{label}</span>
       <svg
         ref={svgRef}
-        className={`knob-svg ${grabbed ? 'grabbed' : ''}`}
-        width={size}
-        height={size}
+        className={`knob-svg ${grabbed ? 'grabbed' : ''} ${engaged ? 'engaged' : ''}`}
+        viewBox="0 0 100 100"
         role="slider"
         tabIndex={0}
         aria-label={label}
@@ -164,28 +165,23 @@ export function Knob({
           e.preventDefault(); // the key is the knob's, not the panel's scroll
         }}
       >
-        {/* tick marks */}
-        {ticks.map((t) => {
-          const [x0, y0] = polar(c, c, rArc, t);
-          const [x1, y1] = polar(c, c, rArc + 3.5, t);
-          return <line key={t} x1={x0} y1={y0} x2={x1} y2={y1} stroke="var(--border-mid)" strokeWidth="1" />;
-        })}
-        {/* track + value arcs */}
-        <path d={arcPath(c, c, rArc, -135, 135)} stroke="var(--border-mid)" strokeWidth="3" fill="none" />
-        {engaged && (
-          <path
-            d={arcPath(c, c, rArc, Math.min(zeroAngle, angle), Math.max(zeroAngle, angle))}
-            stroke="var(--signal-500)"
-            strokeWidth="3"
-            fill="none"
-          />
-        )}
-        {/* dial face */}
-        <circle className="knob-face" cx={c} cy={c} r={rArc - 8} fill="var(--surface-control)" stroke="var(--border-hairline)" />
-        {/* needle */}
-        <line x1={c} y1={c} x2={nx} y2={ny} stroke={engaged ? 'var(--signal-500)' : 'var(--text-secondary)'} strokeWidth="2" />
+        {/* The ring: lit from where neutral sits to where the dial is. */}
+        <g className="knob-ring">
+          {RING.map((m, i) => (
+            <line key={i} x1={m.x0} y1={m.y0} x2={m.x1} y2={m.y1}
+              className={engaged && m.deg >= from - 0.5 && m.deg <= to + 0.5 ? 'lit' : undefined} />
+          ))}
+        </g>
+        {liveRef && <path ref={liveRef} className="knob-live" d={LIVE} pathLength={1} />}
+        {/* The face: a record, seen from above. */}
+        <circle className="knob-face" cx={C} cy={C} r={29.5} />
+        <circle className="knob-groove" cx={C} cy={C} r={23.5} />
+        <circle className="knob-groove" cx={C} cy={C} r={17.5} />
+        <g className="knob-hand" style={{ transform: `rotate(${angle.toFixed(2)}deg)` }}>
+          <line x1={C} y1={C - 13} x2={C} y2={C - 29.5} />
+        </g>
         {/* spindle: the Jamware square */}
-        <rect x={c - 3} y={c - 3} width="6" height="6" fill={engaged ? 'var(--signal-500)' : 'var(--graphite-500)'} />
+        <rect className="knob-spindle" x={C - 4} y={C - 4} width="8" height="8" />
       </svg>
       {editing ? (
         <input

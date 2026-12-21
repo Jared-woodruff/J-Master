@@ -14,20 +14,14 @@ export function TrackStrip() {
   const source = useStore((s) => s.source);
   const playing = useStore((s) => s.playing);
   const playheadSec = useStore((s) => s.playheadSec);
-  const bypass = useStore((s) => s.bypass);
-  const limiterDelta = useStore((s) => s.limiterDelta);
   const tempo = useStore((s) => s.tempo);
   const driftRepair = useStore((s) => s.driftRepair);
   const repairing = useStore((s) => s.repairing);
-  const metronome = useStore((s) => s.metronome);
-  const setMetronome = useStore((s) => s.setMetronome);
   const diagIssueCount = useStore((s) => s.diagIssues.length + (s.tempo?.drift ? 1 : 0));
   const openDiag = useStore((s) => s.openDiag);
   const togglePlay = useStore((s) => s.togglePlay);
   const stop = useStore((s) => s.stop);
   const seekSec = useStore((s) => s.seekSec);
-  const setBypass = useStore((s) => s.setBypass);
-  const setLimiterDelta = useStore((s) => s.setLimiterDelta);
   const openExport = useStore((s) => s.openExport);
   const masterItBusy = useStore((s) => s.masterItBusy);
   const matchActive = useStore((s) => s.matchEqGains.length > 0);
@@ -39,16 +33,16 @@ export function TrackStrip() {
   return (
     <div className="trackstrip">
       <div className="transport" role="group" aria-label="Transport">
-        <button onClick={() => seekSec(trimStartSec)} title="Return to start · Home" aria-label="Return to start">⏮</button>
+        <button onClick={() => seekSec(trimStartSec)} title="Return to start · Home" aria-label="Return to start"><TransportIcon shape="start" /></button>
         <button
           className={playing ? 'play-on' : ''}
           onClick={togglePlay}
           title={playing ? 'Pause · Space' : 'Play · Space'}
           aria-label={playing ? 'Pause' : 'Play'}
         >
-          {playing ? '❚❚' : '▶'}
+          <TransportIcon shape={playing ? 'pause' : 'play'} />
         </button>
-        <button onClick={stop} title="Stop" aria-label="Stop">■</button>
+        <button onClick={stop} title="Stop" aria-label="Stop"><TransportIcon shape="stop" /></button>
       </div>
 
       <div className="timecode">
@@ -100,7 +94,6 @@ export function TrackStrip() {
       </div>
 
       <div className="strip-actions">
-        {/* Analyse and shape */}
         <div className="strip-group">
           <button
             className="btn btn-sm btn-toggle"
@@ -113,7 +106,7 @@ export function TrackStrip() {
             DIAG
           </button>
           <button
-            className="btn btn-sm btn-secondary"
+            className="btn btn-sm btn-primary"
             disabled={masterItBusy}
             onClick={() => void useStore.getState().masterIt()}
             title="Auto-master: reads the track, picks a preset and how much of it, applies the fixes the check sheet found, and shows its reasoning"
@@ -128,39 +121,7 @@ export function TrackStrip() {
             MATCH
           </button>
         </div>
-        {/* Listen */}
-        <div className="strip-group">
-          <button
-            className={`btn btn-sm btn-toggle ${bypass ? 'on' : ''}`} aria-pressed={bypass}
-            onClick={() => setBypass(!bypass)}
-            title="Hear the untouched source, loudness-matched · R · hold R for a momentary compare"
-          >
-            <span className={`lamp ${bypass ? 'signal' : ''}`} />
-            REF
-          </button>
-          <button
-            className={`btn btn-sm btn-toggle ${limiterDelta ? 'on' : ''}`} aria-pressed={limiterDelta}
-            onClick={() => setLimiterDelta(!limiterDelta)}
-            title="Hear only what the limiter is removing · never exported"
-            disabled={bypass}
-          >
-            <span className={`lamp ${limiterDelta ? 'warn' : ''}`} />
-            LIM Δ
-          </button>
-          <button
-            className={`btn btn-sm btn-toggle ${metronome ? 'on' : ''}`} aria-pressed={metronome}
-            onClick={() => setMetronome(!metronome)}
-            title={tempo?.drift
-              ? 'Metronome on the tracked beats, following the drift · never exported'
-              : !tempo ? 'Metronome · waiting for tempo detection'
-              : tempo.bpm <= 0 ? 'Metronome · no steady pulse in this track to click to'
-              : `Metronome click at ${tempo.bpm.toFixed(1)} BPM · never exported`}
-            disabled={!tempo || tempo.bpm <= 0}
-          >
-            <span className={`lamp ${metronome ? 'signal' : ''}`} />
-            CLICK
-          </button>
-        </div>
+        {/* Only where the master rail, which carries it, is down the page. */}
         <button className="btn btn-sm btn-accent strip-export" onClick={() => openExport(true)}
           title="Render and save the master · E">
           EXPORT →
@@ -168,4 +129,15 @@ export function TrackStrip() {
       </div>
     </div>
   );
+}
+
+/** Transport marks, drawn: square-cut, and the same weight as each other. */
+function TransportIcon({ shape }: { shape: 'start' | 'play' | 'pause' | 'stop' }) {
+  const d = {
+    start: 'M2 2h2.5v12H2zM14 2v12L5.5 8z',
+    play: 'M3 1.5v13L14.5 8z',
+    pause: 'M2.5 2h4v12h-4zM9.5 2h4v12h-4z',
+    stop: 'M3 3h10v10H3z',
+  }[shape];
+  return <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d={d} fill="currentColor" /></svg>;
 }

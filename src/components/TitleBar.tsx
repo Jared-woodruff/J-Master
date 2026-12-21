@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Logo } from './Logo';
 import { useStore } from '../state/store';
 import { useUpdates } from '../state/updates';
@@ -15,6 +16,8 @@ export function TitleBar({ sheetOpen = false }: { sheetOpen?: boolean }) {
   const phase = useUpdates((s) => s.phase);
   const latest = useUpdates((s) => s.latest);
   const update = phase === 'available' || phase === 'downloading' || phase === 'ready';
+  const [maximized, setMaximized] = useState(false);
+  useEffect(() => bridge?.onMaximized?.(setMaximized), []);
   const openAbout = () => useStore.getState().openAbout(true);
 
   return (
@@ -63,7 +66,7 @@ export function TitleBar({ sheetOpen = false }: { sheetOpen?: boolean }) {
       {bridge?.windowControl && (
         <nav className="winbtns" aria-label="Window controls">
           <button className="winbtn" tabIndex={-1} onClick={() => bridge.windowControl('minimize')} aria-label="Minimize">─</button>
-          <button className="winbtn" tabIndex={-1} onClick={() => bridge.windowControl('maximize')} aria-label="Maximize">□</button>
+          <button className="winbtn" tabIndex={-1} onClick={() => bridge.windowControl('maximize')} aria-label={maximized ? 'Restore' : 'Maximize'}>{maximized ? '❐' : '□'}</button>
           <button className="winbtn close" tabIndex={-1} onClick={() => bridge.windowControl('close')} aria-label="Close">×</button>
         </nav>
       )}

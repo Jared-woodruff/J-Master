@@ -191,6 +191,8 @@ export async function encodeOggOpus(
   let preskip = PRESKIP_DEFAULT;
   let granule = 0;
   let encodeError: unknown = null;
+  /** Lets go of a wait for the encoder's queue. */
+  let release: (() => void) | null = null;
 
   const encoder = new AudioEncoder({
     output: (chunk: any, meta: any) => {
@@ -207,7 +209,9 @@ export async function encodeOggOpus(
       granule += samples;
       packets.push({ data, granule });
     },
-    error: (e: unknown) => { encodeError = e; },
+    // An encoder that fails closes itself, and never says 'dequeue' again:
+    // whoever is waiting for that is let go here.
+    error: (e: unknown) => { encodeError = e ?? new Error('the opus encoder stopped'); release?.(); },
   });
   encoder.configure({
     codec: 'opus',
@@ -233,22 +237,25 @@ export async function encodeOggOpus(
       timestamp: Math.round((s / sampleRate) * 1e6),
       data: planar.slice(0, FRAME * 2),
     });
+    if (encodeError) { audio.close(); break; }
     encoder.encode(audio);
     audio.close();
     // The encoder queues whatever it is handed: a whole track at once is
     // hundreds of megabytes waiting in line. Let it catch up now and then.
     if (encoder.encodeQueueSize > 64) {
       await new Promise<void>((resolve) => {
-        const done = () => { encoder.removeEventListener?.('dequeue', done); resolve(); };
-        if (encoder.addEventListener) encoder.addEventListener('dequeue', done);
-        else setTimeout(resolve, 0);
+        const done = () => { release = null; encoder.removeEventListener?.('dequeue', done); resolve(); };
+        release = done;
+        if (encodeError) done();
+        else if (encoder.addEventListener) encoder.addEventListener('dequeue', done);
+        else setTimeout(done, 0);
       });
-      if (encodeError) break;
     }
   }
-  await encoder.flush();
-  encoder.close();
   if (encodeError) throw encodeError;
+  await encoder.flush();
+  if (encodeError) throw encodeError;
+  encoder.close();
   if (packets.length === 0) throw new Error('opus encoder produced no packets');
   // The frame of silence fed last (and the encoder's own flush) can leave
   // packets that lie wholly past the track's end. Kept, they made the last

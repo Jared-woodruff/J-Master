@@ -9,6 +9,7 @@ const GROUPS: { title: string; rows: [string, string][] }[] = [
       ['PLAY / PAUSE', 'SPACE'],
       ['RETURN TO START', 'HOME'],
       ['SEEK 5 S / 30 S', '← → / SHIFT ← →'],
+      ['GO TO A SECTION', 'CLICK ITS TAB'],
       ['LOOP THE SECTION', 'L · DOUBLE-CLICK WAVE'],
       ['LOOP ANY STRETCH', 'SHIFT+DRAG ON THE WAVE'],
     ],
@@ -16,7 +17,7 @@ const GROUPS: { title: string; rows: [string, string][] }[] = [
   {
     title: 'LISTEN',
     rows: [
-      ['REFERENCE (UNTOUCHED SOURCE)', 'R · HOLD = MOMENTARY'],
+      ['SOURCE / MASTER', 'R · HOLD = MOMENTARY'],
       ['A/B CONSOLE', 'A'],
       ['MONO FOLD-DOWN', 'M'],
     ],
@@ -25,8 +26,10 @@ const GROUPS: { title: string; rows: [string, string][] }[] = [
     title: 'CONSOLE',
     rows: [
       ['EVERY ACTION, BY NAME', 'CTRL+K'],
-      ['UNDO / REDO', 'CTRL+Z / CTRL+Y'],
+      ['UNDO', 'CTRL+Z'],
+      ['REDO', 'CTRL+Y · CTRL+SHIFT+Z'],
       ['FINE KNOB DRAG', 'SHIFT+DRAG'],
+      ['SWITCH A MODULE OUT / IN', 'CLICK ITS LAMP'],
       ['RESET A KNOB', 'DOUBLE-CLICK · HOME'],
       ['TYPE A KNOB VALUE', 'CLICK THE READOUT'],
       ['WALK THE PRESETS', '↑ ↓ IN THE RACK'],
@@ -50,6 +53,7 @@ const GROUPS: { title: string; rows: [string, string][] }[] = [
       ['SAVE / OPEN PROJECT', 'CTRL+S / CTRL+O'],
       ['LOAD A TRACK', 'DROP IT ANYWHERE'],
       ['QUEUE AN ALBUM', 'DROP SEVERAL TRACKS'],
+      ['THIS SHEET', '?'],
       ['CLOSE THE OPEN SHEET', 'ESC'],
     ],
   },

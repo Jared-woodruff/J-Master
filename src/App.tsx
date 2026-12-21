@@ -6,6 +6,7 @@ import { Waveform } from './components/Waveform';
 import { ConsolePanel } from './components/ConsolePanel';
 import { PresetRack } from './components/PresetRack';
 import { MetersPanel } from './components/MetersPanel';
+import { OutputBox } from './components/OutputBox';
 import { ExportDialog } from './components/ExportDialog';
 import { BatchDialog } from './components/BatchDialog';
 import { DiagDialog } from './components/DiagDialog';
@@ -22,12 +23,9 @@ import { CommandPalette } from './components/CommandPalette';
 import { FileDrop } from './components/FileDrop';
 import { Tooltip } from './components/Tooltip';
 import { pickAndLoadFile } from './lib/filepick';
+import { anySheetOpen, closeAllSheets, closeTopSheet } from './lib/sheets';
 
 type State = ReturnType<typeof useStore.getState>;
-
-const anySheetOpen = (s: State) =>
-  s.paletteOpen || s.keysOpen || s.aboutOpen || s.albumOpen || !!s.masterItReport || s.matchOpen || s.repairOpen
-  || s.diagOpen || s.batchOpen || s.exportOpen;
 
 /** What a closing window would abandon, in the words the close guard uses. */
 const busyLabel = (s: State): string | null =>
@@ -36,27 +34,6 @@ const busyLabel = (s: State): string | null =>
     : s.albumAssembling ? 'The CD image'
     : s.repairing ? 'The drift repair'
     : null;
-
-/**
- * Esc closes the sheet on top (the last one rendered), with the same guard
- * as a click on its scrim: nothing closes mid-render. True if a sheet was
- * open, so the key is spent either way.
- */
-function closeTopSheet(s: State): boolean {
-  if (s.paletteOpen) s.openPalette(false);
-  else if (s.keysOpen) s.openKeys(false);
-  else if (s.aboutOpen) s.openAbout(false);
-  else if (s.albumOpen) { if (s.albumAssembling === null) s.openAlbum(false); }
-  else if (s.masterItReport) s.closeMasterItReport();
-  else if (s.matchOpen) { if (!s.matchLoading) s.openMatch(false); }
-  // A repair keeps stretching behind a closed sheet (CANCEL REPAIR stops it).
-  else if (s.repairOpen) s.openRepair(false);
-  else if (s.diagOpen) s.openDiag(false);
-  else if (s.batchOpen) { if (!s.batchRunning) s.openBatch(false); }
-  else if (s.exportOpen) { if (s.exporting === null) s.openExport(false); }
-  else return false;
-  return true;
-}
 
 export function App() {
   const loaded = useStore((s) => s.loaded);
@@ -75,6 +52,13 @@ export function App() {
         if (Date.now() - rDownAt > 350) useStore.getState().setBypass(rRevertTo);
         rRevertTo = null;
       }
+    };
+    // The window lost the keyboard with R still down: its key-up goes to
+    // the other window, so the hold ends here.
+    const onBlur = () => {
+      if (rRevertTo === null) return;
+      useStore.getState().setBypass(rRevertTo);
+      rRevertTo = null;
     };
     const onKey = (e: KeyboardEvent) => {
       const s = useStore.getState();
@@ -164,7 +148,9 @@ export function App() {
     };
     window.addEventListener('keydown', onKey);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
     return () => {
+      window.removeEventListener('blur', onBlur);
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('keyup', onKeyUp);
     };
@@ -180,6 +166,7 @@ export function App() {
       const path: string | null = await bridge.takeOpenPath().catch(() => null);
       if (!path) return;
       const name = path.split(/[\\/]/).pop() ?? 'project.jmaster';
+      closeAllSheets();
       void useStore.getState().loadFile(bridge.readFileByPath(path), name, path);
     };
     void take();
@@ -222,11 +209,14 @@ export function App() {
         <main className="workspace">
           <TrackStrip />
           <Waveform />
-          <div className="deck">
-            <PresetRack />
-            <ConsolePanel />
+          <PresetRack />
+          <ConsolePanel />
+          {/* The end of the line: what the master measures, where it should
+              land, and the way out. */}
+          <aside className="rail" aria-label="Master">
             <MetersPanel />
-          </div>
+            <OutputBox />
+          </aside>
         </main>
       ) : (
         <EmptyState />

@@ -20,7 +20,7 @@ import { book, WELL_FONT, drawChip, trackText } from './book';
 const ABOVE_TARGET_LU = 9;
 const SPAN_LU = 36;
 const GRID_LU = 6;
-const AXIS_H = 13;
+const AXIS_H = 15;
 const PLOT_TOP = 3;
 
 function makeDraw(hover: { x: number | null }): DrawFn {
@@ -81,7 +81,7 @@ function makeDraw(hover: { x: number | null }): DrawFn {
         ctx.fillStyle = pal.hair;
         ctx.fillRect(Math.round(tx), Math.round(base), 1, 3);
         ctx.fillStyle = pal.spec;
-        ctx.fillText(mmss(t), tx, h - 2);
+        ctx.fillText(mmss(t), tx, h - 3);
       }
     }
 
@@ -169,7 +169,7 @@ function makeDraw(hover: { x: number | null }): DrawFn {
       const left = align === 'right' ? tx - tw : tx;
       ctx.globalAlpha = 0.78;
       ctx.fillStyle = pal.well;
-      ctx.fillRect(left - 1.5, baseline - 8, tw + 3, 10);
+      ctx.fillRect(left - 2, baseline - 9, tw + 4, 12);
       ctx.globalAlpha = 1;
       ctx.fillStyle = ink;
       ctx.fillText(text, tx, baseline);

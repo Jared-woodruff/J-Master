@@ -27,6 +27,7 @@ export class StereoWidth {
   private gain = 1;
   private tilted = false;
   private wasMono = false;
+  private wasLow = false;
   private wasTilted = false;
   private fs: number;
 
@@ -62,20 +63,24 @@ export class StereoWidth {
   get active(): boolean { return Math.abs(this.width - 1) > 0.001 || this.bassMono; }
 
   processBlock(L: Float32Array, R: Float32Array, start: number, len: number): void {
-    if (!this.active) { this.wasMono = false; this.wasTilted = false; return; }
+    if (!this.active) { this.wasMono = false; this.wasLow = false; this.wasTilted = false; return; }
     const { sideHp1, sideHp2, lowShelf, highShelf, gain } = this;
     const mono = this.bassMono;
     const tilted = this.tilted;
-    // A filter coming into use starts clean.
+    const low = tilted && !mono;
+    // A filter coming into use starts clean. (The low shelf rests while
+    // BASS MONO is on: there are no lows left on the side to hold.)
     if (mono && !this.wasMono) { sideHp1.reset(); sideHp2.reset(); }
-    if (tilted && !this.wasTilted) { lowShelf.reset(); highShelf.reset(); }
+    if (low && !this.wasLow) lowShelf.reset();
+    if (tilted && !this.wasTilted) highShelf.reset();
     this.wasMono = mono;
+    this.wasLow = low;
     this.wasTilted = tilted;
     for (let i = start; i < start + len; i++) {
       const mid = 0.5 * (L[i] + R[i]);
       let s = 0.5 * (L[i] - R[i]);
       if (mono) s = sideHp2.process(sideHp1.process(s));
-      else if (tilted) s = lowShelf.process(s);
+      else if (low) s = lowShelf.process(s);
       if (tilted) s = highShelf.process(s);
       s *= gain;
       L[i] = mid + s;

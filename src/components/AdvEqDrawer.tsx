@@ -1,17 +1,18 @@
-// Advanced 6-band parametric EQ: live spectrum backdrop, the response the
-// chain will apply (drawn from the very same filters), and draggable band
-// handles. Under the graph, the selected band's inspector: on/off, shape
-// (shelves, bell, high-pass, low-pass), where it acts (both channels, the
-// MID only, the SIDE only), and typed frequency, gain and Q.
+// The console's curve: what TONE, SHAPE, AIR, a reference match and the EQ
+// do to the balance, drawn over the live spectrum by the chain's own
+// filters. It is always in view and moves as the dials do. Opened, the six
+// EQ bands come up on it as handles, with the selected band's inspector
+// under the graph: on/off, shape (shelves, bell, high-pass, low-pass),
+// where it acts (both channels, the MID only, the SIDE only), and typed
+// frequency, gain and Q.
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import { engine } from '../audio/engine';
-import { Biquad } from '../audio/dsp/biquad';
-import { tuneBand, biquadDb } from '../audio/dsp/eqband';
 import { eqBandActive, type AdvEqBand, type EqBandType, type EqChannel } from '../audio/dsp/params';
+import { logFreqs, toneCurves, type ToneCurves } from '../lib/tone-curve';
 import { palette } from '../lib/palette';
 import { pageScrollsUnder } from '../lib/scroll';
-import { parseEntry } from './Knob';
+import { parseEntry, parseFreq } from '../lib/entry';
 
 const FS = 48000;
 const F_LO = 20;
@@ -33,26 +34,6 @@ function yToGain(y: number, h: number): number {
 
 const isCut = (b: AdvEqBand) => b.type === 'highpass' || b.type === 'lowpass';
 
-/** What the bands do to the MID and to the SIDE, in dB at each frequency. */
-function responses(bands: AdvEqBand[], freqs: Float32Array): { mid: Float32Array; side: Float32Array; split: boolean } {
-  const mid = new Float32Array(freqs.length);
-  const side = new Float32Array(freqs.length);
-  let split = false;
-  const bq = new Biquad();
-  for (const band of bands) {
-    if (!eqBandActive(band)) continue;
-    const ch = band.ch ?? 'stereo';
-    if (ch !== 'stereo') split = true;
-    tuneBand(bq, FS, band);
-    for (let i = 0; i < freqs.length; i++) {
-      const db = biquadDb(bq, FS, freqs[i]);
-      if (ch !== 'side') mid[i] += db;
-      if (ch !== 'mid') side[i] += db;
-    }
-  }
-  return { mid, side, split };
-}
-
 const fmtHz = (f: number) => (f >= 1000 ? `${+(f / 1000).toFixed(f >= 10000 ? 1 : 2)}K` : `${Math.round(f)}`);
 
 const TYPES: { id: EqBandType; label: string; title: string }[] = [
@@ -69,15 +50,16 @@ const CHANNELS: { id: EqChannel; label: string; title: string }[] = [
 ];
 
 /** A number field that commits on Enter or on leaving it, and gives up on Esc. */
-function NumField({ label, value, unit, onCommit, width = 62 }: {
+function NumField({ label, value, unit, onCommit, width = 62, parse = parseEntry }: {
   label: string; value: string; unit: string; onCommit: (v: number) => void; width?: number;
+  parse?: (text: string) => number;
 }) {
   const [text, setText] = useState<string | null>(null);
   const cancelled = useRef(false);
   const commit = () => {
     if (!cancelled.current && text !== null) {
-      const v = parseEntry(text.replace(/k\s*$/i, ''));
-      if (Number.isFinite(v)) onCommit(/k\s*$/i.test(text) ? v * 1000 : v);
+      const v = parse(text);
+      if (Number.isFinite(v)) onCommit(v);
     }
     cancelled.current = false;
     setText(null);
@@ -102,7 +84,7 @@ function NumField({ label, value, unit, onCommit, width = 62 }: {
   );
 }
 
-export function AdvEqDrawer() {
+export function AdvEqDrawer({ open }: { open: boolean }) {
   const advEq = useStore((s) => s.advEq);
   const setAdvBand = useStore((s) => s.setAdvBand);
   const resetAdvEq = useStore((s) => s.resetAdvEq);
@@ -112,6 +94,8 @@ export function AdvEqDrawer() {
   const [selected, setSelected] = useState(0);
   const selectedRef = useRef(0);
   selectedRef.current = selected;
+  const openRef = useRef(open);
+  openRef.current = open;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -136,11 +120,27 @@ export function AdvEqDrawer() {
     const ro = new ResizeObserver(resize);
     ro.observe(wrap);
 
-    const freqs = new Float32Array(240);
-    for (let i = 0; i < freqs.length; i++) {
-      freqs[i] = F_LO * Math.pow(F_HI / F_LO, i / (freqs.length - 1));
-    }
+    const freqs = logFreqs(240, F_LO, F_HI);
+    // The curve is worked out when a setting changes and glides there, so a
+    // preset is seen to bend it. `shown` is what is on the glass.
+    let want: ToneCurves | null = null;
+    let wantKey: unknown[] = [];
+    const shown = { mid: new Float32Array(freqs.length), side: new Float32Array(freqs.length) };
+    let settled = false;
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const glide = (cur: Float32Array, to: Float32Array): boolean => {
+      let far = 0;
+      for (let i = 0; i < cur.length; i++) {
+        const d = to[i] - cur[i];
+        cur[i] += still.matches ? d : d * 0.28;
+        far = Math.max(far, Math.abs(to[i] - cur[i]));
+      }
+      if (far < 0.01) { cur.set(to); return true; }
+      return false;
+    };
 
+    /** The track that has played since it was loaded (its spectrum is on the plate). */
+    let heard: unknown = null;
     const draw = () => {
       raf = requestAnimationFrame(draw);
       // Dragged to a display with another scale: the backing store follows.
@@ -150,7 +150,17 @@ export function AdvEqDrawer() {
       const bands = st.advEq;
       const pal = palette();
       // While playing, the live spectrum behind the curve moves every frame.
-      const sig = [bands, st.playing || st.audition.active ? performance.now() : 0, w, h, dpr, pal, selectedRef.current];
+      const editing = openRef.current;
+      const key = [bands, st.macros.tone, st.macros.shape, st.macros.air, st.matchEqGains];
+      if (!want || key.some((v, i) => v !== wantKey[i])) {
+        wantKey = key;
+        want = toneCurves({ ...st.macros, advEq: bands, matchEqGains: st.matchEqGains }, freqs, FS);
+        settled = false;
+      }
+      if (st.playing && heard !== st.source) heard = st.source;
+      const idle = !st.audition.active && heard !== st.source;
+      const sig = [bands, idle, st.source, st.playing || st.audition.active || !settled ? performance.now() : 0, w, h, dpr, pal,
+        selectedRef.current, editing, st.bypass, want];
       if (sig.length === prevSig.length && sig.every((v, i) => v === prevSig[i])) return;
       prevSig = sig;
 
@@ -170,85 +180,115 @@ export function AdvEqDrawer() {
       }
       ctx.globalAlpha = 1;
 
-      // live output spectrum backdrop
-      const spec = engine.readSpectrum();
-      if (spec.length > 0) {
+      // Behind the curve, the output's spectrum; before anything has played,
+      // the source's on average, in grey.
+      {
+        const average = idle ? engine.readAverageDb() : null;
+        const spec = average ?? engine.readSpectrum();
         const nyq = engine.sampleRate / 2;
-        ctx.fillStyle = pal.signal;
-        ctx.globalAlpha = 0.14;
+        ctx.fillStyle = average ? pal.spec : pal.signal;
+        ctx.globalAlpha = average ? 0.17 : 0.14;
         const cols = 90;
         const bw = w / cols;
-        for (let c = 0; c < cols; c++) {
+        for (let c = 0; spec.length > 0 && c < cols; c++) {
           const f0 = F_LO * Math.pow(F_HI / F_LO, c / cols);
           const f1 = F_LO * Math.pow(F_HI / F_LO, (c + 1) / cols);
           const i0 = Math.max(0, Math.floor((f0 / nyq) * spec.length));
           const i1 = Math.min(spec.length, Math.max(i0 + 1, Math.ceil((f1 / nyq) * spec.length)));
-          let pk = 0;
+          let pk = average ? -200 : 0;
           for (let i = i0; i < i1; i++) if (spec[i] > pk) pk = spec[i];
-          const bh = (pk / 255) * h;
+          // The analyser's own bytes run from -100 to -30 dB.
+          const bh = Math.max(0, Math.min(1, average ? (pk + 100) / 70 : pk / 255)) * h;
           ctx.fillRect(c * bw, h - bh, Math.max(1, bw - 1), bh);
         }
         ctx.globalAlpha = 1;
       }
 
-      // response: one curve, or MID and SIDE apart once a band treats them apart
-      const resp = responses(bands, freqs);
-      const curve = (vals: Float32Array, colour: string, dash: number[]) => {
+      // Everything together, as a line over a tint from flat to where it goes
+      // (MID and SIDE apart once a band treats them apart). REF passes it by.
+      settled = [glide(shown.mid, want.mid), glide(shown.side, want.side)].every(Boolean);
+      const trace = (vals: Float32Array) => {
+        for (let i = 0; i < freqs.length; i++) {
+          const x = (i / (freqs.length - 1)) * w;
+          const y = gainToY(vals[i], h);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+      };
+      const curve = (vals: Float32Array, colour: string, width: number, dash: number[]) => {
         ctx.strokeStyle = colour;
-        ctx.lineWidth = 1.6;
+        ctx.lineWidth = width;
+        ctx.lineJoin = 'round';
         ctx.setLineDash(dash);
         ctx.beginPath();
-        for (let i = 0; i < freqs.length; i++) {
-          const x = freqToX(freqs[i], w);
-          const y = gainToY(vals[i], h);
-          if (i === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        }
+        trace(vals);
         ctx.stroke();
         ctx.setLineDash([]);
       };
-      if (resp.split) curve(resp.side, pal.src, [4, 3]);
-      curve(resp.mid, pal.signal, []);
+      const rest = st.bypass ? 0.35 : 1;
+      let bent = 0;
+      for (const v of shown.mid) bent = Math.max(bent, Math.abs(v));
+      for (const v of shown.side) bent = Math.max(bent, Math.abs(v));
+      ctx.globalAlpha = 0.16 * rest;
+      ctx.fillStyle = pal.signal;
+      ctx.beginPath();
+      trace(shown.mid);
+      ctx.lineTo(w, h / 2);
+      ctx.lineTo(0, h / 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.globalAlpha = rest;
+      if (want.split) curve(shown.side, pal.src, 1.4, [4, 3]);
+      curve(shown.mid, bent < 0.05 ? pal.spec : pal.signal, bent < 0.05 ? 1.4 : 2.2, []);
+      // Editing, the bands' own sum too: the line the handles sit on.
+      const others = st.macros.tone !== 0 || st.macros.shape !== 0 || st.macros.air !== 0 || st.matchEqGains.some((g) => g !== 0);
+      if (editing && others) curve(want.eqMid, pal.text, 1, []);
+      ctx.globalAlpha = 1;
 
       // handles
-      ctx.font = `8px 'IBM Plex Mono', monospace`;
+      ctx.font = `600 10px 'IBM Plex Mono', monospace`;
       ctx.textBaseline = 'middle';
       ctx.textAlign = 'center';
-      bands.forEach((b, i) => {
+      if (editing) bands.forEach((b, i) => {
         const x = freqToX(b.freq, w);
         const y = gainToY(isCut(b) ? 0 : b.gainDb, h);
         const live = eqBandActive(b);
         if (i === selectedRef.current) {
           ctx.strokeStyle = pal.text;
           ctx.lineWidth = 1;
-          ctx.strokeRect(x - 6.5, y - 6.5, 13, 13);
+          ctx.strokeRect(x - 9.5, y - 9.5, 19, 19);
         }
         ctx.fillStyle = live ? pal.signal : pal.spec;
         if (!b.on) ctx.globalAlpha = 0.45;
-        ctx.fillRect(x - 4, y - 4, 8, 8);
+        ctx.fillRect(x - 7, y - 7, 14, 14);
         ctx.globalAlpha = 1;
         ctx.fillStyle = pal.well;
-        ctx.fillText(`${i + 1}`, x, y + 0.5);
+        ctx.fillText(`${i + 1}`, x, y + 1);
       });
       ctx.textAlign = 'left';
 
       // axis labels
+      ctx.font = `10px 'IBM Plex Mono', monospace`;
       ctx.fillStyle = pal.spec;
       ctx.textBaseline = 'bottom';
-      for (const [f, label] of [[100, '100'], [1000, '1K'], [10000, '10K']] as [number, string][]) {
-        ctx.fillText(label, freqToX(f, w) + 3, h - 2);
+      for (const [f, label] of [[50, '50'], [100, '100'], [500, '500'], [1000, '1K'], [5000, '5K'], [10000, '10K']] as [number, string][]) {
+        ctx.fillText(label, freqToX(f, w) + 4, h - 3);
       }
       ctx.textBaseline = 'top';
-      ctx.fillText('+6', 3, gainToY(6, h) + 2);
-      ctx.fillText('−6', 3, gainToY(-6, h) + 2);
-      if (resp.split) {
-        ctx.textAlign = 'right';
-        ctx.fillStyle = pal.signal;
-        ctx.fillText('MID', w - 34, 3);
-        ctx.fillStyle = pal.src;
-        ctx.fillText('SIDE', w - 4, 3);
-        ctx.textAlign = 'left';
+      ctx.fillText('+6', 4, gainToY(6, h) + 3);
+      ctx.fillText('−6', 4, gainToY(-6, h) + 3);
+      // The key, top right: only what is on the plate.
+      const keys: [string, string][] = [];
+      if (want.split) keys.push(['SIDE', pal.src], ['MID', pal.signal]);
+      if (editing && others) keys.push(['EQ ALONE', pal.text]);
+      if (!want.split && editing && others) keys.push(['ALL', pal.signal]);
+      ctx.textAlign = 'right';
+      let kx = w - 6;
+      for (const [text, ink] of keys) {
+        ctx.fillStyle = ink;
+        ctx.fillText(text, kx, 5);
+        kx -= ctx.measureText(text).width + 12;
       }
+      ctx.textAlign = 'left';
     };
     raf = requestAnimationFrame(draw);
     return () => { cancelAnimationFrame(raf); ro.disconnect(); };
@@ -262,9 +302,10 @@ export function AdvEqDrawer() {
     const rect = () => wrap.getBoundingClientRect();
 
     const hit = (cx: number, cy: number): number => {
+      if (!openRef.current) return -1;
       const r = rect();
       const bands = useStore.getState().advEq;
-      let best = -1, bestD = 14;
+      let best = -1, bestD = 16;
       bands.forEach((b, i) => {
         const x = freqToX(b.freq, r.width);
         const y = gainToY(isCut(b) ? 0 : b.gainDb, r.height);
@@ -276,6 +317,8 @@ export function AdvEqDrawer() {
 
     const onDown = (e: PointerEvent) => {
       if (e.button !== 0) return;
+      // Closed, the curve is the way in.
+      if (!openRef.current) { useStore.getState().setAdvEqOpen(true); return; }
       const i = hit(e.clientX, e.clientY);
       if (i >= 0) {
         dragBand.current = i;
@@ -297,7 +340,7 @@ export function AdvEqDrawer() {
           : { freq, gainDb: +yToGain(e.clientY - r.top, r.height).toFixed(1) };
         useStore.getState().setAdvBand(i, patch);
       } else {
-        canvas.style.cursor = hit(e.clientX, e.clientY) >= 0 ? 'grab' : 'crosshair';
+        canvas.style.cursor = !openRef.current ? 'pointer' : hit(e.clientX, e.clientY) >= 0 ? 'grab' : 'crosshair';
       }
     };
     const onUp = () => { dragBand.current = -1; };
@@ -351,21 +394,24 @@ export function AdvEqDrawer() {
   };
 
   return (
-    <div className="adveq">
-      <div className="boxlabel">
-        <span className="spec" style={{ color: 'var(--text-body)' }}>ADVANCED EQ</span>
-        <span style={{ display: 'flex', gap: 10, alignItems: 'baseline' }}>
-          <span className="spec hide-narrow">DRAG A BAND · WHEEL = Q · DOUBLE-CLICK = ZERO</span>
-          <button className="btn btn-sm btn-ghost" style={{ height: 18, padding: '0 6px', fontSize: 10 }}
-            title="Every band back to flat" onClick={resetAdvEq}>RESET</button>
-        </span>
-      </div>
-      <div className="adveq-canvas" ref={wrapRef}>
+    <div className={`adveq ${open ? 'open' : ''}`}>
+      <div className="adveq-canvas" ref={wrapRef}
+        title={open ? undefined : 'What the console does to the tone, over the live spectrum · click to shape it with the EQ'}>
         <canvas ref={canvasRef} style={{ touchAction: 'none' }} aria-hidden="true" />
+        <span className="spec platelabel">{open ? <>EQ<span className="hide-narrow"> · DRAG A BAND · WHEEL = Q · DOUBLE-CLICK = ZERO</span></> : 'CURVE'}</span>
       </div>
-      <div className="eqbands" role="tablist" aria-label="EQ bands">
+      {open && <>
+      <div className="eqbands" role="tablist" aria-label="EQ bands" onKeyDown={(e) => {
+        const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+        if (!step) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const next = (selected + step + advEq.length) % advEq.length;
+        setSelected(next);
+        (e.currentTarget.children[next] as HTMLElement).focus();
+      }}>
         {advEq.map((b, i) => (
-          <button key={i} role="tab" aria-selected={i === selected}
+          <button key={i} role="tab" aria-selected={i === selected} tabIndex={i === selected ? 0 : -1}
             className={`eqband ${i === selected ? 'on' : ''} ${eqBandActive(b) ? 'live' : ''}`}
             title={`Band ${i + 1} · click to edit it below`}
             onClick={() => setSelected(i)}>
@@ -397,7 +443,7 @@ export function AdvEqDrawer() {
               title={c.title} onClick={() => setAdvBand(selected, { ch: c.id })}>{c.label}</button>
           ))}
         </div>
-        <NumField label="FREQ" unit="HZ" value={`${Math.round(band.freq)}`}
+        <NumField label="FREQ" unit="HZ" parse={parseFreq} value={`${Math.round(band.freq)}`}
           onCommit={(v) => setAdvBand(selected, { freq: Math.round(Math.max(20, Math.min(20000, v))) })} />
         {!cut && (
           <NumField label="GAIN" unit="DB" width={54} value={band.gainDb.toFixed(1)}
@@ -407,7 +453,11 @@ export function AdvEqDrawer() {
           <NumField label="Q" unit="" width={48} value={band.q.toFixed(2)}
             onCommit={(v) => setAdvBand(selected, { q: +Math.max(0.3, Math.min(8, v)).toFixed(2) })} />
         )}
+        <span className="eqtail">
+          <button className="btn btn-sm btn-ghost" title="Every band back to flat" onClick={resetAdvEq}>RESET</button>
+        </span>
       </div>
+      </>}
     </div>
   );
 }

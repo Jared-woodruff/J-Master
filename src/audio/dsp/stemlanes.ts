@@ -71,7 +71,10 @@ export class StemLanes {
       this.airL.setHighShelf(fs, AIR_HZ, airDb, 0.9);
       this.airR.copyCoefficientsFrom(this.airL);
     }
-    this.gDrums = dbToLin(drumsDb);
+    const gDrums = dbToLin(drumsDb);
+    // The followers rest with the lane: they start again from what plays then.
+    if (Math.abs(this.gDrums - 1) <= 0.003 && Math.abs(gDrums - 1) > 0.003) { this.fastEnv = 0; this.slowEnv = 0; }
+    this.gDrums = gDrums;
   }
 
   get active(): boolean {

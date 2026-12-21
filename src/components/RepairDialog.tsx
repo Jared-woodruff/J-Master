@@ -81,8 +81,7 @@ export function RepairDialog() {
     : `SLOWS UP TO ${pct(plan.maxStretch)} · SPEEDS UP TO ${pct(plan.minStretch)}`;
   const phase = !repairing ? ''
     : repairing.pct < 0.04 ? 'SPLITTING THE BANDS'
-    : repairing.pct < 0.4 ? 'STRETCHING THE LOWS · 4096-POINT FRAMES'
-    : repairing.pct < 0.999 ? 'STRETCHING THE HIGHS · 2048-POINT FRAMES'
+    : repairing.pct < 0.999 ? 'STRETCHING LOWS AND HIGHS TOGETHER'
     : 'ANALYSING THE REPAIR';
 
   return (

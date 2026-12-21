@@ -15,8 +15,9 @@ declare class AudioWorkletProcessor {
 
 const METER_INTERVAL = 1024; // samples between meter frames (~21 ms @ 48k)
 const MAX_SPANS = 8;
-/** After a jump (a seek, a play from stop), the sound comes up over this many samples. */
+/** Every stop, start, jump and switch goes through silence: down over this many samples, and up again. */
 const DECLICK = 240;
+const smooth = (t: number) => t * t * (3 - 2 * t);
 
 class JMasterProcessor extends AudioWorkletProcessor {
   private chain = new MasterChain(sampleRate, 128);
@@ -55,14 +56,28 @@ class JMasterProcessor extends AudioWorkletProcessor {
   private keepEnd = 0;
   /** Samples of the chain's tail still to play out after the song's last sample (−1: not at the end). */
   private drain = -1;
-  /** Samples since the chain last started from clean (a load, a seek, a stop). */
+  /** Samples since the chain last started from clean (a load, a seek, a stop), or was switched over. */
   private sinceClean = 0;
+  /**
+   * The gate on what is heard, 0 (shut) to DECLICK (open). A message that
+   * would cut the sound mid-wave (pause, stop, seek, load, or a switch of
+   * what is listened to) shuts it first, and waits in `queue` until it has:
+   * switching from full signal to silence in one sample is a click.
+   */
+  private gate = DECLICK;
+  private queue: any[] = [];
+  /** The gate moves for the transport, not for a switch of what is listened to: the CLICK goes with the sound. */
+  private duckClick = false;
+  private gateGain = new Float32Array(128).fill(1);
+  /** Transport messages carried out so far. The engine counts the ones it sent: a frame that is behind describes a moment before them. */
+  private acks = 0;
 
   // Metronome click buffers (accent = bar start).
   private clickBeat: Float32Array;
   private clickAccent: Float32Array;
   private clickActive: Float32Array | null = null;
   private clickIdx = 0;
+  private clickGated = false;
   // A drifting track's tracked beats (sample positions); null = fixed grid.
   private clickBeats: Float64Array | null = null;
   private clickDownbeat = 0;
@@ -106,12 +121,51 @@ class JMasterProcessor extends AudioWorkletProcessor {
     this.meter.reset();
     this.tpL.reset();
     this.tpR.reset();
-    this.sinceClean = 0;
+    this.riseFromSilence();
     this.drain = -1;
     this.clickActive = null;
   }
 
+  /** Silence while the chain's delay fills with what is new, then the sound comes up. */
+  private riseFromSilence(): void {
+    this.sinceClean = 0;
+    this.gate = DECLICK;
+  }
+
+  /** Would this message, carried out now, cut or switch the sound mid-wave? */
+  private cuts(msg: any): boolean {
+    if (!this.playing || !this.srcL) return false;
+    switch (msg.type) {
+      case 'load': case 'pause': case 'stop': case 'seek': return true;
+      case 'params': return this.switchesChain(msg.params) || (msg.params.monitor ?? 'stereo') !== (this.params.monitor ?? 'stereo');
+      default: return false;
+    }
+  }
+
+  /** A setting that swaps what the chain puts out, rather than moving it: these never glide. */
+  private switchesChain(p: ChainParams): boolean {
+    const q = this.params;
+    return !!p.bypass !== !!q.bypass || !!p.limiterDelta !== !!q.limiterDelta
+      || !!p.bassMono !== !!q.bassMono || (p.sourceFix ?? 'none') !== (q.sourceFix ?? 'none');
+  }
+
   private onMessage(msg: any): void {
+    // Once something waits, everything after it does: order is kept.
+    if (this.queue.length === 0 && !this.cuts(msg)) { this.apply(msg); return; }
+    if (this.queue.length === 0) this.duckClick = false;
+    if (msg.type !== 'params' && msg.type !== 'beats' && msg.type !== 'loop') this.duckClick = true;
+    this.queue.push(msg);
+  }
+
+  /** The gate is shut (or nothing was sounding): what waited is carried out, in order. */
+  private runQueue(): void {
+    const waiting = this.queue;
+    this.queue = [];
+    for (const msg of waiting) this.apply(msg);
+  }
+
+  private apply(msg: any): void {
+    if (msg.type === 'load' || msg.type === 'play' || msg.type === 'pause' || msg.type === 'seek' || msg.type === 'stop') this.acks++;
     switch (msg.type) {
       case 'load':
         this.srcL = new Float32Array(msg.l);
@@ -142,6 +196,8 @@ class JMasterProcessor extends AudioWorkletProcessor {
         }
         break;
       case 'params':
+        // What is still in the chain's delay belongs to the old path.
+        if (this.switchesChain(msg.params)) this.riseFromSilence();
         this.params = msg.params;
         this.chain.setParams(this.params);
         // Nothing is sounding: a setting made while stopped is simply in
@@ -186,6 +242,8 @@ class JMasterProcessor extends AudioWorkletProcessor {
     const preL = pre ? pre[0] : null;
     const preR = pre && pre.length > 1 ? pre[1] : preL;
     const n = outL.length;
+
+    if (this.queue.length > 0 && (this.gate <= 0 || !this.playing || !this.srcL)) this.runQueue();
 
     if (!this.srcL || !this.srcR || !this.playing) {
       outL.fill(0);
@@ -251,8 +309,7 @@ class JMasterProcessor extends AudioWorkletProcessor {
     if (this.sinceClean < lat + DECLICK) {
       let k = this.sinceClean;
       for (let i = 0; i < n && k < lat + DECLICK; i++, k++) {
-        const t = k < lat ? 0 : (k - lat) / DECLICK;
-        const g = t * t * (3 - 2 * t);
+        const g = k < lat ? 0 : smooth((k - lat) / DECLICK);
         outL[i] *= g;
         outR[i] *= g;
       }
@@ -270,6 +327,22 @@ class JMasterProcessor extends AudioWorkletProcessor {
         else if (mon === 'left') { outR[i] = l; }
         else { outL[i] = r; }
       }
+    }
+
+    // The gate: shutting for a message that waits, or opening again.
+    const shutting = this.queue.length > 0;
+    const gated = shutting || this.gate < DECLICK;
+    if (gated) {
+      const { gateGain } = this;
+      let g = this.gate;
+      for (let i = 0; i < n; i++) {
+        g = shutting ? Math.max(0, g - 1) : Math.min(DECLICK, g + 1);
+        const k = smooth(g / DECLICK);
+        gateGain[i] = k;
+        outL[i] *= k;
+        outR[i] *= k;
+      }
+      this.gate = g;
     }
 
     // Metering on the processed output.
@@ -334,6 +407,7 @@ class JMasterProcessor extends AudioWorkletProcessor {
     }
 
     // Metronome: mixed in after every meter tap so readings stay honest.
+    this.clickGated = gated && this.duckClick;
     this.mixClick(outL, outR, n, lat);
 
     this.tickMeterClock(n, false);
@@ -393,7 +467,7 @@ class JMasterProcessor extends AudioWorkletProcessor {
 
   private clickTail(outL: Float32Array, outR: Float32Array, i: number): void {
     if (this.clickActive && this.clickIdx < this.clickActive.length) {
-      const c = this.clickActive[this.clickIdx++];
+      const c = this.clickActive[this.clickIdx++] * (this.clickGated ? this.gateGain[i] : 1);
       outL[i] += c;
       outR[i] += c;
     }
@@ -408,6 +482,7 @@ class JMasterProcessor extends AudioWorkletProcessor {
     const db = (v: number) => 20 * Math.log10(Math.max(v, 1e-10));
     this.port.postMessage({
       type: 'meters',
+      acks: this.acks,
       playhead: this.playhead,
       playing: this.playing,
       idle,

@@ -1,5 +1,69 @@
 # Changelog
 
+## Unreleased
+A new look and a new layout, built around one question: what did mastering
+do to this track? And a full review of the code, with everything it found
+fixed.
+
+### New
+- **Grey is the source, orange is the master.** The waveform now shows both
+  from the moment a track opens, one above the other, and the master is
+  redrawn as you adjust. A SOURCE / MASTER switch sits over it with the
+  loudness of each, and the one you're hearing is lit. It is the
+  loudness-matched compare that R always did, now where you look. OUT hides
+  the master and SPLIT lays one over the other.
+- **The master has a side of its own.** Loudness, peaks, the analyser, the
+  target and EXPORT run down the right-hand side, top to bottom, and stay in
+  sight in any window wide enough for them. Loudness is one big figure you
+  can read at a glance.
+- **CURVE.** What TONE, SHAPE, AIR, a MATCH and the EQ add up to, always on
+  show under the dials, over the live spectrum. Click it to open the EQ.
+- **A lamp on every module.** The dials sit in the order the sound meets
+  them, and the lamp over each switches it out and back in, so you can hear
+  what it alone is doing.
+- **Turn the numbers.** The target, the ceiling, the trim, the fades and the
+  balance all drag, scroll, take arrow keys and take typing. Times read as
+  1:02.5 or 62.5.
+- **Section tabs.** The song's sections run along the top of the waveform.
+  Click one to go to its start, double-click to loop it.
+- **Each preset shows its shape**, eight small bars for its eight dials.
+- **A start screen worth opening.** The Jamware record, with an arm that
+  comes across when you bring a file and plays while the track is read.
+- LIM Δ sits by the gain reduction meters and CLICK by GRID, where the
+  things they belong to are.
+- **The master is on screen sooner.** Working one out takes about a third
+  less of the processor's time, more with CLIP on, and exports gain the
+  same. The sound is unchanged.
+
+### Fixed
+- **No clicks from the controls.** Pause, resume, stop and seek, and
+  switching SOURCE, the monitor modes or LIM Δ, jumped from one signal to
+  another mid-wave. They now cross over in a few milliseconds. BASS MONO and
+  the other stages no longer come back with old sound in their filters.
+- **EXPORT no longer sticks on SOLVING** when a track is loaded while the
+  last one is still being worked out, and it says so when the working out
+  fails.
+- **A failed save keeps the old file.** Projects and masters are written
+  beside the file they replace and swapped in when whole. A batch master
+  that can't be written in full is removed, not left looking finished.
+- **An Opus export that fails ends**, with the reason, and the sheet closes.
+- **DIAG finds clipping in mono files** at any sample rate, and still
+  reports it after a drift repair. AIR RESTORE is offered for files with one
+  side's polarity flipped.
+- **NORM plays at the true level** when a master can't reach its target.
+- **Frequencies read as people write them**: 1.5 kHz, 1k5, 1,500.
+- **The compare lets go** when the window loses focus while R is held.
+- **The playhead stays put** after play, pause and seek.
+- **A file dropped on an open sheet** closes the sheet first. A name typed in
+  EXPORT stays when a drift repair finishes.
+- **ALBUM counts what it writes**: the running time and the CD checks follow
+  the trims, and an album can be assembled again after a correction.
+- **BASS MONO switches off** from its own chip, not only by undo.
+- The preset that is on is always in view. RECENT MASTERS keeps the name you
+  saved under. Recent files with the same name show their folders. The check
+  sheet stops offering SKIP when nothing is left. The drift repair says what
+  it is really doing.
+
 ## 3.1.0
 Signed builds, and an update check that trusts only the J-Master release
 key. The check stays off until you turn it on.

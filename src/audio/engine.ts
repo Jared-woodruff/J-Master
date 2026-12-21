@@ -1,6 +1,7 @@
 // Main-thread audio engine: owns the AudioContext (48 kHz), the worklet
 // playback node, the analysers for the spectrum, the source buffers, and the
 // offline render workers. All UI actions route through here.
+import { averageSpectrumDb } from './analysis/average-spectrum';
 import { ChainParams, NOMINAL_LUFS, stagingGainDbFor } from './dsp/params';
 import type { EncodeOptions } from './encode';
 import type { SongSection, TempoCurve, TempoDrift } from './analysis/tempo';
@@ -15,6 +16,8 @@ export type { SourceChecks } from './analysis/source-checks';
 export type { SongSection, TempoCurve, TempoDrift, DriftRegion } from './analysis/tempo';
 
 export interface MeterFrame {
+  /** Measured before the last play, pause, stop or seek was carried out: `playing` and `playhead` are the old ones. */
+  stale?: boolean;
   playhead: number;
   playing: boolean;
   idle: boolean;
@@ -214,7 +217,7 @@ const WAVEFORM_BUCKETS = 4096;
 const SCOPE_SAMPLES = 2048;
 const SPECTRUM_FFT = 8192;
 /** Tracks longer than this are only solved in full while OUT is showing (a solve holds a copy of the track). */
-const AUTO_SOLVE_MAX_SEC = 20 * 60;
+export const AUTO_SOLVE_MAX_SEC = 20 * 60;
 
 /**
  * The settings that decide how a master sounds, as one string: two
@@ -244,6 +247,8 @@ export class AudioEngine {
   private srcL: Float32Array | null = null;
   private srcR: Float32Array | null = null;
   private meterListeners = new Set<MeterListener>();
+  /** Loads and transport moves asked of the worklet; its frames say how many it has carried out. */
+  private transportSent = 0;
   // The analysis worker answers strictly in request order, so each reply
   // resolves the oldest waiter of its type (a single slot let a second
   // request steal the first one's reply).
@@ -346,13 +351,7 @@ export class AudioEngine {
     this.spectrumPreData = new Uint8Array(analyserPre.frequencyBinCount);
     this.spectrumDb = new Float32Array(analyser.frequencyBinCount);
     this.spectrumPreDb = new Float32Array(analyserPre.frequencyBinCount);
-    node.port.onmessage = (e) => {
-      // At the end of the track the worklet posts 'ended' and, in the same
-      // breath, a meter frame that says it stopped and where.
-      if (e.data.type === 'meters') {
-        for (const fn of this.meterListeners) fn(e.data as MeterFrame);
-      }
-    };
+    node.port.onmessage = (e) => this.heard(e.data);
     this.ctx = ctx;
     this.node = node;
     this.analyser = analyser;
@@ -535,12 +534,13 @@ export class AudioEngine {
     const from = decoded.sampleRate;
     const mono = decoded.numberOfChannels === 1;
     const [a, b] = await Promise.all([
-      this.resampleVia(this.ensureWorker(), this.mainPending, stereo.l, from, mono ? undefined : stereo.r),
+      // The flat tops are counted on the file's own samples (a mono file is its own pair).
+      this.resampleVia(this.ensureWorker(), this.mainPending, stereo.l, from, mono ? stereo.l : stereo.r),
       mono ? null : this.resampleVia(this.ensureBatchWorker(), this.batchPending, stereo.r, from),
     ]);
     const l = a.x;
     const r = b ? b.x : new Float32Array(l);
-    return { l, r, ...base, converted: true, clippedRuns: mono ? undefined : a.clippedRuns };
+    return { l, r, ...base, converted: true, clippedRuns: a.clippedRuns };
   }
 
   private resampleVia(
@@ -597,6 +597,7 @@ export class AudioEngine {
     this.tempoPending = null;
     this.sourceProfile = null;
     this.profilePending = null;
+    this.averageDb = null;
     this.clearProcessedPreview();
     this.solved = null;
     this.srcL = l;
@@ -605,6 +606,7 @@ export class AudioEngine {
     // Worklet gets its own copy (transferred).
     const wl = new Float32Array(l);
     const wr = new Float32Array(r);
+    this.transportSent++;
     this.node!.port.postMessage({ type: 'load', l: wl.buffer, r: wr.buffer }, [wl.buffer, wr.buffer]);
 
     this.waveform = {
@@ -735,15 +737,35 @@ export class AudioEngine {
 
   async play(): Promise<void> {
     if (!this.ctx || !this.node) return;
-    await this.ctx.resume();
+    // Asked for before the audio wakes, not after: a pause pressed while it
+    // is still waking must come second, or it would be undone by this.
+    this.transportSent++;
     this.node.port.postMessage({ type: 'play' });
+    if (this.ctx.state !== 'running') await this.ctx.resume();
   }
 
-  pause(): void { this.node?.port.postMessage({ type: 'pause' }); }
-  stop(): void { this.node?.port.postMessage({ type: 'stop' }); }
+  /** A message from the worklet. */
+  private heard(d: any): void {
+    // At the end of the track the worklet posts 'ended' and, in the same
+    // breath, a meter frame that says it stopped and where.
+    if (d.type !== 'meters') return;
+    const m = d as MeterFrame & { acks: number };
+    m.stale = m.acks < this.transportSent;
+    for (const fn of this.meterListeners) fn(m);
+  }
+
+  private transport(msg: { type: 'pause' | 'stop' } | { type: 'seek'; sample: number }): void {
+    if (!this.node) return;
+    this.transportSent++;
+    this.node.port.postMessage(msg);
+  }
+
+  pause(): void { this.transport({ type: 'pause' }); }
+  stop(): void { this.transport({ type: 'stop' }); }
 
   seekSec(sec: number): void {
-    this.node?.port.postMessage({ type: 'seek', sample: sec * TARGET_RATE });
+    // There is nowhere to go for a time that isn't one.
+    if (Number.isFinite(sec)) this.transport({ type: 'seek', sample: sec * TARGET_RATE });
   }
 
   /**
@@ -785,6 +807,17 @@ export class AudioEngine {
   readSpectrumPreDb(): Float32Array {
     if (this.analyserPre) this.analyserPre.getFloatFrequencyData(this.spectrumPreDb);
     return this.spectrumPreDb;
+  }
+
+  private averageDb: Float32Array | null = null;
+
+  /**
+   * The source's average spectrum in the same terms as readSpectrumDb, for
+   * the plates to show while nothing has played (worked out on first asking).
+   */
+  readAverageDb(): Float32Array | null {
+    if (!this.srcL || !this.srcR) return null;
+    return (this.averageDb ??= averageSpectrumDb(this.srcL, this.srcR, SPECTRUM_FFT));
   }
 
   /** The last SCOPE_SAMPLES of the output, per channel (vectorscope). */
@@ -989,7 +1022,12 @@ export class AudioEngine {
     const info = this.installTake({
       l: outL, r: outR,
       file: { ...from.take.file, durationSec: outL.length / TARGET_RATE },
-      analyzed: d.analyzed,
+      // Stretching rounds flat tops off: whether the file arrived clipped is
+      // for the file's own samples to say.
+      analyzed: {
+        ...d.analyzed,
+        checks: { ...d.analyzed.checks, clippedRuns: from.take.analyzed.checks?.clippedRuns ?? d.analyzed.checks?.clippedRuns ?? 0 },
+      },
     });
     return { info, map: (sec) => repairedSec(plan, originalSec(lastPlan, sec)) };
   }
@@ -1214,6 +1252,8 @@ export class AudioEngine {
   } | null = null;
   /** A solve is due or running: what is shown is for older settings. */
   previewPending = false;
+  /** The last solve came back with nothing (the worker ran out of memory, say): the next change tries again. */
+  previewFailed = false;
   /** Notified whenever previewPending, processedPreview or masterEstimate changes (UI mirror). */
   onPreviewUpdate: (() => void) | null = null;
   private previewTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1234,7 +1274,7 @@ export class AudioEngine {
     return !!src && (this.previewWanted || src.durationSec <= AUTO_SOLVE_MAX_SEC);
   }
 
-  private scheduleSolve(params: ChainParams, delayMs = 900): void {
+  private scheduleSolve(params: ChainParams, delayMs = 600): void {
     if (!this.srcL || !this.srcR || !this.source || !this.solveEnabled()) return;
     // Already solved for exactly these settings (a monitor switch, say).
     if (this.solved?.key === soundKey(params) && this.processedPreview && !this.previewPending) return;
@@ -1244,6 +1284,7 @@ export class AudioEngine {
     // is finally sent.
     const seq = ++this.previewSeq;
     this.masterEstimate = null;
+    this.previewFailed = false;
     this.previewPending = true;
     this.onPreviewUpdate?.();
     this.previewTimer = setTimeout(() => {
@@ -1281,7 +1322,9 @@ export class AudioEngine {
     // Settings changed while it rendered: theirs is the solve that counts.
     const queued = this.solveQueued;
     this.solveQueued = null;
-    if (queued && this.source === source) {
+    // (Also when they are another track's: a new track empties the queue
+    // first, so what waits here is always for the one that is loaded.)
+    if (queued && queued.seq === this.previewSeq) {
       void this.runSolve(queued.params, queued.seq);
       return;
     }
@@ -1305,6 +1348,8 @@ export class AudioEngine {
       this.masterEstimate = estimate;
       // Playback takes the solved gain (when the console still matches).
       if (this.lastParams) this.pushParams(this.lastParams);
+    } else {
+      this.previewFailed = true;
     }
     this.previewPending = false;
     this.onPreviewUpdate?.();
@@ -1322,6 +1367,7 @@ export class AudioEngine {
     this.solveQueued = null;
     this.processedPreview = null;
     this.masterEstimate = null;
+    this.previewFailed = false;
     this.previewPending = false;
     this.onPreviewUpdate?.();
   }
