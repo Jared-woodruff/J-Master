@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.2.0
 A new look and a new layout, built around one question: what did mastering
 do to this track? And a full review of the code, with everything it found
 fixed.
@@ -11,7 +11,8 @@ fixed.
   redrawn as you adjust. A SOURCE / MASTER switch sits over it with the
   loudness of each, and the one you're hearing is lit. It is the
   loudness-matched compare that R always did, now where you look. OUT hides
-  the master and SPLIT lays one over the other.
+  the master and SPLIT lays one over the other. A track over 20 minutes opens
+  with the master hidden: press OUT to have it worked out.
 - **The master has a side of its own.** Loudness, peaks, the analyser, the
   target and EXPORT run down the right-hand side, top to bottom, and stay in
   sight in any window wide enough for them. Loudness is one big figure you
@@ -63,6 +64,13 @@ fixed.
   saved under. Recent files with the same name show their folders. The check
   sheet stops offering SKIP when nothing is left. The drift repair says what
   it is really doing.
+
+### Under the hood
+- Masters sound the same as 3.1.0's. Of 106 compared, across every preset and
+  every stage of the chain, 103 match sample for sample. In the other three a
+  few samples differ, by at most one step of a 24-bit file, 138 dB below full
+  scale.
+- 226 tests, 28 of them new.
 
 ## 3.1.0
 Signed builds, and an update check that trusts only the J-Master release
