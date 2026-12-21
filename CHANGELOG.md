@@ -33,7 +33,7 @@ fixed.
   things they belong to are.
 - **The master is on screen sooner.** Working one out takes about a third
   less of the processor's time, more with CLIP on, and exports gain the
-  same. The samples are identical.
+  same. The sound is unchanged.
 
 ### Fixed
 - **No clicks from the controls.** Pause, resume, stop and seek, and
