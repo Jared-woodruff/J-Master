@@ -254,12 +254,22 @@ export async function launchApp({ port = Number(process.env.JMASTER_PORT) || 923
       pos = { x: width + 20, y: height * 0.72 };
       await evalJs('window.__demo.hide()');
     },
-    /** Hovers files over the window without dropping them (drop veils). */
+    /**
+     * Hovers files over the window without dropping them (drop veils), until
+     * the function it returns is called. Keeps saying so, as a real drag does:
+     * the app takes a drag that goes quiet for one that has left.
+     */
     async hoverFiles(files, x, y) {
       const data = { items: [], files, dragOperationsMask: 1 };
+      const over = () => send('Input.dispatchDragEvent', { type: 'dragOver', x, y, data });
       await send('Input.dispatchDragEvent', { type: 'dragEnter', x, y, data });
-      await send('Input.dispatchDragEvent', { type: 'dragOver', x, y, data });
-      return async () => send('Input.dispatchDragEvent', { type: 'dragCancel', x, y, data });
+      await over();
+      const hovering = setInterval(over, 100);
+      hovering.unref();
+      return async () => {
+        clearInterval(hovering);
+        await send('Input.dispatchDragEvent', { type: 'dragCancel', x, y, data });
+      };
     },
     /** Starts a screencast; resolves the stop function to the frames. */
     async record() {
