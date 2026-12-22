@@ -92,6 +92,10 @@ try {
   })()`);
   writeFileSync(cover, Buffer.from(art.full.split(',')[1], 'base64'));
 
+  // The master on screen is the one the settings ask for (30 s at most).
+  const masterReady = () => app.eval(`(async () => { const eng = window.__jmaster.engine;
+    for (let i = 0; i < 300; i++) { if (eng.processedPreview && !eng.previewPending) return; await new Promise(r => setTimeout(r, 100)); } })()`);
+
   // ── 1. drop: a track dropped on the open screen, analysed, played ──
   const dz = await app.box('.dropzone');
   if (want('drop')) {
@@ -121,8 +125,7 @@ try {
     // OUT's master preview renders before the take, so the scene is SPLIT
     // and LOOP rather than a progress label.
     await app.store(`(st().applyPreset('synthwave'), st().setOutSplit(false), st().setProcessedView(true), 1)`);
-    await app.eval(`(async () => { const eng = window.__jmaster.engine;
-      for (let i = 0; i < 300; i++) { if (eng.processedPreview && !eng.previewPending) return; await new Promise(r => setTimeout(r, 100)); } })()`);
+    await masterReady();
     await settle(app);
     await app.store(`(st().seekSec(64.4), st().togglePlay(), 1)`);
     await sleep(300);
@@ -213,7 +216,8 @@ try {
     await sleep(700);
     await app.key('Enter', 'Enter');
     await app.move(app.width * 0.62, app.height * 0.86, 600);
-    await sleep(1800);
+    await masterReady();
+    await sleep(1500);
     const deck = await app.box('.panel-console');
     encodeGif(await stop(), 'palette', { crop: { x: 0, y: 0, width: app.width, height: deck.top + deck.height }, fps: 12 });
     await app.store(`(st().applyPreset('flat'), st().setClipMode('off'), st().applyPlatform('spotify'), 1)`);
@@ -321,9 +325,11 @@ try {
     await app.eval(`(async () => { const st = () => window.__jmaster.store.getState();
       for (let i = 0; i < 600; i++) { if (st().driftRepair && st().tempo && !st().repairing) return; await new Promise(r => setTimeout(r, 100)); } })()`);
     await sleep(1600);
-    await app.clickOn('DONE', '[aria-label="Track diagnosis"]', { ms: 700 });
+    // The sheet is taller than the window, so its DONE is out of the mouse's reach.
+    await app.key('Escape');
     await app.move(app.width * 0.62, app.height * 0.42, 700);
-    await sleep(2000);
+    await masterReady();
+    await sleep(1500);
     encodeGif(await stop(), 'repair', { crop: { x: 0, y: 0, width: app.width, height: app.height }, fps: 12 });
   }
 
