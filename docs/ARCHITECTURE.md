@@ -373,9 +373,10 @@ by a windowed sinc. The levels come from least squares over the whole set at
 once. A stem that isn't in the song just as it is (another render, another
 mix) can't be turned down in it: a set like that plays in the song's place,
 with REST silent. A project keeps the lag and gain of each stem, so nothing
-has to be found twice, and a mark of how it sounds (sixteen levels along its
-length), so a stem that was moved or renamed is known again when it comes
-back.
+has to be found twice, and a mark of how every stem and take sounds (sixteen
+levels along its length): one that was moved or renamed is known again when
+it comes back, and a file that was written over is not taken for the one that
+was there.
 
 **Recording** (`src/audio/recorder.ts`). The audio thread records what comes
 in at the microphone and writes down which moment of the song went out with
@@ -467,9 +468,11 @@ Anything read from disk (a project, the saved settings) passes through
   re-run, the tempo reading, and where SIT IN's stems and takes lie (the
   files themselves stay where they are). A project opened without its audio
   keeps its corrections aside until that track (by name) is loaded. A stem
-  or take whose file is gone keeps its lane and its fader, and until it is
-  back the export sheet, BATCH, ALBUM and the report say what the master
-  goes out without.
+  or take whose file is gone, or holds another sound by now, keeps its lane
+  and its fader, and until it is back the export sheet, BATCH, ALBUM and the
+  report say what the master goes out without. No master is made while stems
+  are being read or a take is being worked over, and while BATCH or ALBUM
+  runs nothing can change how a take sounds, not even an undo.
 - **Preferences** persist via localStorage through `debouncedStorage()`:
   the store changes with every meter frame, so a hand-over whose persisted
   values are unchanged is dropped, and a real change is written once,

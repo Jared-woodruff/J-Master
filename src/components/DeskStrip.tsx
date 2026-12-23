@@ -279,7 +279,7 @@ const Lane = memo(function Lane({ id, name, kind, first, fader, heard, solo, fil
   return (
     <div className={`lane ${take ? 'own' : ''} ${first ? 'first' : ''} ${heard ? '' : 'unheard'} ${missing ? 'missing' : ''} ${held ? 'held' : ''}`} role="group" aria-label={name}>
       <div className="lanewave"
-        title={missing ? `Not found: ${file ?? name} · add the file again, from wherever it is now, and it goes back to this lane`
+        title={missing ? `Not found: ${file ?? name} is gone, or holds another sound now · add the file it was, from wherever that is, and it goes back to this lane`
           : take ? `${name} · drag to move it earlier or later (Shift for fine) · click to go there${file ? ` · ${file}` : ''}`
           : `${name} · click to go there${file ? ` · ${file}` : ''}`}
         onPointerDown={(e: ReactPointerEvent<HTMLDivElement>) => {

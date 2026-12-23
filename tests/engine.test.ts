@@ -205,3 +205,15 @@ test('what is heard: behind the playhead by the chain and the speakers, round a 
   engine.node = null;
   engine.ctx = null;
 });
+
+test('a microphone let go of before the audio is up is never opened', async () => {
+  const real = engine.ensureContext;
+  let up!: () => void;
+  engine.ensureContext = () => new Promise((r) => { up = () => r({}); });
+  const asked = engine.openInput(null, () => undefined);
+  engine.closeInput();
+  up();
+  assert.equal(await asked, null);
+  assert.equal(engine.input, null);
+  engine.ensureContext = real;
+});

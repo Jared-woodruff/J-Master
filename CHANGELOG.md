@@ -62,7 +62,8 @@ beside your other songs, and how a record of them hangs together.
   it in its place.
 - Projects keep the rides, the stems and takes with their faders, and the
   album's levels, joins and order. A stem or take that was moved goes back to
-  its lane when you add it again, whatever its file is called now.
+  its lane when you add it again, whatever its file is called now. One whose
+  file was written over by another sound is left out, and J-Master says so.
 
 ### Under the hood
 - With the new tools off, masters are the same as 3.2.0's: 92 compared, every
@@ -73,7 +74,7 @@ beside your other songs, and how a record of them hangs together.
 - J-Master may ask the system for the microphone, and to put a note on the
   clipboard, from its own window only. Everything else a page can ask for
   (the camera, the screen, your location, notifications) is refused.
-- 499 tests, 273 of them new. The recorder is tested with a microphone that
+- 505 tests, 279 of them new. The recorder is tested with a microphone that
   Chromium makes up.
 
 ## 3.2.0

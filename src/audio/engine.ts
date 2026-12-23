@@ -774,6 +774,8 @@ export class AudioEngine {
   }
 
   private recorder: Recorder | null = null;
+  /** Bumped when a microphone is asked for, or closed: one still waiting for the audio to be up isn't wanted any more. */
+  private inputAsked = 0;
   private chainSec = 0;
 
   /** The microphones of this machine. */
@@ -781,13 +783,19 @@ export class AudioEngine {
 
   /** Opens a microphone and keeps it open until closeInput: its level shows, nothing is recorded. */
   async openInput(id: string | null, onLost: () => void): Promise<OpenInput | null> {
+    const mine = ++this.inputAsked;
     const ctx = await this.ensureContext();
+    if (mine !== this.inputAsked) return null;
     this.recorder ??= new Recorder(ctx, this.node!);
     this.recorder.onLost = onLost;
     return this.recorder.open(id);
   }
 
-  closeInput(): void { this.recorder?.close(); }
+  closeInput(): void {
+    this.inputAsked++;
+    this.recorder?.close();
+  }
+
   get input(): OpenInput | null { return this.recorder?.input ?? null; }
   inputPeakDb(): number { return this.recorder?.peakDb() ?? -Infinity; }
   /** The recording under way, as it is drawn. */

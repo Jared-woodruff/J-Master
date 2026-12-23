@@ -111,10 +111,10 @@ test('what comes from disk is checked before it reaches a fader', () => {
   assert.equal(cleanDesk({ stems: [{ id: 'stem:1' }] }), null, 'a stem without a file is no stem');
   const d = cleanDesk({
     stems: [{ id: 'stem:1', name: 'vocals', kind: 'vocal', path: 'C:\\a.zip', entry: 'v.wav', file: 'v.wav' }, { id: 'stem:1', path: 'C:\\b' }, 7],
-    takes: [{ id: 'take:2', name: '', path: 'C:\\t.wav', at: 1.6, lengthSec: 3 }], songLength: 100.4,
+    takes: [{ id: 'take:2', name: '', path: 'C:\\t.wav', at: 1.6, lengthSec: 3, mark: [-20, 'x', null, -12.5] }], songLength: 100.4,
   })!;
   assert.deepEqual(d.stems, [{ id: 'stem:1', name: 'VOCALS', kind: 'vocal', file: 'v.wav', path: 'C:\\a.zip', entry: 'v.wav' }]);
-  assert.deepEqual(d.takes, [{ id: 'take:2', name: 'TAKE', path: 'C:\\t.wav', at: 2, lengthSec: 3, recorded: true }]);
+  assert.deepEqual(d.takes, [{ id: 'take:2', name: 'TAKE', path: 'C:\\t.wav', at: 2, lengthSec: 3, mark: [-20, -12.5], recorded: true }]);
   assert.equal(d.songLength, 100);
 });
 

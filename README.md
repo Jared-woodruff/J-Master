@@ -56,7 +56,7 @@ Built by **[JMW Software](https://www.jmwsoftware.com.au)** for
   <tr>
     <td valign="top"><b>One render, every format</b><br/><sub>WAV, FLAC, MP3 and Ogg Opus at 44.1 or 48 kHz, with release tags, cover art and a spec-sheet report, several from a single pass.</sub></td>
     <td valign="top"><b>Whole albums</b><br/><sub>Drop a stack of tracks into BATCH, or assemble a CD image: levels, crossfades and a running order that make a record of it, with a CUE sheet, ISRCs and CD-TEXT.</sub></td>
-    <td valign="top"><b>Local and open</b><br/><sub>No account, no upload, no cloud. GPL-3.0, with the DSP, sample-rate converter, FLAC encoder and Opus muxer written in this repo, and 499 tests on the real code.</sub></td>
+    <td valign="top"><b>Local and open</b><br/><sub>No account, no upload, no cloud. GPL-3.0, with the DSP, sample-rate converter, FLAC encoder and Opus muxer written in this repo, and 505 tests on the real code.</sub></td>
   </tr>
 </table>
 
@@ -524,7 +524,7 @@ this repo: no WASM blobs, no native modules. Deeper details live in
 <img src="docs/assets/banner-verification.svg" alt="08 Measured, not claimed: every number below came from the running app" width="880"/>
 
 Every claim here is measured, most of them on every commit: `npm test`
-runs 499 tests on the real DSP, export path, worklet, codecs, analysis,
+runs 505 tests on the real DSP, export path, worklet, codecs, analysis,
 state and update check, and the rest come from a scriptable hook
 (`window.__jmaster`) that drives the real app.
 
@@ -614,7 +614,7 @@ opens a GitHub issue with your J-Master and Windows versions filled in.
 
 ```bash
 npm install
-npm test           # 499 tests on the real DSP, codecs, analysis, state and update check
+npm test           # 505 tests on the real DSP, codecs, analysis, state and update check
 npm run dev        # renderer in a browser (http://localhost:5183)
 npm run dev:app    # full Electron app against the Vite dev server
 npm run dist       # Windows x64 installer + portable exe → release/

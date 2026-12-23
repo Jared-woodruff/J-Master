@@ -2870,8 +2870,9 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
 
     undo() {
       landRide(set, get);
-      const entry = undoStack.pop();
-      if (!entry) return;
+      const entry = undoStack.at(-1);
+      if (!entry || desk.holds(entry.snap.faders)) return;
+      undoStack.pop();
       // A step made in the other A/B slot is undone there: applied here it
       // would put that slot's console under this slot's lamp.
       if (entry.slot !== get().activeSlot) get().switchSlot(entry.slot);
@@ -2882,8 +2883,9 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
 
     redo() {
       landRide(set, get);
-      const entry = redoStack.pop();
-      if (!entry) return;
+      const entry = redoStack.at(-1);
+      if (!entry || desk.holds(entry.snap.faders)) return;
+      redoStack.pop();
       if (entry.slot !== get().activeSlot) get().switchSlot(entry.slot);
       undoStack.push(swapEntry(entry, get));
       applyEntry(entry, set, get);

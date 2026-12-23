@@ -51,7 +51,7 @@ export interface DeskStem {
   entry?: string;
   /** How it lies in the song: moved by so many samples, turned by so much. And what its file is known by: how long it was, and how it went. */
   laid?: { lag: number; gain: number; length: number; mark: number[] };
-  /** Its file could not be read again when the project opened. */
+  /** Its file wasn't there any more when the project opened, or held another sound. */
   missing?: boolean;
 }
 
@@ -63,6 +63,8 @@ export interface DeskTake {
   /** Where in the song its first sample goes, before any nudge. */
   at: number;
   lengthSec: number;
+  /** What its file is known by, with its length: how it went. */
+  mark: number[];
   /** Recorded here; otherwise a file laid on top. */
   recorded: boolean;
   /** Being worked into the song, in it, or not found again. */
@@ -366,12 +368,13 @@ export function cleanFaders(raw: unknown): Faders {
 /** The desk in a project: where each lane's sound is, and what it is called. */
 export interface SavedDesk {
   stems: Pick<DeskStem, 'id' | 'name' | 'kind' | 'file' | 'path' | 'entry' | 'laid'>[];
-  takes: Pick<DeskTake, 'id' | 'name' | 'path' | 'at' | 'lengthSec' | 'recorded'>[];
+  takes: Pick<DeskTake, 'id' | 'name' | 'path' | 'at' | 'lengthSec' | 'mark' | 'recorded'>[];
   /** How long the song was that it was laid over, in samples: another file is another song. */
   songLength: number;
 }
 
 const text = (v: unknown, most: number): string => (typeof v === 'string' ? v.slice(0, most) : '');
+const markOf = (v: unknown): number[] => (Array.isArray(v) ? v : []).slice(0, 16).filter((x) => typeof x === 'number' && Number.isFinite(x));
 
 export function cleanDesk(raw: unknown): SavedDesk | null {
   const r = raw as { stems?: unknown; takes?: unknown; songLength?: unknown } | null;
@@ -387,8 +390,7 @@ export function cleanDesk(raw: unknown): SavedDesk | null {
     const kind: StemKind = s.kind === 'vocal' || s.kind === 'instrumental' ? s.kind : 'part';
     const laid = s.laid && [s.laid.lag, s.laid.gain, s.laid.length].every((v) => typeof v === 'number' && Number.isFinite(v))
       && Math.abs(s.laid.lag) <= 48000 && Math.abs(s.laid.gain) <= 4 ? {
-        lag: s.laid.lag, gain: s.laid.gain, length: s.laid.length,
-        mark: (Array.isArray(s.laid.mark) ? s.laid.mark : []).slice(0, 16).filter((v: unknown) => typeof v === 'number' && Number.isFinite(v)),
+        lag: s.laid.lag, gain: s.laid.gain, length: s.laid.length, mark: markOf(s.laid.mark),
       } : null;
     return [{
       id: s.id, name: text(s.name, 24).toUpperCase() || 'STEM', kind, file: text(s.file, 300), path: text(s.path, 1000),
@@ -400,7 +402,8 @@ export function cleanDesk(raw: unknown): SavedDesk | null {
     if (!t || !text(t.path, 1000) || !fresh(t.id, TAKE)) return [];
     return [{
       id: t.id, name: text(t.name, 24).toUpperCase() || 'TAKE', path: text(t.path, 1000),
-      at: Math.round(within(t.at, -48000 * 60, 48000 * 36000, 0)), lengthSec: within(t.lengthSec, 0, 36000, 0), recorded: t.recorded !== false,
+      at: Math.round(within(t.at, -48000 * 60, 48000 * 36000, 0)), lengthSec: within(t.lengthSec, 0, 36000, 0), mark: markOf(t.mark),
+      recorded: t.recorded !== false,
     }];
   });
   if (stems.length === 0 && takes.length === 0) return null;

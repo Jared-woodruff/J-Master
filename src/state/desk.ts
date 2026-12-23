@@ -113,11 +113,20 @@ const bridge = (): any => (window as any).jmaster;
 /** What a file is called, wherever it is kept. */
 const calledIn = (x: { path: string | null; file?: string; entry?: string }): string => baseName(x.entry ?? x.path ?? x.file ?? '').toLowerCase();
 const listed = (names: string[]): string => (names.length < 2 ? names.join() : `${names.slice(0, -1).join(', ')} AND ${names.at(-1)}`);
+/** Lanes a project came back without: their files are gone, or hold another sound by now. */
+function lostWords(lanes: readonly { name: string }[], other: boolean): string {
+  const one = lanes.length === 1, those = lanes.length > 3 ? `${lanes.length} STEMS AND TAKES` : listed(lanes.map((x) => x.name));
+  return [
+    other ? `ANOTHER SOUND IS WHERE ${those} ${one ? 'WAS' : 'WERE'}` : `${those} NOT FOUND WHERE ${one ? 'IT WAS' : 'THEY WERE'}`,
+    `${one ? 'ITS FADER MOVES' : 'THEIR FADERS MOVE'} NOTHING UNTIL YOU ADD THE ${one ? 'FILE' : 'FILES'} ${!other ? 'AGAIN' : one ? 'IT WAS' : 'THEY WERE'}`,
+  ].join(' · ');
+}
 
-/** Something on the desk is still on its way: a master made now would go out without it. */
+/** Something on the desk is still on its way: a master made now would go out without it, or with it as it was. */
 export function deskWaits(s: DeskState): string | null {
   if (s.deskRolling) return s.deskRolling.kind === 'take' ? 'THE RECORDING IS STILL RUNNING' : 'THE TIMING CHECK IS STILL RUNNING';
-  const take = s.deskTakes.find((t) => t.status === 'sitting');
+  if (s.deskReading) return 'WHAT GOES OVER THE SONG IS STILL BEING READ';
+  const take = s.deskTakes.find((t) => t.status === 'sitting' || t.working);
   return take ? `${take.name} IS STILL BEING WORKED IN` : null;
 }
 
@@ -158,9 +167,15 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
   let coming: SavedDesk | null = null;
   /** The microphone is to be closed as soon as the tape has run out. */
   let closing = false;
+  /** Bumped when a microphone is asked for, or closed: one still on its way isn't wanted any more. */
+  let micAsked = 0;
 
   const fs = () => engine.sampleRate;
   const laid = () => [...get().deskStems, ...get().deskTakes].reduce((n, x) => n + bytesOf(engine.layer(x.id) ?? raws.get(x.id) ?? NOTHING), 0);
+  /** Whether this is the sound that stem, or that take, was made of. */
+  const isStem = (x: Pick<DeskStem, 'laid'>, sound: Layer, mark = soundMark(sound)): boolean => x.laid?.length === sound.l.length && sameSound(x.laid.mark, mark);
+  const isTake = (t: Pick<DeskTake, 'lengthSec' | 'mark'>, sound: Layer, mark = soundMark(sound)): boolean =>
+    Math.abs(t.lengthSec * fs() - sound.l.length) < 2 && sameSound(t.mark, mark);
 
   // ── takes: worked into the song, and moved with their faders ─────────
   const askedFor = (f: Fader): string => (f.raw ? 'raw' : `room ${f.room ?? ROOM_START}`);
@@ -226,11 +241,12 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
     set((st) => ({ deskTakes: st.deskTakes.map((t) => (t.id === id ? { ...t, ...p } : t)) }));
 
   /** A sound goes on top of the song, and is worked in. */
-  function addTake(t: Omit<DeskTake, 'id' | 'status' | 'lengthSec'>, l: Float32Array, r: Float32Array, controls: Partial<Fader> = {}): string {
+  function addTake(t: Omit<DeskTake, 'id' | 'status' | 'lengthSec' | 'mark'>, sound: Layer, controls: Partial<Fader> = {}): string {
     const id = `${TAKE}${++laneSeq}`;
-    raws.set(id, engine.pack(id, l, r, t.at));
+    raws.set(id, { ...sound, id, at: t.at });
     if (Object.keys(controls).length > 0) kit.amend((f) => withFader(f, id, controls));
-    set((st) => ({ deskTakes: [...st.deskTakes, { ...t, id, lengthSec: l.length / fs(), status: 'sitting' as const }] }));
+    const lane: DeskTake = { ...t, id, lengthSec: sound.l.length / fs(), mark: soundMark(sound), status: 'sitting' };
+    set((st) => ({ deskTakes: [...st.deskTakes, lane] }));
     sync();
     return id;
   }
@@ -328,27 +344,28 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
         const keyOf = (x: { file: string; path: string | null; entry?: string }) => `${x.path ?? x.file}|${x.entry ?? ''}`;
         const have = new Set(get().deskStems.filter((x) => !x.missing).map(keyOf));
         const fresh = found.filter((x) => !have.has(keyOf(x)));
-        if (found.length > fresh.length) notes.push(`${found.length - fresh.length} WERE HERE ALREADY`);
         const names = readStemNames(fresh.map((x) => x.name), source.name);
 
         const lanes: DeskStem[] = [], layers: Layer[] = [];
         // Files a project could not find go back to the lanes that lost them.
         const back: DeskStem[] = [], backLayers: Layer[] = [], home: string[] = [];
-        const lostTake = (is: (t: DeskTake) => boolean, length: number) =>
-          get().deskTakes.find((t) => t.status === 'missing' && Math.abs(t.lengthSec * fs() - length) < 2 && is(t));
+        const lostTakes = () => get().deskTakes.filter((t) => t.status === 'missing');
         const lostStems = () => get().deskStems.filter((y) => y.missing && !back.some((z) => z.id === y.id));
         const full = () => get().deskStems.length + lanes.length >= MAX_STEMS;
-        let bytes = laid(), silent = 0, over = 0, takes = 0;
-        const alone: { l: Float32Array; r: Float32Array }[] = [];
+        let bytes = laid(), silent = 0, over = 0, takes = 0, here = found.length - fresh.length;
         for (let i = 0; i < fresh.length; i++) {
           const x = fresh[i];
           set({ deskReading: { done: i, total: fresh.length, name: baseName(x.name) } });
-          if ((full() && lostStems().length === 0) || bytes > MOST_BYTES) { over++; continue; }
+          if (bytes > MOST_BYTES) { over++; continue; }
           let sound: { l: Float32Array; r: Float32Array };
           let place: ReturnType<typeof takePlace>;
           try {
             const data = await x.read();
+            if (!current()) return;
             place = takePlace(data);
+            // With every stem's fader taken there is still room for what needs none: a recording, a lane that lost its
+            // file, one sound to lay on top. Of the rest nothing more has to be known.
+            if (full() && !place && fresh.length > 1 && lostStems().length + lostTakes().length === 0) { over++; continue; }
             sound = await engine.decodeOnly(data);
           } catch (err) {
             if (!current()) return;
@@ -357,23 +374,29 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
           }
           if (!current()) return;
           if (isSilent(sound.l, sound.r)) { silent++; continue; }
-          const at = place ? Math.round((place.at * fs()) / place.sampleRate) : 0;
-          const missed = lostTake((t) => (place ? t.recorded && Math.abs(t.at - at) < 2 : !t.recorded && calledIn(t) === calledIn(x)), sound.l.length);
-          if (missed) {
-            raws.set(missed.id, engine.pack(missed.id, sound.l, sound.r, missed.at));
-            patchTake(missed.id, { status: 'sitting', path: x.entry ? null : x.path });
+          const layer = engine.pack(`${STEM}${laneSeq + 1}`, sound.l, sound.r), mark = soundMark(layer);
+          // (One file may lie at several places.)
+          const missed = lostTakes().filter((t) => isTake(t, layer, mark));
+          if (missed.length > 0) {
+            for (const t of missed) {
+              raws.set(t.id, { ...layer, id: t.id, at: t.at });
+              patchTake(t.id, { status: 'sitting', path: x.entry ? null : x.path });
+              home.push(t.name);
+            }
             sync();
-            home.push(missed.name);
+            bytes += bytesOf(layer);
             continue;
           }
           if (place) {
-            // One of ours comes home: it says itself where it goes.
-            addTake({ name: `TAKE ${nextTakeNumber(get().deskTakes)}`, path: x.entry ? null : x.path, recorded: true, at }, sound.l, sound.r);
+            // One of ours comes home: it says itself where it goes. One that is there already isn't laid over itself.
+            const at = Math.round((place.at * fs()) / place.sampleRate);
+            if (get().deskTakes.some((t) => Math.abs(t.at - at) < 2 && isTake(t, layer, mark))) { here++; continue; }
+            addTake({ name: `TAKE ${nextTakeNumber(get().deskTakes)}`, path: x.entry ? null : x.path, recorded: true, at }, layer);
+            bytes += bytesOf(layer);
             takes++;
             continue;
           }
-          const layer = engine.pack(`${STEM}${laneSeq + 1}`, sound.l, sound.r), mark = soundMark(layer);
-          const same = lostStems().filter((y) => y.laid?.length === layer.l.length && sameSound(y.laid.mark, mark));
+          const same = lostStems().filter((y) => isStem(y, layer, mark));
           if (same.length > 0) {
             const { missing: _found, entry: _was, ...lane } = same.find((y) => calledIn(y) === calledIn(x)) ?? same[0];
             back.push({ ...lane, file: x.file, path: x.path, ...(x.entry ? { entry: x.entry } : {}) });
@@ -382,13 +405,13 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
             home.push(lane.name);
             continue;
           }
-          if (full()) { over++; continue; }
+          if (full() && fresh.length > 1) { over++; continue; }
           const id = `${STEM}${++laneSeq}`;
           bytes += bytesOf(layer);
           layers.push(layer);
           lanes.push({ id, name: names[i].name, kind: names[i].kind, file: x.file, path: x.path, ...(x.entry ? { entry: x.entry } : {}) });
-          if (fresh.length === 1) alone.push(sound);
         }
+        if (here > 0) notes.push(`${here} ${here === 1 ? 'WAS' : 'WERE'} HERE ALREADY`);
         if (silent > 0) notes.push(`${silent} WITH NOTHING ON ${silent === 1 ? 'IT' : 'THEM'} LEFT OUT`);
         if (over > 0) notes.push(`${over} LEFT OUT, THE DESK HOLDS ${MAX_STEMS}`);
 
@@ -423,16 +446,18 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
               which.map((i) => fit.layers[i]), which.map((i) => waves[i]));
 
           if (whole.length > 0) notes.push(lanes.length === 1 ? 'THAT IS THE SONG ITSELF · NOTHING ADDED' : 'THE WHOLE SONG LEFT OUT');
-          if (inIt.length > 0) {
+          if (inIt.length > 0 && get().deskStems.length >= MAX_STEMS) {
+            // It was let in to see whether it goes on top: it is one more stem.
+            notes.push(`${inIt.length} LEFT OUT, THE DESK HOLDS ${MAX_STEMS}`);
+          } else if (inIt.length > 0) {
             lay(inIt);
             if (not.length > 0) notes.push(`${not.length} NOT IN THIS SONG LEFT OUT`);
             get().pushToast([`${plural(inIt.length, 'STEM')} LAID OVER THE SONG · REST IS WHAT THEY LEAVE OUT`, ...notes.splice(0)].join(' · '), 'run');
-          } else if (alone.length > 0 && not.length > 0) {
+          } else if (fresh.length === 1 && not.length > 0) {
             // One sound that isn't in the song goes on top of it: from the top when it is as long as the song, else from the playhead.
-            const { l, r } = alone[0], lane = lanes[0];
-            const long = l.length > 0.9 * source.durationSec * fs();
+            const lane = lanes[0], long = layers[0].l.length > 0.9 * source.durationSec * fs();
             const from = long ? 0 : Math.round(get().playheadSec * fs());
-            addTake({ name: lane.name, path: lane.entry ? null : lane.path, recorded: false, at: from }, l, r, { raw: true });
+            addTake({ name: lane.name, path: lane.entry ? null : lane.path, recorded: false, at: from }, layers[0], { raw: true });
             get().pushToast(`${lane.name} LAID ON TOP, FROM ${long ? 'THE TOP' : 'THE PLAYHEAD'} · IT ISN'T IN THIS SONG`, 'run');
           } else if (not.length > 1 && fit.alike > 0.5 && not.filter((i) => isPartName(lanes[i].name)).length > 1 && get().deskStems.length === 0) {
             // The song made again, part by part: its parts can't be turned down in the file, but they can play in its place.
@@ -521,6 +546,7 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
     async openMic(id) {
       const s = get();
       if (s.deskRolling) return false;
+      const mine = ++micAsked;
       set({ deskInputOpening: true, deskInputFault: null });
       const lost = () => {
         if (get().deskRolling) engine.pause();
@@ -533,16 +559,18 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
         if (id === undefined && s.deskMic) {
           // The one used last, by its id or else by its name; not plugged in today, the system's own choice.
           const there = await engine.inputs().catch(() => []);
+          // Closed, or another one asked for, meanwhile.
+          if (mine !== micAsked) return false;
           wanted = (there.find((x) => x.id === s.deskMic!.id) ?? there.find((x) => x.label === s.deskMic!.label))?.id ?? null;
         }
         const got = await engine.openInput(wanted, lost);
-        // Closed, or another one asked for, meanwhile.
-        if (!got) return false;
+        if (!got || mine !== micAsked) return false;
         const input = { id: got.id, label: got.label };
         set({ deskInput: input, deskInputOpening: false, ...(id !== undefined ? { deskMic: input } : {}) });
         await get().refreshMics();
         return true;
       } catch (err) {
+        if (mine !== micAsked) return false;
         const fault = inputProblem(err);
         set({ deskInput: null, deskInputOpening: false, deskInputFault: fault });
         get().pushToast(fault === 'blocked' ? 'WINDOWS KEEPS THE MICROPHONE FROM DESKTOP APPS · ALLOW IT IN ITS PRIVACY SETTINGS'
@@ -555,6 +583,7 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
       // A recording ends first: the last word is still on its way in.
       if (get().deskRolling) { closing = true; engine.pause(); return; }
       closing = false;
+      micAsked++;
       engine.closeInput();
       if (get().deskInput || get().deskInputOpening) set({ deskInput: null, deskInputOpening: false });
     },
@@ -610,7 +639,7 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
       const kept = laps.map((lap, i) => {
         const name = `TAKE ${nextTakeNumber(get().deskTakes)}`;
         // A lap each: the last is the one that counts, the others wait.
-        const id = addTake({ name, path: null, recorded: true, at: lap.at }, lap.l, lap.r, i < laps.length - 1 ? { mute: true } : {});
+        const id = addTake({ name, path: null, recorded: true, at: lap.at }, engine.pack('', lap.l, lap.r), i < laps.length - 1 ? { mute: true } : {});
         return { id, name, lap };
       });
       // Sung to one lane alone: it is heard with that lane.
@@ -660,6 +689,15 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
     slice,
     sync,
 
+    /** A step back, or forward again, that changes how a take sounds waits for a run that is still to read it, as a hand on its knobs does. */
+    holds(faders: Faders): boolean {
+      const s = get();
+      return s.deskTakes.some((t) => {
+        const now = faderOf(s.faders, t.id), then = faderOf(faders, t.id);
+        return askedFor(now) !== askedFor(then) || placeOf(t, now) !== placeOf(t, then);
+      }) && held(s);
+    },
+
     /** Another song: what lay over the last one went with it. */
     clear(): typeof EMPTY_DESK {
       run++;
@@ -674,7 +712,7 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
       if (coming) return coming;
       const stems = s.deskStems.filter((x) => x.path)
         .map(({ id, name, kind, file, path, entry, laid }) => ({ id, name, kind, file, path, ...(entry ? { entry } : {}), ...(laid ? { laid } : {}) }));
-      const takes = s.deskTakes.filter((x) => x.path).map(({ id, name, path, at, lengthSec, recorded }) => ({ id, name, path, at, lengthSec, recorded }));
+      const takes = s.deskTakes.filter((x) => x.path).map(({ id, name, path, at, lengthSec, mark, recorded }) => ({ id, name, path, at, lengthSec, mark, recorded }));
       if ((stems.length === 0 && takes.length === 0) || !s.source) return undefined;
       return { stems, takes, songLength: Math.round(s.source.durationSec * fs()) };
     },
@@ -713,17 +751,19 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
           if (!e) throw new Error('ENOENT: no such file in the zip');
           return unzip(zip, e);
         };
+        // A file that was written over is no longer this song's, however long it is: what lay there is as good as gone.
+        const other = new Set<string>();
         const lanes: DeskStem[] = [], layers: Layer[] = [], as: Laid[] = [];
         for (const x of saved.stems) {
           next(x.name);
           let layer: Layer | null = null;
           try {
             const { l, r } = await engine.decodeOnly(await read(x));
-            // Another file by that name is no longer this song's stem.
-            if (x.laid?.length === l.length) layer = engine.pack(x.id, l, r);
+            layer = engine.pack(x.id, l, r);
           } catch { /* said below */ }
           if (!current()) return;
           if (!layer) continue;
+          if (!isStem(x, layer)) { other.add(x.id); continue; }
           layers.push(layer);
           lanes.push(x);
           as.push(x.laid!);
@@ -739,18 +779,22 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
         if (saved.stems.some(isApart)) kit.amend((f) => withFader(f, REST, { mute: songReplaced(get().deskStems) }));
         for (const t of saved.takes) {
           next(t.name);
-          let sound: { l: Float32Array; r: Float32Array } | null = null;
-          try { sound = await engine.decodeOnly(await read(t)); } catch { /* said below */ }
+          let sound: Layer | null = null;
+          try {
+            const { l, r } = await engine.decodeOnly(await read(t));
+            sound = engine.pack(t.id, l, r, t.at);
+          } catch { /* said below */ }
           if (!current()) return;
-          if (sound) raws.set(t.id, engine.pack(t.id, sound.l, sound.r, t.at));
+          if (sound && !isTake(t, sound)) { other.add(t.id); sound = null; }
+          if (sound) raws.set(t.id, sound);
           set((st) => ({ deskTakes: [...st.deskTakes, { ...t, status: sound ? 'sitting' as const : 'missing' as const }] }));
         }
         coming = null;
-        const gone = [...get().deskStems.filter((x) => x.missing), ...get().deskTakes.filter((x) => x.status === 'missing')].map((x) => x.name);
-        if (gone.length > 0) {
-          const one = gone.length === 1;
-          get().openDesk(true);
-          get().pushToast(`${gone.length > 3 ? `${gone.length} STEMS AND TAKES` : listed(gone)} NOT FOUND WHERE ${one ? 'IT WAS' : 'THEY WERE'} · ${one ? 'ITS FADER MOVES' : 'THEIR FADERS MOVE'} NOTHING UNTIL YOU ADD THE ${one ? 'FILE' : 'FILES'} AGAIN`, 'fault');
+        const lost = [...get().deskStems.filter((x) => x.missing), ...get().deskTakes.filter((x) => x.status === 'missing')];
+        if (lost.length > 0) get().openDesk(true);
+        for (const changed of [false, true]) {
+          const those = lost.filter((x) => other.has(x.id) === changed);
+          if (those.length > 0) get().pushToast(lostWords(those, changed), 'fault');
         }
         kit.push();
         await drawRest(current);
