@@ -1,6 +1,8 @@
 // Signals with known ground truth, and the measurements the suites share.
 // Everything is seeded: a failing number is the same number on every run.
 
+import { FftPlan } from '../../src/audio/dsp/fft';
+
 export const FS = 48000;
 
 /** Seeded uniform noise in [0, 1) (mulberry32). */
@@ -184,4 +186,30 @@ export function nullDb(a: ArrayLike<number>, b: ArrayLike<number>, from = 0, to 
 
 export function copy(s: Stereo): Stereo {
   return { l: new Float32Array(s.l), r: new Float32Array(s.r) };
+}
+
+/**
+ * The metallic flicker of a generated top end, laid on a sound: above `from`,
+ * every stripe `cellHz` wide jumps to another level (up to ±depthDb) every
+ * `cellMs`, each on its own and both sides alike.
+ */
+export function flicker(x: Float32Array, depthDb: number, seed = 11, cellMs = 24, cellHz = 450, from = 4000): Float32Array {
+  const N = 1024, H = N / 4, plan = new FftPlan(N), n = x.length, r = rng(seed);
+  const w = Float64Array.from({ length: N }, (_, i) => Math.sin((Math.PI * (i + 0.5)) / N));
+  const tick = Math.max(1, Math.round(((cellMs / 1000) * FS) / H));
+  const out = new Float32Array(n), g = new Float64Array(Math.ceil(FS / 2 / cellHz) + 1);
+  for (let c = 0, s = -N; s < n; s += H, c++) {
+    if (c % tick === 0) for (let k = 0; k < g.length; k++) g[k] = dbToLin((r() * 2 - 1) * depthDb);
+    const re = new Float64Array(N), im = new Float64Array(N);
+    for (let i = 0; i < N; i++) re[i] = (x[s + i] ?? 0) * w[i];
+    plan.forward(re, im);
+    for (let b = 0; b < N; b++) {
+      const f = (Math.min(b, N - b) * FS) / N, q = f >= from ? g[Math.floor(f / cellHz)] : 1;
+      re[b] *= q;
+      im[b] *= -q;
+    }
+    plan.forward(re, im);
+    for (let i = 0; i < N; i++) if (s + i >= 0 && s + i < n) out[s + i] += (re[i] / N) * w[i] * (H / (N / 2));
+  }
+  return out;
 }

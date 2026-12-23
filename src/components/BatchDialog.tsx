@@ -1,8 +1,10 @@
 // Batch album processing: queue tracks, apply the current console settings to
 // every one, render sequentially, save into a chosen folder.
 import { useStore, encodeOptionsFrom, findPreset, consoleMatchesPreset } from '../state/store';
+import { LevelsPicker } from './AlbumDialog';
 import { MetaFields } from './MetaFields';
 import { FormatPicker } from './FormatPicker';
+import { HouseChip } from './MatchDialog';
 import { Phrases } from './Phrases';
 import { effectiveBitDepth, effectiveRate } from '../audio/encode';
 import { PRESETS } from '../audio/dsp/params';
@@ -15,6 +17,7 @@ export function BatchDialog() {
   const running = useStore((s) => s.batchRunning);
   const dir = useStore((s) => s.batchDir);
   const targetLufs = useStore((s) => s.targetLufs);
+  const levels = useStore((s) => s.albumLevels);
   const userPresets = useStore((s) => s.userPresets);
   const consoleName = useStore((s) => {
     const base = findPreset(s, s.presetId ?? s.lastPresetId);
@@ -43,7 +46,8 @@ export function BatchDialog() {
   const fmtLabel = encode.format === 'mp3' ? `MP3 ${encode.mp3Kbps}`
     : encode.format === 'opus' ? `OPUS ${encode.opusKbps}`
     : `${encode.format.toUpperCase()} ${effectiveRate(encode) === 44100 ? '44.1K' : '48K'}/${effectiveBitDepth(encode) === 32 ? '32F' : effectiveBitDepth(encode)}`;
-  const subtitle = `APPLIES CURRENT CONSOLE · ${consoleName} · ${targetLufs.toFixed(1)} LUFS · ${fmtLabel}`;
+  const lands = `${levels === 'record' ? 'LOUDEST SONG AT ' : ''}${targetLufs.toFixed(1)} LUFS`;
+  const subtitle = `APPLIES CURRENT CONSOLE · ${consoleName} · ${lands} · ${fmtLabel}`;
   const done = items.filter((i) => i.status === 'done').length;
   const failed = items.filter((i) => i.status === 'failed').length;
   // The whole run as one figure: finished tracks plus the one in hand.
@@ -74,6 +78,7 @@ export function BatchDialog() {
         <div className="drow fmtrow">
           <FormatPicker disabled={running} compact />
         </div>
+        <LevelsPicker disabled={running} />
 
         <MetaFields disabled={running} />
 
@@ -131,6 +136,7 @@ export function BatchDialog() {
                   while it waits, the step over its bar while it renders, then
                   what came out (or why nothing did). */}
               <div className="bstate">
+                {it.status === 'pending' && <HouseChip item={it} />}
                 {it.error ? (
                   <span className="spec bphase fault">{it.error}</span>
                 ) : it.status === 'done' && it.outLufs !== undefined ? (

@@ -5,13 +5,15 @@
 // Two layers. The SOUND (macros, EQ, stems, target, ceiling, clip) is how
 // you want masters to come out; it travels between tracks, into presets
 // and A/B slots, and through restarts. The CORRECTIONS (balance, bass
-// mono, channel repair, air restore, match fit, trim, fades) are fixes to
-// one track's own faults; they stay with that track and never ride along
-// to the next one.
+// mono, channel repair, air restore, de-shimmer, match fit, trim, fades, the
+// rides, the faders over its stems and takes) are made to one track's own
+// measure; they stay with that track and never go along to the next one.
 import {
-  FadeCurve, MacroValues, PRESETS, PLATFORMS, defaultAdvEq, AdvEqBand, MATCH_EQ_CENTERS,
+  FadeCurve, MacroValues, PRESETS, PLATFORMS, defaultAdvEq, AdvEqBand, MATCH_EQ_CENTERS, MACRO_RANGE,
   type ClipMode, type EqChannel, type EqBandType, type SourceFix, type GenrePreset,
 } from '../audio/dsp/params';
+import { cleanRides, type Rides } from '../audio/dsp/ride';
+import { cleanFaders, type Faders } from '../lib/desk';
 
 export interface StemTrims { bass: number; drums: number; vocal: number; air: number }
 
@@ -39,12 +41,18 @@ export interface TrackCorrections {
   matchEqGains: number[];
   airRestore: number;
   airRestoreHz: number;
+  /** How much of the top end's flicker is taken away, 0..1. */
+  deshimmer: number;
   trimStartSec: number;
   trimEndSec: number;
   fadeInSec: number;
   fadeOutSec: number;
   fadeInCurve: FadeCurve;
   fadeOutCurve: FadeCurve;
+  /** Knobs that move with the song. (A lane is replaced, never changed in place: snapshots share them.) */
+  rides: Rides;
+  /** SIT IN: how loud each stem and take is, by its lane's id. (Replaced whole, never changed in place.) */
+  faders: Faders;
 }
 
 /** Everything undo/redo and project files consider "the console". */
@@ -63,18 +71,16 @@ export interface ConsoleState extends TrackCorrections {
 
 export const NO_CORRECTIONS: TrackCorrections = {
   balanceDb: 0, bassMono: false, sourceFix: 'none', matchEqGains: [],
-  airRestore: 0, airRestoreHz: 16000, trimStartSec: 0, trimEndSec: 0,
+  airRestore: 0, airRestoreHz: 16000, deshimmer: 0, trimStartSec: 0, trimEndSec: 0,
   fadeInSec: 0, fadeOutSec: 0, fadeInCurve: 'smooth', fadeOutCurve: 'smooth',
+  rides: {}, faders: {},
 };
 
 export const NEUTRAL_MACROS: MacroValues = {
   tone: 0, shape: 0, air: 0, smooth: 0, character: 0, density: 0, impact: 0, width: 1,
 };
 
-export const MACRO_RANGE: Record<keyof MacroValues, [number, number]> = {
-  tone: [-1, 1], shape: [-1, 1], air: [0, 1], smooth: [0, 1],
-  character: [0, 1], density: [0, 1], impact: [-1, 1], width: [0, 2],
-};
+export { MACRO_RANGE };
 export const AMOUNT_RANGE: [number, number] = [0, 1.5];
 
 const MACRO_LABEL: Record<keyof MacroValues, string> = {
@@ -231,12 +237,15 @@ export function cleanCorrections(raw: unknown, base: TrackCorrections = NO_CORRE
       ? r.matchEqGains.map((g: unknown) => num(g, -6, 6, 0)) : [],
     airRestore: num(r.airRestore, 0, 1, 0),
     airRestoreHz: num(r.airRestoreHz, 4000, 20000, 16000),
+    deshimmer: num(r.deshimmer, 0, 1, 0),
     trimStartSec: num(r.trimStartSec, 0, 36000, 0),
     trimEndSec: num(r.trimEndSec, 0, 36000, 0),
     fadeInSec: num(r.fadeInSec, 0, 600, 0),
     fadeOutSec: num(r.fadeOutSec, 0, 600, 0),
     fadeInCurve: FADE_CURVES.includes(r.fadeInCurve) ? r.fadeInCurve : base.fadeInCurve,
     fadeOutCurve: FADE_CURVES.includes(r.fadeOutCurve) ? r.fadeOutCurve : base.fadeOutCurve,
+    rides: cleanRides(r.rides),
+    faders: cleanFaders(r.faders),
   };
 }
 

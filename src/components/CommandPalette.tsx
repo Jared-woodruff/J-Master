@@ -2,8 +2,11 @@
 // letters of what you want, Enter runs it. It is also the map of the app:
 // each row shows the key that does the same thing.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useStore } from '../state/store';
+import { useStore, rideTipsOf } from '../state/store';
 import { useUpdates } from '../state/updates';
+import { riddenKeys } from '../audio/dsp/ride';
+import { versionOf } from '../lib/desk';
+import { tipLaid } from '../audio/analysis/ride-tips';
 import { PRESETS, PLATFORMS } from '../audio/dsp/params';
 import { pickAndLoadFile } from '../lib/filepick';
 import { useSheetFocus } from '../lib/use-sheet-focus';
@@ -26,6 +29,9 @@ interface Command {
 }
 
 const loaded = (s: State) => s.loaded;
+const stemsOf = (s: State) => s.deskStems.filter((x) => !x.missing);
+const sung = (s: State) => stemsOf(s).some((x) => x.kind === 'vocal');
+const version = (s: State) => versionOf(stemsOf(s), s.faders);
 /** The folder a file sits in, by its own name. */
 const folderName = (path: string) => path.split(/[\\/]/).at(-2) ?? '';
 
@@ -35,7 +41,10 @@ function commands(s: State): Command[] {
     { group: 'FILE', label: 'Save project…', keys: 'Ctrl+S', run: (st) => void st.saveProject() },
     { group: 'FILE', label: 'Export master…', keys: 'E', when: loaded, run: (st) => st.openExport(true) },
     { group: 'FILE', label: 'Batch master…', keys: 'B', run: (st) => st.openBatch(true) },
+    { group: 'FILE', label: 'Compare takes, names hidden…', keys: 'T', run: (st) => st.openTakes(true) },
     { group: 'FILE', label: 'Album / CD image…', when: (st) => st.batchItems.length > 0, run: (st) => st.openAlbum(true) },
+    { group: 'FILE', label: 'Suggest a running order for the queue…', when: (st) => st.batchItems.length > 1 && !st.batchRunning && st.albumAssembling === null, run: (st) => { st.openAlbum(true); st.suggestAlbumOrder(); } },
+    { group: 'FILE', label: 'Queue: keep the record’s own levels', hint: 'LOUDEST SONG ON TARGET', when: (st) => st.batchItems.length > 0, on: (st) => st.albumLevels === 'record', run: (st) => st.setAlbumLevels(st.albumLevels === 'record' ? 'target' : 'record') },
     { group: 'FILE', label: 'Report of the last export', when: (st) => st.lastExport !== null, run: (st) => void st.saveReport() },
 
     { group: 'TRANSPORT', label: 'Play / pause', keys: 'Space', when: loaded, run: (st) => st.togglePlay() },
@@ -55,7 +64,17 @@ function commands(s: State): Command[] {
 
     { group: 'ANALYSE', label: 'Source check sheet (DIAG)', keys: 'D', when: loaded, run: (st) => st.openDiag(true) },
     { group: 'ANALYSE', label: 'Auto-master this track', when: (st) => st.loaded && !st.masterItBusy, run: (st) => void st.masterIt() },
-    { group: 'ANALYSE', label: 'Match to a reference track…', when: loaded, run: (st) => st.openMatch(true) },
+    { group: 'ANALYSE', label: 'Match to a reference track…', when: loaded, run: (st) => { st.openMatch(true); st.setMatchMode('track'); } },
+    { group: 'ANALYSE', label: 'House sound: match to your own releases…', run: (st) => { st.openMatch(true); st.setMatchMode('house'); } },
+    { group: 'ANALYSE', label: `House sound: fit this track to ${s.houseSound.name}`, when: (st) => st.loaded && st.houseSound.songs.length > 0, run: (st) => void st.applyHouse() },
+    {
+      group: 'ANALYSE', label: `House sound: fit every new track to ${s.houseSound.name}`, when: (st) => st.houseSound.songs.length > 0,
+      on: (st) => st.houseEvery,
+      run: (st) => {
+        st.setHouseEvery(!st.houseEvery);
+        st.pushToast(st.houseEvery ? 'NEW TRACKS START WITHOUT A CURVE' : `EVERY NEW TRACK TAKES ITS CURVE FROM ${st.houseSound.name}`, 'info');
+      },
+    },
     { group: 'ANALYSE', label: 'Repair tempo drift…', when: (st) => !!st.tempo?.drift || !!st.driftRepair, run: (st) => st.openRepair(true) },
     { group: 'ANALYSE', label: 'Read the tempo at half time', when: (st) => !!st.tempo && st.tempo.bpm / 2 >= 40 && !st.repairing, run: (st) => st.rescaleTempo(0.5) },
     { group: 'ANALYSE', label: 'Read the tempo at double time', when: (st) => !!st.tempo && st.tempo.bpm > 0 && st.tempo.bpm * 2 <= 300 && !st.repairing, run: (st) => st.rescaleTempo(2) },
@@ -68,7 +87,19 @@ function commands(s: State): Command[] {
     { group: 'CONSOLE', label: 'Preset amount: 100%', when: (st) => st.presetAmount !== 1, run: (st) => st.setPresetAmount(1) },
     { group: 'CONSOLE', label: 'Advanced EQ drawer', on: (st) => st.advEqOpen, run: (st) => st.setAdvEqOpen(!st.advEqOpen) },
     { group: 'CONSOLE', label: 'Flatten the advanced EQ', run: (st) => st.resetAdvEq() },
-    { group: 'CONSOLE', label: 'Lanes drawer (stem trims, air restore)', on: (st) => st.stemsOpen, run: (st) => st.setStemsOpen(!st.stemsOpen) },
+    { group: 'CONSOLE', label: 'Lanes drawer (lane trims, air restore, de-shimmer)', on: (st) => st.stemsOpen, run: (st) => st.setStemsOpen(!st.stemsOpen) },
+    { group: 'CONSOLE', label: 'De-shimmer: even out a metallic top end', when: loaded, on: (st) => st.deshimmer > 0, run: (st) => { st.setStemsOpen(true); st.setDeshimmer(st.deshimmer > 0 ? 0 : 1); } },
+    { group: 'CONSOLE', label: 'Ride: knobs that move with the song', keys: 'W', when: loaded, on: (st) => st.rideOpen, run: (st) => st.openRide(!st.rideOpen) },
+    { group: 'CONSOLE', label: 'Ride: record what the knobs do (REC)', when: loaded, on: (st) => st.rideArmed, run: (st) => st.setRideArmed(!st.rideArmed) },
+    { group: 'CONSOLE', label: 'Ride: take every ride off', when: (st) => riddenKeys(st.rides).length > 0, run: (st) => st.clearRide() },
+    { group: 'CONSOLE', label: 'Sit in: a fader per stem, and your own takes on top', keys: 'S', when: loaded, on: (st) => st.deskOpen, run: (st) => st.openDesk(!st.deskOpen) },
+    { group: 'CONSOLE', label: 'Sit in: add stems, or the ZIP they came in…', when: (st) => st.loaded && !st.deskReading, run: (st) => void st.addToDesk() },
+    { group: 'CONSOLE', label: 'Sit in: record over the song, from the playhead', when: loaded, on: (st) => st.deskRolling?.kind === 'take', run: (st) => { st.openDesk(true); void st.recordTake(); } },
+    { group: 'CONSOLE', label: 'Sit in: microphone', when: loaded, on: (st) => st.deskInput !== null, run: (st) => { if (st.deskInput) st.closeMic(); else { st.openDesk(true); void st.openMic(); } } },
+    { group: 'CONSOLE', label: 'Sit in: the full song', when: sung, on: (st) => version(st) === 'full', run: (st) => st.setVersion('full') },
+    { group: 'CONSOLE', label: 'Sit in: instrumental, the vocal stems out', when: sung, on: (st) => version(st) === 'instrumental', run: (st) => st.setVersion('instrumental') },
+    { group: 'CONSOLE', label: 'Sit in: acapella, only the vocal stems', when: sung, on: (st) => version(st) === 'acapella', run: (st) => st.setVersion('acapella') },
+    { group: 'CONSOLE', label: 'Sit in: take every stem off', when: (st) => st.deskStems.length > 0 && !st.deskReading, run: (st) => st.removeStems() },
     { group: 'CONSOLE', label: 'Clip: out', on: (st) => st.clipMode === 'off', run: (st) => st.setClipMode('off') },
     { group: 'CONSOLE', label: 'Clip: soft', on: (st) => st.clipMode === 'soft', run: (st) => st.setClipMode('soft') },
     { group: 'CONSOLE', label: 'Clip: hard', on: (st) => st.clipMode === 'hard', run: (st) => st.setClipMode('hard') },
@@ -98,6 +129,12 @@ function commands(s: State): Command[] {
     { group: 'HELP', label: 'Check for updates daily', on: () => useUpdates.getState().auto, run: () => useUpdates.getState().setAuto(!useUpdates.getState().auto) },
     { group: 'HELP', label: 'Report a problem…', when: () => !!(window as any).jmaster?.reportProblem, run: () => (window as any).jmaster.reportProblem() },
   ];
+  for (const t of rideTipsOf(s)) {
+    list.push({
+      group: 'CONSOLE', id: `tip-${t.id}`, label: `Ride: ${t.does} (suggested)`, hint: t.found.toLowerCase(),
+      on: (st) => tipLaid(t, st.rides), run: (st) => st.toggleRideTip(t),
+    });
+  }
   for (const p of PLATFORMS) {
     list.push({
       group: 'TARGET', label: `${p.name} · ${p.spec}`,

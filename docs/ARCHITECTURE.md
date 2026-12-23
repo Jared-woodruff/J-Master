@@ -10,13 +10,16 @@ There is one DSP implementation, in `src/audio/dsp/`, and it runs in two
 places:
 
 - **Real time:** `src/audio/worklet/processor.ts`, an `AudioWorkletProcessor`
-  that *is* the playback source: it holds the full song, tracks the playhead
-  sample-accurately, runs the `MasterChain`, applies the MON monitor matrix
-  (mono fold / side solo / single channel) after the chain and *before*
-  metering so the meters read what you hear, handles sample-seamless section
-  looping, mixes the metronome click in after the meter taps, and posts
-  meter frames (~46 Hz) to the UI. The monitor matrix exists only in this
-  file; the chain never reads it, so it can never reach a render.
+  that *is* the playback source: it holds the full song and whatever is laid
+  over it, tracks the playhead sample-accurately, mixes the two, runs the
+  `MasterChain`, applies the MON monitor matrix (mono fold / side solo /
+  single channel) after the chain and *before* metering so the meters read
+  what you hear, handles sample-seamless section looping, mixes the
+  metronome click in after the meter taps, records the microphone in step
+  with the song, and posts meter frames (~46 Hz) to the UI. The monitor
+  matrix, SIT IN's SOLO and DE-SHIMMER's HEAR IT are read only in this
+  file, never by the chain or the render worker, so none of them can reach
+  a render.
 - **Offline:** `src/audio/render/render-worker.ts`, a worker that runs the
   identical chain for exports, previews, calibration and analysis. Exports
   and the OUT preview share one function, `renderMaster()` in
@@ -27,9 +30,10 @@ Both are bundled by `scripts/build-audio.mjs` (esbuild) into
 to both paths.
 
 Block size must never change the sound: the preview runs 128-sample blocks
-and the export 4096. Every stage is sample-by-sample, or (SMOOTH) decides on
-a fixed 32-sample grid counted from the stream start, so the two are
-bit-identical. The oversampled stages (CHARACTER, AIR RESTORE, CLIP) rest
+and the export 4096. Every stage is sample-by-sample, or decides on a fixed
+grid (SMOOTH every 32 samples counted from the stream start, a RIDE every
+128 counted from the start of the song), so the two are bit-identical. The
+oversampled stages (CHARACTER, AIR RESTORE, CLIP) rest
 when they have nothing to do, and they too decide that per sample: each
 keeps a dry delay line of its own latency, so resting is a pure delay, and
 waking primes the oversampler from that line so the first working sample
@@ -40,7 +44,9 @@ will say so (it nulls a 128-block render against a 4096-block one).
 ### Signal flow
 
 ```
-source fix (a silent side filled, an inverted side turned back)
+the song, mixed with what is laid over it (stems, recordings, and
+  DE-SHIMMER's find, which goes in negative)
+→ source fix (a silent side filled, an inverted side turned back)
 → staging gain (source → −18 LUFS nominal)
 → 18 Hz HPF → AIR RESTORE (a new top octave for band-limited sources)
 → tone tilt → shape contour → air shelf
@@ -52,7 +58,7 @@ source fix (a silent side filled, an inverted side turned back)
 → CHARACTER (4× oversampled saturation)
 → DENSITY (glue compressor) → IMPACT (transient shaper)
 → balance trim → WIDTH (tilted M/S, bass anchored)
-→ top and tail trim + fades → output gain
+→ top and tail trim + fades + the LEVEL ride → output gain
 → CLIP (optional peak clipper, 4× oversampled) → true-peak lookahead limiter
 ```
 
@@ -76,6 +82,49 @@ The 4× oversampler (`oversampler.ts`) is two halfband stages with a block
 API (`up()` returns a 4× view, `down()` writes back) and a whole-sample
 latency; it is flat to 20 kHz and gives the same samples at any block
 size.
+
+### Rides
+
+A RIDE (`src/audio/dsp/ride.ts`) is one line per knob: points at seconds of
+the song, each an offset on top of wherever the knob stands, straight from
+point to point and held outside them. LEVEL has no knob of its own and
+rides in dB, along with the trim and fades and ahead of CLIP and the limiter.
+
+The chain reads the lines at fixed places in the song. Every ridden knob
+turns once per 128-sample cell counted from the song's first sample, and
+the LEVEL gain is exact every 64 samples with a straight line between. A
+block that runs over a cell's edge, or in which a loop wraps, is worked
+through stretch by stretch, so blocks of 128, 4096 or 77 samples give the
+same master bit for bit (`tests/ride.test.ts`). With nothing riding, none of
+this runs. When the ride changes while the song plays, the difference goes
+into the knob's own glide: the sound carries on from where it was.
+
+A pass under way (`src/state/ride-pass.ts`) is not in the ride yet. REC
+writes down each knob from the moment it is touched, the live chain simply
+follows the knobs, and the pass is laid into the ride when it lands: on
+pause, at the end of a lap, with REC off, or when something else wants the
+console. A lap is one undo step.
+
+### What is laid over the song
+
+`src/audio/layers.ts`. DE-SHIMMER's find, the generator's stems and your own
+recordings are all the same thing to the engine: a `Layer`, 16-bit samples
+with a scale of their own (a dozen stems of a long song have to fit in
+memory) and a place in the song. `mixFor()` says how much of each goes in,
+and `mixInto()` is the only code that adds them up: in double precision,
+rounded once, in the order the mix names them. The worklet and the render
+worker both call it, so the mix obeys the same contract as the chain. With
+nothing to mix, the source goes in untouched, bit for bit.
+
+A stem is already *in* the song, so its fader mixes in only the difference:
+the song goes in at REST's gain and each stem at its own gain less REST's.
+Every fader at 0 is therefore the file itself, a flaw in a stem can't be
+heard until its fader moves, and what the stems leave out of the song has a
+fader without anybody having to make a file of it. Faders glide for 20 ms in the worklet
+and stand still in a render.
+
+The layers live in `SharedArrayBuffer`s: the page, the worker and the audio
+thread read one copy.
 
 ### Sample rates
 
@@ -127,7 +176,8 @@ limiter and ceiling have nothing left to give) the solve stops early and
 reports `reached: false` with where it landed, instead of crushing the
 track toward a number it can't have; the UI says so before and after an
 export. A source too quiet or short to measure (−70 LUFS) renders at unity
-gain.
+gain. With something laid over the song it is the mix that is measured and
+staged, not the file.
 
 The same solve keeps the PREVIEW honest. Each time the console settles,
 the engine renders the whole track in the batch worker (debounced, on a
@@ -278,8 +328,30 @@ All in the render worker (`render-worker.ts`):
   decoded file and its analysis for an instant REVERT, and each repair's
   warp to map the playhead and loop onto the new take. Batch and album
   renders of the loaded track take the repair, and wait for one in flight.
+- **measures** (`src/audio/analysis/measures.ts`): how much bottom, middle,
+  top end, harshness and width the song has, every half second. They are the
+  grey lines the RIDE strip draws. `ride-tips.ts` compares the song's own
+  parts with them and offers rides for what it finds; the check sheet's PART
+  TO PART row is the same comparison. Parts are compared without their first
+  and last 1.5 s: a crash on a downbeat says nothing about the part it
+  opens, and it once made a healthy peak read as a dull one.
+- **shimmer** (`src/audio/analysis/shimmer.ts`): what DE-SHIMMER takes, found
+  once for the whole song, looking both ways in time. Between 4.3 and
+  16.5 kHz each narrow tile's level is held against what its stripe usually
+  does just before and after, less what the top end does as a whole; what is
+  left is a stripe jumping by itself. Noise and beating partials do some of
+  that too, so each stretch of song first says how much of its movement is
+  natural, and only the rest counts. The result is a signal, laid under the
+  song as a negative layer: the knob takes away as much of it as it says,
+  and at 0 nothing has touched the song. It evens out jumps. By design it
+  leaves steady patterns alone, so it doesn't disguise where a song came
+  from.
 - **profile:** 30-band average spectrum + side/mid ratio, used by reference
-  matching and AUTO-MASTER's genre heuristics.
+  matching, HOUSE SOUND and AUTO-MASTER's genre heuristics.
+  `src/lib/house-sound.ts` averages the profiles of up to 24 releases, each
+  with its own level taken out first, and weights the correction down in
+  every band by how far the releases differ there. A house of one release is
+  exactly MATCH's fit to one reference.
 - **preview:** full-chain render reduced to overlay peaks + loudness lane.
   The source is primed into the batch worker on the first preview request
   (and released when a new track loads), so repeated previews send only
@@ -289,35 +361,118 @@ All in the render worker (`render-worker.ts`):
 The batch worker is a second instance of the same script with request-id
 multiplexing, so long album renders never block preview calibration.
 
+## Stems and recordings
+
+**Laying stems over the song** (`src/audio/analysis/stem-fit.ts`). For a
+fader to turn a part of the song down, the stem has to be the part that is in
+the song: at the same moment and at the same level. Files don't always arrive
+that way, so where they belong is measured. The set's lag comes from the
+cross-correlation of all the stems together with the song, at the loudest
+place in each sixth of it, read between the samples; the stems are then moved
+by a windowed sinc. The levels come from least squares over the whole set at
+once. A stem that isn't in the song just as it is (another render, another
+mix) can't be turned down in it: a set like that plays in the song's place,
+with REST silent. A project keeps the lag and gain of each stem, so nothing
+has to be found twice, and a mark of how every stem and take sounds (sixteen
+levels along its length): one that was moved or renamed is known again when
+it comes back, and a file that was written over is not taken for the one that
+was there.
+
+**Recording** (`src/audio/recorder.ts`). The audio thread records what comes
+in at the microphone and writes down which moment of the song went out with
+it: a pair of positions at the start and at every jump. `cutRecording()` turns
+those into one take per lap of a loop. What was recorded is late by the way
+out and back: the chain's latency, the output's, and the input's. Drivers
+can be wrong about theirs (with a Bluetooth pair by a fifth of a second), so
+TIMING plays six clicks through the headphones, hears them at the
+microphone, and finds the lag by correlation
+(`src/audio/analysis/click-lag.ts`); the same lag has to show for most of
+the clicks or it says they weren't heard. What the driver was off by is kept
+per microphone. The microphone is opened without echo cancelling, noise
+suppression or automatic gain, which are for calls and ruin a voice. There
+is no input monitoring: the round trip through the chain would be heard as
+an echo.
+
+A take is written to disk as recorded, 32-bit float, before anything is done
+to it, with its place in the song in the broadcast chunk (EBU Tech 3285).
+What plays is worked from that: `src/audio/dsp/sit.ts` finds the recording's
+lowest note and cuts the rumble under it, turns the hiss between phrases
+down, evens out the phrases and then the words, sets the level about 5 dB
+under the song where it is sung, and adds a small room. It works on the whole
+take at once, so the gain is there before the word is. RAW skips all of it
+but the level.
+
+A drift repair would move the song out from under its stems and takes, so
+the two exclude each other.
+
+## Takes and albums
+
+**TAKES** (`src/state/takes.ts`, `src/audio/takes-player.ts`) has a store and
+a player of its own and never touches the console. Every take plays all the
+time, all from one start on one clock, and only one is let through: a switch
+is a 15 ms crossfade between two sounds already running, so it lands on the
+same spot at once. All of them play at the loudness of the quietest, never
+louder than they came. The stamps come from the check sheet's own rows
+(`src/lib/take-verdict.ts`): a take is sent back only for what the sheet has
+no fix for, and the note to paste into a generator is written from that.
+
+**ALBUM** is a plan and its execution. `src/lib/album-join.ts` works out, from
+numbers alone, where every song lands in level, what lies between two of
+them, and where each track starts on the disc; the sheet draws that plan and
+the assembler carries it out. Songs that cross over are rendered as 32-bit
+float, laid over each other at equal power, and dithered once afterwards.
+Their peaks can land on top of one another up to 3 dB past the ceiling; there
+the overlap alone gives way, only as far as it must. A track starts halfway
+through its crossfade, on a CD frame.
+
+`src/lib/running-order.ts` puts an album in order: each order costs what its
+joins cost (two songs of one pace or one colour side by side, a crawl into a
+sprint, a whisper into full tilt) plus how far it strays from an arc of
+energy that opens strong, peaks two thirds in and ends quietly. Up to 14
+songs the cheapest order is found exactly, by dynamic programming over the
+sets of songs already played; beyond that, songs are swapped and runs of
+them moved until nothing gets cheaper. A tempo and its double count as one
+pace where the analysis can't be sure which it heard.
+
 ## State
 
 `src/state/store.ts` (zustand + persist) owns the console, transport
 mirror, sheets, batch queue, history and project I/O. Its pure parts live
 beside it and have no store in them: `console.ts` (the console as data,
 and the cleaners), `diagnosis.ts` (the check sheet's rules), `files.ts`
-(file names, CUE text, error wording), `storage.ts` (the settings
-storage). Anything read from disk (a project, the saved settings) passes
-through `cleanConsole()` and friends first: every value typed, clamped and
-known.
+(file names, CUE text, error wording), `ride-pass.ts` (a ride being
+recorded), `storage.ts` (the settings storage). `desk.ts` is SIT IN's part
+of the store: the stems that were read, the takes and the microphone.
+Anything read from disk (a project, the saved settings) passes through
+`cleanConsole()` and friends first: every value typed, clamped and known.
 
 - **Two layers.** The SOUND (macros, preset and its amount, target,
   ceiling, clip, advanced EQ, lane trims) is how you want masters to come
   out: it travels between tracks, into presets and A/B slots, and through
   restarts. The CORRECTIONS (balance, bass mono, channel repair, air
-  restore, match fit, trim, fades) are fixes to one track's own faults:
-  they reset when a track loads and never ride along in a slot, a preset
-  or the saved settings. Batch tracks get the console's sound and only the
-  fixes their own scan found (`trackParams()`).
+  restore, de-shimmer, match fit, trim, fades, the rides and SIT IN's
+  faders) belong to one track: they reset when a track loads and never
+  travel in a slot, a preset or the saved settings. Batch tracks get the
+  console's sound and only the fixes their own scan found
+  (`trackParams()`), plus their own fit to the house sound when EVERY NEW
+  TRACK is on. The loaded track goes out of BATCH and ALBUM as the console
+  has it, rides, stems and takes included.
 - **Undo/redo** snapshots the whole console (both layers), collapses a
   continuous gesture into one step, clears when a track loads, and tags
   each step with the A/B slot it was made in: undoing a step made in the
   other slot switches back there first.
 - **Projects** (`.jmaster`, version 2; version 1 still opens) embed the
   console, both slots, metadata, cover art (base64), the export format,
-  the batch queue, album barcode and gap, the user presets the session
-  refers to, a drift repair to re-run and the tempo reading. A project
-  opened without its audio keeps its corrections aside until that track
-  (by name) is loaded.
+  the batch queue, the album (barcode, levels, joins, and each song's trim
+  and join), the user presets the session refers to, a drift repair to
+  re-run, the tempo reading, and where SIT IN's stems and takes lie (the
+  files themselves stay where they are). A project opened without its audio
+  keeps its corrections aside until that track (by name) is loaded. A stem
+  or take whose file is gone, or holds another sound by now, keeps its lane
+  and its fader, and until it is back the export sheet, BATCH, ALBUM and the
+  report say what the master goes out without. No master is made while stems
+  are being read or a take is being worked over, and while BATCH or ALBUM
+  runs nothing can change how a take sounds, not even an undo.
 - **Preferences** persist via localStorage through `debouncedStorage()`:
   the store changes with every meter frame, so a hand-over whose persisted
   values are unchanged is dropped, and a real change is written once,
@@ -351,6 +506,12 @@ network path with the user's credentials and a shared project must not
 trigger that. Saving into a folder never replaces an existing file: names
 are numbered " (2)", " (3)"…
 
+`guardPermissions()` answers what the page may ask of the system: the
+microphone, and putting text on the clipboard, for the app's own window.
+Everything else is refused, the camera included. Recordings go to
+`J-Master Takes` in the Music folder. `SharedArrayBuffer` is switched on by
+name, because a page opened from a file is never cross-origin isolated.
+
 ## Verification
 
 `npm test` bundles `tests/*.test.ts` with esbuild and runs them under
@@ -371,6 +532,19 @@ real code, not copies of it:
   reference vectors, dither statistics.
 - **Analysis** (`analysis`, `checks`): tempo, drift, sections and the
   source checks on generated songs with exact answers.
+- **Rides** (`ride`, `ride-strip`, `ride-tips`, `ride-store`): the same
+  master from 128, 77 and 4096-sample blocks, a pass written and played
+  back, what the strip draws, and what is and isn't suggested.
+- **Stems and recordings** (`layers`, `desk`, `sit`, `desk-store`,
+  `desk-worker`): stems laid over songs with a known lag and level, a singer
+  turned out down to the band alone, laps cut into takes, clicks heard back
+  late by a known number of samples, the preview's mix against the export's.
+- **DE-SHIMMER** (`shimmer`, `shimmer-store`): flicker added to clean sound
+  and taken out again, and clean sound left as it was.
+- **Takes, house sound and albums** (`takes`, `takes-store`, `house-sound`,
+  `album`, `running-order`): the clock every take shares, the stamps and
+  notes, fits to one release and to many, crossfades and their ceiling, and
+  the order search against every order there is.
 - **State** (`store`, `settings`): the real store under node with browser
   globals stubbed and the engine's audio replaced by stand-ins
   (`tests/lib/store-harness.ts`): undo, A/B, projects, batch, saved
@@ -384,9 +558,18 @@ ground truth (exact BPM, known spectral content, deliberately broken
 stereo) and measuring rendered output. Automated runs never press a save
 or render button (they open a native dialog on whoever's screen it is).
 
+The recorder is driven the same way, with a microphone Chromium makes up:
+pass `launchApp()` the arguments `--use-fake-device-for-media-stream` and
+`--use-file-for-fake-audio-capture=<wav>`, and set `JMASTER_MUSIC` to a
+scratch folder so its takes don't land in anybody's Music folder (a packaged
+app ignores the variable, so don't record in one). Leave out
+`--use-fake-ui-for-media-stream`, which is often passed along with them: it
+grants every request itself, and `guardPermissions()` is never asked.
+
 The README media come from the same hook. `scripts/lib/drive-app.mjs`
 launches the production build over CDP on a throwaway profile with audio
 muted and operates it with real input (OS-style file drops, mouse moves,
 clicks, drags, keys); `scripts/capture-screens.mjs` and
 `scripts/capture-media.mjs` use it to shoot the screenshots and record the
-GIFs while playing the demo track from `scripts/make-demo-song.mjs`.
+GIFs while playing the demo track from `scripts/make-demo-song.mjs`, which
+also makes its stems, its faulty takes and the rest of its album.

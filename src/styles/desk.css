@@ -1,0 +1,207 @@
+/* ── SIT IN: lanes under the wave, the recorder beside it ── */
+/* The console gives what it can; past that the lanes scroll. */
+.workspace:has(.desk.desk.desk) {
+  grid-template-rows: max-content minmax(clamp(372px, 47vh, 430px), 1fr) minmax(260px, max-content);
+}
+.waverow, .desk { --desk-side: 232px; }
+.wavesection:has(.desk) .waverow { flex: 1 1 140px; min-height: 140px; }
+@media (max-width: 1060px) {
+  .workspace:has(.desk.desk.desk) { grid-template-rows: max-content minmax(440px, 500px) max-content max-content; }
+}
+
+/* the recorder (its .rec is RIDE's) */
+.deskrec {
+  flex: 0 0 var(--desk-side);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-hairline);
+  background: var(--surface-raised);
+  container: deskrec / size;
+}
+.recbody { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 7px; }
+.recbody .btn { height: 26px; padding: 0 9px; font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0.06em; }
+.microw { display: flex; gap: 5px; align-items: center; flex: none; }
+.microw .btn { flex: 1; min-width: 0; gap: 7px; }
+.micopen { flex: none; width: 100%; }
+.recopts { margin-top: auto; }
+.recopts .lamp { width: 6px; height: 6px; }
+.recopts .on .lamp { background: var(--signal-500); }
+.micselect {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 5px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  background: var(--surface-control);
+  color: var(--text-body);
+  border: 1px solid var(--border-mid);
+  text-overflow: ellipsis;
+}
+.micselect:disabled { color: var(--text-secondary); }
+.miclevel { display: flex; align-items: center; gap: 8px; height: 14px; flex: none; }
+.miclane { position: relative; flex: 1; height: 8px; background: var(--surface-well); overflow: hidden; }
+/* Paper white: it is you. */
+.micbar { position: absolute; inset: 0; transform: scaleX(0); transform-origin: left; background: var(--well-text); }
+.miclane i { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--graphite-500); }
+.miclevel.hot .micbar { background: var(--warn-500); }
+.miclevel.over .micbar { background: var(--fault-500); }
+.micdb { width: 46px; text-align: right; font-family: var(--font-mono); font-size: 10.5px; font-variant-numeric: tabular-nums; color: var(--text-secondary); white-space: nowrap; }
+.miclevel.hot .micdb { color: var(--text-warn); }
+.miclevel.over .micdb { color: var(--fault-500); }
+.rechint { margin: 0; line-height: 1.35; letter-spacing: 0.02em; text-wrap: balance; }
+.rechint.fault { color: var(--text-warn); }
+/* With the microphone open the hint gives way first. */
+@container deskrec (max-height: 164px) or ((max-height: 180px) and (max-width: 215px)) { .miclevel + .rechint { display: none; } }
+
+.rec.counting { background: var(--surface-inset); color: var(--text-body); }
+.beats { display: flex; gap: 14px; width: auto !important; height: auto !important; border: 0 !important; background: none !important; animation: none !important; }
+.beats b { width: 18px; font-size: 15px; font-weight: 600; letter-spacing: 0; text-align: center; color: var(--text-disabled); }
+.beats b.gone { color: var(--text-spec); }
+.beats b.now { color: #fff; background: var(--signal-500); }
+
+/* the lanes */
+.desk {
+  flex: 0 1 auto;
+  min-height: 118px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-hairline);
+  background: var(--surface-raised);
+}
+.desk.bare { min-height: 0; flex: none; }
+.desklist { flex: 0 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; }
+.desklist::-webkit-scrollbar-thumb { border-color: var(--surface-raised); }
+.lanes { position: relative; overflow: hidden; }
+.lane { display: flex; height: 29px; border-bottom: 1px solid var(--border-hairline); }
+.lane.own { height: 56px; }
+/* What is yours lies under a line of its own. */
+.lane.first { border-top: 2px solid var(--border-strong); height: 58px; }
+.lanewave { position: relative; flex: 1; min-width: 0; background: var(--surface-well); cursor: pointer; touch-action: none; }
+.lanewave canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; transition: opacity var(--dur-fast) var(--ease-mech); }
+.lane.own .lanewave { cursor: ew-resize; }
+.lane.live .lanewave, .lane.missing .lanewave { cursor: default; }
+/* A recording has a head of its own, over the song's. */
+.lane.live .lanewave { z-index: 2; }
+.lane.unheard canvas { opacity: 0.22; }
+.lanename {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 100%;
+  max-height: 28px;
+  padding: 0 9px 0 8px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  color: var(--well-src);
+  background: color-mix(in srgb, var(--surface-well) 76%, transparent);
+  pointer-events: none;
+}
+.lane.own .lanename { font-weight: 600; color: var(--well-text); }
+.lane.unheard .lanename { color: var(--graphite-500); }
+.lanename .lamp { width: 7px; height: 7px; background: var(--well-text); }
+.lane.unheard .lanename .lamp { background: var(--graphite-600); }
+.lanename .lamp.busy { background: var(--signal-500); animation: blink 700ms steps(2, jump-none) infinite; }
+.lane.live .lanename .lamp { width: 10px; height: 10px; background: var(--signal-500); animation: blink 900ms steps(2, jump-none) infinite; }
+.lanestate {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 2;
+  transform: translate(-50%, -50%);
+  padding: 2px 8px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  color: var(--well-text);
+  background: color-mix(in srgb, var(--surface-well) 80%, transparent);
+  pointer-events: none;
+}
+.lanestate.missing { color: var(--warn-500); }
+.laneplay { position: absolute; left: 0; top: 0; bottom: 0; z-index: 1; width: 1px; background: var(--well-text); pointer-events: none; }
+.laneahead { position: absolute; left: 0; top: 0; bottom: 0; transform-origin: right; background: var(--surface-well); opacity: 0; transition: opacity var(--dur-med) var(--ease-mech); pointer-events: none; }
+
+/* a lane's controls: exactly as wide as the recorder over them */
+.lanectl { flex: 0 0 calc(var(--desk-side) - 2px); min-width: 0; display: flex; flex-direction: column; border-left: 1px solid var(--border-hairline); }
+.lanerow { display: flex; align-items: center; height: 28px; flex: none; }
+.lanerow.more { gap: 10px; padding-left: 9px; }
+.lanerow.more label { display: inline-flex; align-items: center; gap: 5px; letter-spacing: 0.04em; }
+.lanerow.more .scrub { font-size: 11px; justify-content: flex-start; text-transform: none; }
+.lanerow.more .scrub[aria-disabled] { color: var(--text-disabled); cursor: default; }
+.lanerow.more label:first-child .scrub { width: 30px; }
+.lanerow.more .scrub-entry { width: 42px; height: 20px; padding: 0 3px; font-size: 11px; }
+.lanerow.more .raw { margin-left: auto; width: 50px; }
+.lanedb { flex: 0 0 56px; text-align: right; padding-right: 6px; font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text-body); }
+.lane.unheard .lanedb { color: var(--text-disabled); }
+.livename { margin-left: auto; padding-right: 12px; font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.05em; color: var(--text-body); }
+.lanebtn {
+  flex: 0 0 25px;
+  height: 100%;
+  border-left: 1px solid var(--border-hairline);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-spec);
+  transition: background var(--dur-fast) var(--ease-mech), color var(--dur-fast) var(--ease-mech);
+}
+.lanebtn:hover:not(:disabled, .blank) { background: var(--surface-inset); color: var(--text-body); }
+.lanebtn:active:not(:disabled, .blank) { transform: translateY(var(--press-shift)); }
+.lanebtn:disabled { color: var(--text-disabled); cursor: default; }
+.lanebtn.mute { background: var(--fill-primary); color: var(--fill-primary-text); }
+.lanebtn.solo { background: var(--fill-accent); color: #fff; }
+.lanebtn.mute:hover { background: var(--fill-primary-hover); color: var(--fill-primary-text); }
+.lanebtn.solo:hover { background: var(--fill-accent-hover); color: #fff; }
+.microw .lanebtn { border: 1px solid var(--border-mid); height: 26px; }
+
+.lfader { position: relative; flex: 1; min-width: 0; height: 100%; cursor: ew-resize; touch-action: none; }
+.lfader i { position: absolute; top: 50%; }
+.lrail { left: 7px; right: 7px; height: 1px; background: var(--border-mid); }
+.lzero { width: 1px; height: 11px; margin-top: -5px; background: var(--graphite-500); }
+.lfill { height: 3px; margin-top: -1px; background: var(--signal-500); }
+/* Paper white, like everything that is the hand. */
+.lcap { width: 9px; height: 17px; margin: -8px 0 0 -4.5px; background: var(--text-body); }
+.lfader.quiet .lcap { background: var(--graphite-500); }
+.lfader.quiet .lfill { background: var(--graphite-600); }
+.lfader.held .lcap { outline: 2px solid var(--signal-500); outline-offset: 1px; }
+.lfader:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.lfader[aria-disabled] { cursor: default; }
+
+/* the foot */
+.deskfoot { display: flex; align-items: center; gap: var(--space-3); min-height: 30px; padding-left: 4px; border-top: 1px solid var(--border-hairline); margin-top: -1px; flex: none; }
+.deskfoot .btn { height: 24px; padding: 0 8px; font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0.06em; }
+.deskadd { display: inline-flex; flex: none; }
+.deskhint { flex: 1; min-width: 0; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; letter-spacing: 0.04em; }
+.deskbusy { flex: none; animation: blink 700ms steps(2, jump-none) infinite; }
+.versions { flex: none; border-width: 0 0 0 1px; }
+.versions button { height: 29px; padding: 0 9px; }
+.deskempty { display: flex; align-items: center; gap: var(--space-3); padding: 14px 10px; }
+.deskempty .btn { flex: none; font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0.06em; }
+.deskempty .spec { white-space: normal; text-wrap: pretty; line-height: 1.5; color: var(--text-secondary); letter-spacing: 0.04em; }
+
+/* A drop with two homes: over the song, or in its place. */
+.dropveil.two { gap: var(--space-4); }
+.dropveil.two .dropcard { width: min(440px, calc(50vw - 40px)); min-height: 190px; justify-content: center; }
+.dropveil.two .headline { font-size: clamp(20px, 3.2vw, 30px); }
+.dropcard.other { border-color: var(--border-hairline); }
+.dropcard.other .headline, .dropcard.other .spec { color: var(--text-disabled); }
+.dropcard.other .accentdot { color: inherit; }
+
+/* A narrow row: what is beside the wave gives some of its width to it. */
+@container wave (max-width: 760px) {
+  .waverow, .desk { --desk-side: 206px; }
+  .lanedb { flex-basis: 52px; font-size: 10.5px; }
+  .lanebtn { flex-basis: 23px; }
+  .lanerow.more { gap: 6px; padding-left: 6px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lanename .lamp, .deskbusy { animation: none !important; }
+}

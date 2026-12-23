@@ -374,7 +374,7 @@
   gap: 6px;
   min-width: 26px;
   height: 26px;
-  padding: 0 8px;
+  padding: 0 7px;
   font-family: var(--font-mono);
   font-size: 10.5px;
   letter-spacing: 0.06em;
@@ -391,15 +391,20 @@
 .wseg.pick button::before { display: none; }
 .wseg.pick button.on { background: var(--fill-primary); color: var(--fill-primary-text); }
 
-@container wave (max-width: 1040px) { .wavehead-status.keeps { visibility: hidden; } }
+@container wave (max-width: 1100px) { .wavehead-status.keeps { visibility: hidden; } }
 /* Tighter keys before the row has to break in two. */
-@container wave (max-width: 900px) {
+@container wave (max-width: 980px) {
   .wavehead-status { display: none; }
   .wave-controls { gap: 4px; }
   .wseg button { padding: 0 5px; gap: 4px; min-width: 22px; letter-spacing: 0.03em; }
   .hear button { padding: 0 8px; gap: 6px; }
 }
-@container wave (max-width: 790px) { .hear button b { display: none; } }
+@container wave (max-width: 850px) {
+  .hear button b { display: none; }
+  /* No room for a lamp on each: the key that is on says so in its own ink. */
+  .wave-controls .wseg:not(.pick) button::before { display: none; }
+  .wave-controls .wseg:not(.pick) button.on, .wave-controls .wseg button.inplay { color: var(--text-accent); }
+}
 
 /* ── the panels ─────────────────────────────────────────────────────── */
 .panel { min-height: 0; min-width: 0; overflow: hidden; display: flex; flex-direction: column; }
@@ -797,9 +802,15 @@ svg.knob-svg:focus-visible { outline: none; }
 .stemrow .knobcell .klabel { font-size: 10px; }
 .stemrow .knobcell .kvalue { font-size: 12px; color: var(--text-body); }
 .stemrow .stemlabel { line-height: 1.3; flex: none; color: var(--text-secondary); margin-right: var(--space-2); }
-.stemrow .stemhint { flex: 1 1 200px; margin-left: auto; text-align: right; font-size: 10px; letter-spacing: 0.06em; white-space: normal; text-wrap: balance; line-height: 1.6; }
+.stemrow .knobcell:not(.shimmer) { flex: 1 1 76px; }
 /* RESTORE is a different kind of control from the four trims: set apart. */
 .stemrow .knobcell.restore { margin-left: var(--space-2); border-left: 1px solid var(--border-mid) !important; padding-left: 14px; }
+
+/* DE-SHIMMER has a dial and, beside it, what it is about: the two stand together. */
+.stemrow .knobcell.shimmer { align-self: stretch; align-content: start; display: grid; grid-template-columns: auto auto; grid-template-rows: auto auto auto; column-gap: 10px; justify-items: center; }
+.stemrow .shimtools { grid-column: 2; grid-row: 1 / -1; display: flex; flex-direction: column; align-items: flex-start; align-self: center; gap: 6px; }
+.stemrow .shimtools .spec { font-size: 10px; letter-spacing: 0.04em; font-variant-numeric: tabular-nums; min-width: 78px; }
+.stemrow .shimtools .spec.warn { color: var(--text-warn); }
 
 /* the curve, and the EQ that opens on it */
 .adveq { display: flex; flex-direction: column; gap: 6px; flex: 1 1 96px; min-height: 84px; }
@@ -929,7 +940,13 @@ input.scrub-entry { cursor: text; text-align: center; border-radius: 0; padding:
 @container (max-width: 540px) {
   .trackbay { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .knobrow { grid-template-columns: repeat(4, minmax(0, 1fr)); --knob: 60px; }
-  .stemrow .stemhint { display: none; }
+  .stemrow { flex-wrap: nowrap; gap: 0; padding: 6px var(--space-2); }
+  .stemrow .stemlabel { display: none; }
+  .stemrow .knobcell { min-width: 0; padding: 2px 4px 0; }
+  .stemrow .knobcell.restore { margin-left: 0; padding-left: 4px; }
+  .stemrow .knobcell.shimmer { padding-left: 10px; column-gap: 8px; }
+  .stemrow .knobcell.shimmer .klabel { grid-column: 1 / -1; justify-self: start; }
+  .stemrow .shimtools { grid-row: 2 / -1; }
   .eqbands { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 /* Short windows: the lanes take the curve's place rather than push it out. */

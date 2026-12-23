@@ -53,14 +53,19 @@ contextBridge.exposeInMainWorld('jmaster', {
     ipcRenderer.send('jmaster:window', 'state');
     return () => { ipcRenderer.removeListener('jmaster:maximized', listener); };
   },
-  pickFiles: (): Promise<{ name: string; path: string }[] | null> =>
-    ipcRenderer.invoke('jmaster:pickFiles'),
+  /** Several files at once; `what` they are for is what the dialog says. */
+  pickFiles: (what?: 'batch' | 'releases' | 'takes' | 'stems'): Promise<{ name: string; path: string }[] | null> =>
+    ipcRenderer.invoke('jmaster:pickFiles', what),
   readFileByPath: (path: string): Promise<ArrayBuffer> =>
     ipcRenderer.invoke('jmaster:readFileByPath', path),
   chooseDirectory: (): Promise<string | null> =>
     ipcRenderer.invoke('jmaster:chooseDirectory'),
   saveFileTo: (dir: string, name: string, data: ArrayBuffer): Promise<string> =>
     ipcRenderer.invoke('jmaster:saveFileTo', dir, name, data),
+  /** Saves a recording in Music\J-Master Takes, under a name of its own; returns where. */
+  saveTake: (name: string, data: ArrayBuffer): Promise<string> => ipcRenderer.invoke('jmaster:saveTake', name, data),
+  /** Windows' own settings page for the microphone. */
+  openMicSettings: (): void => ipcRenderer.send('jmaster:openMicSettings'),
   /** Versions and build, for the About sheet. */
   about: (): Promise<unknown> => ipcRenderer.invoke('jmaster:about'),
   /** Asks GitHub for the latest release's signed list; nothing else is sent. */

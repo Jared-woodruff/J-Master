@@ -25,7 +25,10 @@ lessons in the same file before touching any band processing.
 - State changes get a test too: `tests/store.test.ts` runs the real store
   under node (`tests/lib/store-harness.ts`).
 - Never let an automated run press a save or render button: it opens a
-  native dialog on someone's screen.
+  native dialog on someone's screen. The same goes for a real microphone:
+  the recorder is tested with Chromium's made-up one, and `JMASTER_MUSIC`
+  keeps its takes out of the Music folder
+  ([how](docs/ARCHITECTURE.md#verification)).
 - DSP lives in `src/audio/dsp/` and runs in both the worklet and the render
   worker; rebuild bundles with `npm run audio:build` after touching it.
 - Keep the design language: paper/graphite/signal-orange, square corners,

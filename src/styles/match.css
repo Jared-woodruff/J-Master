@@ -1,0 +1,74 @@
+/* ── MATCH: one sheet, two sides (a reference track, the house sound) ── */
+.mhead { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); }
+.mhead .seg { flex: none; }
+.mrow { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.mrow > .btn { flex: none; }
+/* A name longer than its place keeps its start. */
+.mcut { min-width: 0; max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mnote { margin: 0; font-size: 12px; line-height: 1.5; color: var(--text-secondary); text-wrap: pretty; }
+.dialog input.mhouse { height: var(--control-h-sm); font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; }
+
+/* The well is dark in both themes, so the key stands inside it, in the
+   colours the lines are drawn in. */
+.mwell { border: 1px solid var(--border-hairline); background: var(--surface-well); }
+.mwell canvas { display: block; width: 100%; height: 202px; }
+.mlegend { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 7px 10px; border-bottom: 1px solid var(--well-hair); }
+.mlegend .spec { display: inline-flex; align-items: center; gap: 7px; font-size: 10px; letter-spacing: 0.08em; color: var(--well-src); }
+.mlegend i { flex: none; width: 14px; height: 2px; background: var(--well-text); }
+.mlegend i.spread { height: 9px; background: var(--well-src); opacity: 0.3; }
+.mlegend i.src { height: 1px; background: var(--well-src); }
+.mlegend i.fix { background: var(--signal-500); }
+
+/* nothing in the house yet */
+.mfeed { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); padding: var(--space-5); border: 1px dashed var(--border-mid); }
+.mfeed > .spec { color: var(--text-body); }
+.mfeed .btn { margin-top: var(--space-1); }
+.mfeed .mreading { width: 100%; margin: 0; }
+
+/* its releases */
+.mlabel { margin-bottom: 4px; }
+.mlist { max-height: 132px; overflow-y: auto; border: 1px solid var(--border-hairline); background: var(--surface-inset); }
+.msong { display: flex; align-items: center; gap: 10px; height: 26px; padding: 0 5px 0 10px; border-bottom: 1px solid var(--border-hairline); font-size: 13px; }
+.msong:last-child { border-bottom: none; }
+.msong .mname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msong .spec-value { flex: none; font-size: 11px; text-align: right; font-variant-numeric: tabular-nums; }
+.msong .mlufs { color: var(--text-secondary); }
+.msong .moff { width: 58px; }
+.msong .moff.odd { color: var(--text-warn); }
+.mremove { flex: none; width: 18px; height: 18px; font-family: var(--font-mono); font-size: 12px; line-height: 1; color: var(--text-spec); }
+.mremove:hover { color: #fff; background: var(--fault-500); }
+
+/* being measured: in the place of the list's heading */
+.mreading { margin-bottom: 4px; }
+.mreading .mrow > .mcut { flex: 1; max-width: none; letter-spacing: 0.04em; }
+.mreading .mrow > [role='status'] { color: var(--text-body); }
+.mstop { flex: none; padding: 1px 7px; border: 1px solid var(--border-mid); font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.08em; color: var(--text-secondary); }
+.mstop:hover { background: var(--surface-inset); color: var(--text-body); }
+.mstop:active { transform: translateY(var(--press-shift)); }
+.mbar { height: 3px; margin-top: 5px; background: var(--meter-track); }
+.mbar i { display: block; height: 100%; background: var(--signal-500); transition: width var(--dur-med) var(--ease-mech); }
+
+.mevery { display: flex; align-items: flex-start; gap: var(--space-3); }
+.mevery .btn { flex: none; }
+
+/* A drag over the sheet: the band covers it rather than push it about, and
+   stays in view on a sheet taller than the window. */
+.mveil { position: absolute; inset: 0; z-index: 3; display: grid; align-items: center; padding: var(--space-5); background: color-mix(in srgb, var(--surface-raised) 90%, transparent); }
+.mveil .dropband { position: sticky; top: var(--space-5); bottom: var(--space-5); padding: var(--space-6) var(--space-5); background: var(--surface-raised); }
+.mveil .spec { color: var(--text-accent); white-space: normal; text-wrap: balance; }
+
+/* On a short screen the sheet gives up height before it has to scroll. */
+@media (max-height: 870px) {
+  .dialog:has(> .mwell) { gap: var(--space-3); }
+  .mwell canvas { height: 160px; }
+  .mlist { max-height: 80px; }
+}
+
+/* In BATCH: a queued track that goes out fitted to the house. It shares the
+   row's last column with the fixes on offer, side by side, and has no box:
+   it says something, and can't be pressed. */
+.hchip { display: inline-flex; align-items: center; gap: 5px; flex: none; height: 20px; padding: 0 4px; font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.08em; color: var(--text-spec); }
+.hchip::before { content: ''; width: 6px; height: 6px; border: 1px solid var(--text-spec); }
+.hchip.fitted { color: var(--text-body); }
+.hchip.fitted::before { border-color: var(--signal-500); background: var(--signal-500); }
+.batchrow .bstate:has(> .hchip) { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-end; }

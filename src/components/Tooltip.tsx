@@ -106,7 +106,8 @@ export function Tooltip() {
     watcher.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['title'] });
 
     const onOver = (e: PointerEvent) => {
-      if (e.pointerType === 'touch') return;
+      // Not while something is being dragged: a fader slides under the pointer.
+      if (e.pointerType === 'touch' || e.buttons !== 0) return;
       const el = tipTarget(e.target);
       if (el === current) return;
       if (!el) { if (current) hide(); return; }

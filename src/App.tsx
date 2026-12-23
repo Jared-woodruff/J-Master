@@ -12,6 +12,7 @@ import { BatchDialog } from './components/BatchDialog';
 import { DiagDialog } from './components/DiagDialog';
 import { RepairDialog } from './components/RepairDialog';
 import { MatchDialog } from './components/MatchDialog';
+import { TakesSheet } from './components/TakesSheet';
 import { MasterItReport } from './components/MasterItReport';
 import { AlbumDialog } from './components/AlbumDialog';
 import { Toasts } from './components/Toasts';
@@ -33,6 +34,7 @@ const busyLabel = (s: State): string | null =>
     : s.batchRunning ? 'The batch'
     : s.albumAssembling ? 'The CD image'
     : s.repairing ? 'The drift repair'
+    : s.deskRolling?.kind === 'take' ? 'The recording'
     : null;
 
 export function App() {
@@ -128,6 +130,7 @@ export function App() {
       if (e.repeat) return;
       const key = e.key.toLowerCase();
       if (key === 'b') { s.openBatch(true); return; }
+      if (key === 't') { s.openTakes(true); return; }
       if (!s.loaded) return;
       switch (key) {
         case 'l': s.toggleLoop(); break;
@@ -142,6 +145,10 @@ export function App() {
         case 'm': s.setMonitor(s.monitor === 'mono' ? 'stereo' : 'mono'); break;
         case 'g': s.setGridEnabled(!s.gridEnabled); break;
         case 'f': s.setFollowPlayhead(!s.followPlayhead); break;
+        // The first press opens RIDE; from there it is the REC key.
+        case 'w': if (s.rideOpen) s.setRideArmed(!s.rideArmed); else s.openRide(true); break;
+        // SIT IN's own: the first press opens it, the next one records, the one after that stops.
+        case 's': if (s.deskOpen) void s.recordTake(); else s.openDesk(true); break;
         case '[': s.setTrim('start', s.playheadSec); break;
         case ']': s.setTrim('end', s.playheadSec); break;
       }
@@ -236,6 +243,7 @@ export function App() {
         </div>
       </footer>
       </div>
+      <TakesSheet />
       <ExportDialog />
       <BatchDialog />
       <DiagDialog />

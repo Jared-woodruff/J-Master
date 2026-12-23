@@ -26,16 +26,18 @@
 **J-Master** is a desktop mastering console for Windows. It was built for the
 output of AI music generators (SUNO, Udio, Riffusion, or local models like
 MusicGen and Stable Audio), and it masters any track from any source, DAW
-bounces included. Load a track and the console reads its tempo and its
-sections, and checks it for the problems generated music tends to have: a
-top end that stops short, bass smeared into the sides, dead air, a tempo
-that drifts. Shape it with eight macro processors, or press one button and
-let the analysis do it, with every decision shown. The whole master is
-solved in the background as you work, so you hear the export's own level
-and see where it will land before you render. Then export for any streaming
+bounces included. Compare the takes you made blind and keep the best one.
+Load it and the console reads its tempo and its sections, and checks it for
+the problems generated music tends to have: a metallic flicker, a top end
+that stops short, bass smeared into the sides, dead air, a tempo that
+drifts. Shape it with eight macro processors, or press one button and let
+the analysis do it, with every decision shown. Then make it yours: ride the
+knobs while it plays, put its stems on faders, sing over the top. The whole
+master is solved in the background as you work, so you hear the export's own
+level and see where it will land before you render. Export for any streaming
 platform, tagged and with cover art, in several formats at once, with a
-spec-sheet report, or assemble a whole album into a replication-ready CD
-image.
+spec-sheet report, or assemble a whole album, crossfades and all, into a
+replication-ready CD image.
 
 Built by **[JMW Software](https://www.jmwsoftware.com.au)** for
 **[Jamware Records](https://www.jamwarerecords.com)**. *Music, manufactured.*
@@ -47,9 +49,14 @@ Built by **[JMW Software](https://www.jmwsoftware.com.au)** for
     <td width="33%" valign="top"><b>Honest monitoring</b><br/><sub>Playback at the export's own gain. Source and master on one timeline, a loudness-matched switch between them, loops over any stretch, mono and side checks, platform playback levels, a full meter rack.</sub></td>
   </tr>
   <tr>
+    <td valign="top"><b>Your hands on it</b><br/><sub>Press REC and move the knobs while the song plays: the master plays your moves back. Or take the moves the song itself suggests.</sub></td>
+    <td valign="top"><b>Your voice on it</b><br/><sub>The song's stems become faders. Take the singer out, get counted in, and record over the top, on the grid.</sub></td>
+    <td valign="top"><b>Your sound on it</b><br/><sub>Show it your best releases once, and every new song is matched to what they have in common.</sub></td>
+  </tr>
+  <tr>
     <td valign="top"><b>One render, every format</b><br/><sub>WAV, FLAC, MP3 and Ogg Opus at 44.1 or 48 kHz, with release tags, cover art and a spec-sheet report, several from a single pass.</sub></td>
-    <td valign="top"><b>Whole albums</b><br/><sub>Drop a stack of tracks into BATCH, or assemble a CD image with a CUE sheet, ISRCs and CD-TEXT.</sub></td>
-    <td valign="top"><b>Local and open</b><br/><sub>No account, no upload, no cloud. GPL-3.0, with the DSP, sample-rate converter, FLAC encoder and Opus muxer written in this repo, and 226 tests on the real code.</sub></td>
+    <td valign="top"><b>Whole albums</b><br/><sub>Drop a stack of tracks into BATCH, or assemble a CD image: levels, crossfades and a running order that make a record of it, with a CUE sheet, ISRCs and CD-TEXT.</sub></td>
+    <td valign="top"><b>Local and open</b><br/><sub>No account, no upload, no cloud. GPL-3.0, with the DSP, sample-rate converter, FLAC encoder and Opus muxer written in this repo, and 505 tests on the real code.</sub></td>
   </tr>
 </table>
 
@@ -67,6 +74,7 @@ Built by **[JMW Software](https://www.jmwsoftware.com.au)** for
 <p align="center">
   <a href="#drop">Drop it in</a> ·
   <a href="#shape">Shape it</a> ·
+  <a href="#yours">Make it yours</a> ·
   <a href="#listen">Hear it</a> ·
   <a href="#analysis">Let it listen</a> ·
   <a href="#ship">Ship it</a> ·
@@ -77,7 +85,7 @@ Built by **[JMW Software](https://www.jmwsoftware.com.au)** for
 </p>
 
 <a id="drop"></a>
-<img src="docs/assets/banner-drop.svg" alt="01 Drop it in: any WAV, FLAC or MP3, dropped anywhere; whole albums queue in batch" width="880"/>
+<img src="docs/assets/banner-drop.svg" alt="01 Drop it in: any WAV, FLAC or MP3, dropped anywhere; takes compared blind" width="880"/>
 
 Drop a track anywhere on the window. Before you let go, a veil says exactly
 what the drop will do:
@@ -86,7 +94,10 @@ what the drop will do:
   to it.
 - **Several tracks** queue in BATCH, mastered with the console as it stands.
   If the console is empty, the first one opens there too.
-- **On MATCH**, a track becomes the reference. **On EXPORT or BATCH**, an
+- **The song's own stems**, loose or in the ZIP they came in, get a fader
+  each in [SIT IN](#yours).
+- **On TAKES**, tracks are versions to compare. **On MATCH**, one track is the
+  reference and several are your house sound. **On EXPORT or BATCH**, an
   image becomes the cover art.
 
 Loading shows the file name and each analysis phase as it runs, and a file
@@ -101,8 +112,28 @@ dropped on the app's shortcut opens in it.
   <img src="docs/screenshots/06-drop.png" alt="Four tracks dragged over the console: the veil says they will queue in BATCH" width="880"/>
 </p>
 
+**Six versions of the same song, and one to keep?** **TAKES** (<kbd>T</kbd>)
+plays up to six of them blind: letters instead of names, all brought to the
+same loudness, all at the same spot, so the louder file or the one you made
+last has no head start.
+
+- Switch with a key while they play, at the **SAME TIME** of the song, round
+  and round each one's **HOOK**, or over its **ENDING**.
+- Each take is checked as it lands and stamped. **MASTER IT**: nothing in
+  the way. **FIX IT**: J-Master can repair what's wrong, and says with what.
+  **SEND IT BACK**: it can't, because the song is cut off in full flow,
+  clipped all the way through, or drifts too far to straighten.
+- What goes back goes with a **NOTE TO THE BAND**: directions in brackets,
+  ready to copy into the generator for the next try.
+- Keep or kill each with a key, reveal the names when you're done, then
+  master the best one, or queue every take you kept in BATCH.
+
+<p align="center">
+  <img src="docs/screenshots/11-takes.png" alt="TAKES: six versions of one song under letters, each stamped MASTER IT, FIX IT, SEND IT BACK or KILLED, with a note to the band for the one that stops dead" width="880"/>
+</p>
+
 <a id="shape"></a>
-<img src="docs/assets/banner-console.svg" alt="02 Shape it: eight macros, your presets, 6-band EQ, stem lanes, A/B, undo" width="880"/>
+<img src="docs/assets/banner-console.svg" alt="02 Shape it: eight macros, your presets, 6-band EQ, de-shimmer, A/B, undo" width="880"/>
 
 <p align="center">
   <img src="docs/media/presets.gif" alt="Picking a preset, dragging a knob, reverting, and saving your own preset" width="880"/>
@@ -132,9 +163,14 @@ macros:
 
 - **CURVE:** what TONE, SHAPE, AIR, a MATCH and the EQ add up to, always on
   show under the dials and worked out by the same filters the chain runs.
-
-- **LANES:** bass, drums, vocal and air trims of ±3 dB, built from shelves
-  so a trim moves its band and never notches its neighbours.
+- **LANE TRIMS:** bass, drums, vocal and air trims of ±3 dB, built from
+  shelves so a trim moves its band and never notches its neighbours.
+- **DE-SHIMMER:** the metallic flicker that generators leave on voices and
+  cymbals is narrow stripes of the top end jumping up and down by
+  themselves. This finds those stripes and evens them out, and leaves sound
+  that moves the way sound does alone, where SMOOTH turns the whole harsh
+  band down. Strong flicker comes down to about half, and **HEAR IT** plays
+  just what is being taken away.
 - **AIR RESTORE:** most generators, and every MP3, stop short of 20 kHz. The
   check sheet finds where a source stops, and RESTORE grows a new top octave
   from the band below it, starting at the cut.
@@ -150,7 +186,7 @@ macros:
 
 One strip holds the fixes that belong to this track alone: top and tail
 **TRIM**, the fades and **BALANCE**. They never carry over to the next track
-or ride along in a preset. Click any knob's readout to type an exact value,
+and no preset holds them. Click any knob's readout to type an exact value,
 hover one to learn what it does, or press <kbd>Ctrl</kbd>+<kbd>K</kbd> and
 type what you want.
 
@@ -163,8 +199,67 @@ type what you want.
   <br/><sub><kbd>Ctrl</kbd>+<kbd>K</kbd> lists every action by name, with the key that does the same thing.</sub>
 </p>
 
+<a id="yours"></a>
+<img src="docs/assets/banner-yours.svg" alt="03 Make it yours: ride the knobs, stems on faders, record over the top" width="880"/>
+
+A generated song is finished before you've touched it. This is where you do.
+
+<p align="center">
+  <img src="docs/media/ride.gif" alt="RIDE: REC is on and the LEVEL fader is pulled down into the break and pushed up at the drop; played back, the fader moves by itself, and a click lays the AIR ride the song suggests" width="880"/>
+  <br/><sub>REC, then a hand on the fader: down before the drop, up when it lands. Played back, it moves by itself. The last click lays a move the song asked for.</sub>
+</p>
+
+**RIDE** (<kbd>W</kbd>) turns a knob into a performance. Press **REC**, play
+the song and move the knobs: every move is written into the song, and the
+master plays it back, in the preview and the export alike.
+
+- **LEVEL and all eight macros ride.** A ride is an offset on its knob, so
+  turn the knob later and the ride comes along.
+- **You see what you're riding.** The strip draws the song's own line in
+  grey (loudness for LEVEL, top end for AIR, harshness for SMOOTH) and where
+  the ride takes it in orange. Drag a part of the song up or down, drag a
+  point, or double-click for a new one.
+- **SUGGESTED** compares the parts of the song with each other and offers a
+  move for what it finds: a peak that lost its top end or turned harsh, a
+  last peak quieter than an earlier one, quiet parts nearly as loud as the
+  peaks, peaks no wider than the rest. Each comes with its measured number,
+  and a click lays it or takes it off. Nothing is ridden until you say so.
+- LEVEL works ahead of the limiter, so at a loud target the limiter evens
+  part of a LEVEL ride out again.
+
+<p align="center">
+  <img src="docs/media/sit-in.gif" alt="SIT IN: four stems dropped on the song become faders, INSTRUMENTAL mutes the vocals, a bar is counted in, and a voice is recorded over the song and played back in it" width="880"/>
+  <br/><sub>The song's stems land on faders, INSTRUMENTAL takes the singer out, and after a bar of counting in, someone else sings it.</sub>
+</p>
+
+**SIT IN** (<kbd>S</kbd>) puts the song's stems on faders, and you on top of
+them. Drop in the stems your generator gives you, as files or as its ZIP.
+
+- **With every fader at 0 you hear the file itself**, not a rebuild of it.
+  Each stem is found in the song to a fraction of a sample, at the level it
+  has there, and **REST** is whatever the stems leave out. Stems from another
+  render don't line up with the file, so they play in its place instead.
+- **FULL, INSTRUMENTAL, ACAPELLA** are a click each, and the master is named
+  after the one you're on. Solo is for listening and never ends up in a
+  master.
+- **REC** counts you in on the bar and records your voice, guitar or
+  anything else you can plug in. Loop a part and every lap is a take of its
+  own. Each is saved the moment you stop, as a 32-bit WAV in
+  `Music\J-Master Takes`.
+- **A take is worked in for you:** rumble cut, the hiss between phrases
+  turned down, loud and soft words evened out, set a little under the song
+  with some **ROOM** around it. **RAW** leaves the recording as it is and
+  only sets its level.
+- **It lands where you sang it.** **TIMING** plays six clicks and measures
+  your microphone's delay, once per microphone; **NUDGE** moves a take by
+  hand.
+
+Wear headphones, or the microphone hears the song too. J-Master doesn't play
+your own microphone back while you record, so use your interface's direct
+monitoring to hear yourself.
+
 <a id="listen"></a>
-<img src="docs/assets/banner-listen.svg" alt="03 Hear it honestly: split compare, loop, reference, monitor matrix, platform levels, vectorscope" width="880"/>
+<img src="docs/assets/banner-listen.svg" alt="04 Hear it honestly: split compare, loop, reference, monitor matrix, platform levels, vectorscope" width="880"/>
 
 <p align="center">
   <img src="docs/media/split-loop.gif" alt="SPLIT slides the source and the master apart; LOOP cycles the section under the playhead" width="880"/>
@@ -232,7 +327,7 @@ view and steps aside while you look around.
 </p>
 
 <a id="analysis"></a>
-<img src="docs/assets/banner-intelligence.svg" alt="04 Let it listen: tempo, sections, diagnosis, auto-master, reference match" width="880"/>
+<img src="docs/assets/banner-intelligence.svg" alt="05 Let it listen: tempo, sections, diagnosis, auto-master, house sound" width="880"/>
 
 <p align="center">
   <img src="docs/media/auto.gif" alt="AUTO masters the track in one click and shows its reasoning" width="600"/>
@@ -263,14 +358,15 @@ Every load runs a full analysis pass:
 - **Section detection:** checkerboard novelty over band energies finds the
   boundaries, snaps them to bars (which also anchors bar 1 to the music), and
   labels each section by energy: INTRO, LOW, MID, PEAK, OUTRO.
-- **Track diagnosis:** a ten-row check sheet tuned to what generated music
-  gets wrong: a silent or out-of-phase side, bass smeared into the sides,
-  phasey width, image lean, harsh highs, a top end that stops short, dead
-  air before or after, a start or end cut mid-sound, clipping baked in
-  before the file got here, and tempo drift. Each issue opens with its
-  measured value and a one-click fix. Fixes that change the music itself (a
-  fade-out) arrive unticked, and nothing is applied silently unless you arm
-  **AUTO-FIX ON LOAD**.
+- **Track diagnosis:** a twelve-row check sheet tuned to what generated
+  music gets wrong: a silent or out-of-phase side, bass smeared into the
+  sides, phasey width, image lean, harsh highs, metallic shimmer, a top end
+  that stops short, dead air before or after, a start or end cut mid-sound,
+  clipping baked in before the file got here, tempo drift, and a peak that
+  came out duller, harsher or quieter than the others. Each issue opens with
+  its measured value and a one-click fix. Fixes that change the music itself
+  (a fade-out) arrive unticked, and nothing is applied silently unless you
+  arm **AUTO-FIX ON LOAD**.
 - **Dynamics report:** PLR, EBU R128 loudness range, and a delivery table
   showing what Spotify, Apple Music, YouTube and Tidal normalization will do
   at your target.
@@ -281,6 +377,17 @@ Every load runs a full analysis pass:
 - **MATCH:** load a reference track you trust; its tonal balance, loudness
   and width are measured against your source and a capped ±6 dB correction
   curve is applied in one click.
+- **HOUSE SOUND:** the other side of MATCH. Show it up to 24 of your best
+  releases, and every new song is matched to what they have in common: fully
+  where they agree, less where they differ. With **EVERY NEW TRACK** on, each
+  song you load gets its own curve by itself, and so does every song in
+  BATCH and ALBUM. A release is measured once; only its numbers and its name
+  are kept, on your machine.
+
+<p align="center">
+  <img src="docs/screenshots/12-house-sound.png" alt="HOUSE SOUND: the average balance of six releases, the loaded song against it, and the curve that brings it there" width="560"/>
+  <br/><sub>HOUSE SOUND: six releases, what they have in common, and what this song needs to sit beside them.</sub>
+</p>
 
 <p align="center">
   <img src="docs/screenshots/04-diagnosis.png" alt="The track diagnosis sheet flagging tempo drift on an extended take, with its drift chart and the repair" width="880"/>
@@ -293,7 +400,7 @@ Every load runs a full analysis pass:
 </p>
 
 <a id="ship"></a>
-<img src="docs/assets/banner-formats.svg" alt="05 Ship it: WAV, FLAC, MP3, Opus, also save, cover art, CD image" width="880"/>
+<img src="docs/assets/banner-formats.svg" alt="06 Ship it: WAV, FLAC, MP3, Opus, cover art, crossfades, CD image" width="880"/>
 
 <table>
   <tr>
@@ -349,15 +456,34 @@ the ceiling are solved on the very samples that ship.
 - **Batch albums:** queue tracks, reorder them, override presets per track,
   and number the tags automatically. Every track gets the console's sound
   and only the fixes its own scan found.
-- **Album and CD assembly:** a replication-ready 44.1 kHz/16-bit image WAV
-  (each track mastered straight to that rate and depth, frame-aligned,
-  configurable gaps, streamed to disk) with a CUE sheet carrying CD-TEXT,
-  per-track ISRCs and the album UPC, plus a manifest.
-- **Projects:** save the whole session as a `.jmaster` file and double-click
-  it to pick up exactly where you left off.
+- **Projects:** save the whole session, rides, stems and takes included, as
+  a `.jmaster` file (the audio stays where it is on your disk) and
+  double-click it to pick up exactly where you left off.
+
+**ALBUM** turns the queue into a record:
+
+- **Levels:** each song to the target, or **KEEP THE RECORD'S LEVELS**: the
+  loudest song lands on the target and the others stay as far under it as
+  they are now, up to 6 dB, so the ballad stays quieter than the single.
+  A trim per song has the last word.
+- **Joins:** a gap of up to five seconds, or a crossfade of up to twelve,
+  the same for the whole record or set join by join. Two songs cross at an
+  even level and stay under the ceiling where they meet.
+- **SUGGEST AN ORDER** goes by each song's pace, level, tone, and how it
+  opens and closes: a strong opener that isn't the peak, a breath about a
+  third of the way in, the peak at two thirds, a quiet end. Every song says
+  why it's there, and nothing moves until you apply it.
+- **ASSEMBLE** writes a replication-ready 44.1 kHz/16-bit image WAV (each
+  track mastered straight to that rate and depth, frame-aligned, streamed to
+  disk) with a CUE sheet carrying CD-TEXT, per-track ISRCs and the album
+  UPC, plus a manifest.
+
+<p align="center">
+  <img src="docs/screenshots/13-album.png" alt="ALBUM: eight songs drawn to scale with crossfades between them, and a suggested running order with a reason for every song" width="720"/>
+</p>
 
 <a id="engine"></a>
-<img src="docs/assets/banner-architecture.svg" alt="06 Under the hood: one DSP core, preview equals export, BS.1770-4 metering" width="880"/>
+<img src="docs/assets/banner-architecture.svg" alt="07 Under the hood: one DSP core, preview equals export, BS.1770-4 metering" width="880"/>
 
 The core guarantee is **WYSIWYG audio**: the real-time preview worklet and
 the offline export renderer run the *same* TypeScript DSP code, bit for bit
@@ -370,15 +496,16 @@ flowchart LR
         C[Console] --> S[Store]
     end
     subgraph RT["AudioWorklet (real-time)"]
-        W["MasterChain\n+ BS.1770 meters"]
+        W["Mix of song, stems, takes\n+ MasterChain with rides\n+ BS.1770 meters"]
     end
     subgraph OFF["Workers (offline)"]
-        R["MasterChain\n+ loudness solve\n+ encoders"]
+        R["The same mix\n+ the same MasterChain\n+ loudness solve\n+ encoders"]
         A["Analysis:\ntempo · sections\ndiagnosis · profile"]
     end
     S -->|params| W
     S -->|params| R
     A -->|"BPM · fixes · LUFS"| S
+    M[Microphone] -->|takes| S
     W -->|meters| S
     R -->|"WAV / FLAC / MP3 / Opus"| D[(Disk)]
 ```
@@ -386,19 +513,20 @@ flowchart LR
 `src/audio/dsp/` is the shared engine: RBJ biquads, a 4× oversampler flat
 to 20 kHz, saturator, harmonic air restore, glue compressor, transient
 shaper, lanes, tilted M/S width, dynamic de-harsh, peak clipper, lookahead
-true-peak limiter, a polyphase sample-rate converter, and a full BS.1770-4
+true-peak limiter, the rides that move the macros, the clean-up a recorded
+take goes through, a polyphase sample-rate converter, and a full BS.1770-4
 implementation (K-weighting, gated integration, LRA, true peak). The FLAC
 encoder, the Ogg Opus muxer and the AIFF reader are written from scratch in
 this repo: no WASM blobs, no native modules. Deeper details live in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 <a id="proof"></a>
-<img src="docs/assets/banner-verification.svg" alt="07 Measured, not claimed: every number below came from the running app" width="880"/>
+<img src="docs/assets/banner-verification.svg" alt="08 Measured, not claimed: every number below came from the running app" width="880"/>
 
 Every claim here is measured, most of them on every commit: `npm test`
-runs 226 tests on the real DSP, export path, worklet, codecs, analysis,
-state and update check, and the rest come from a scriptable hook (`window.__jmaster`) that
-drives the real app.
+runs 505 tests on the real DSP, export path, worklet, codecs, analysis,
+state and update check, and the rest come from a scriptable hook
+(`window.__jmaster`) that drives the real app.
 
 | Claim | Measured |
 |---|---|
@@ -407,6 +535,11 @@ drives the real app.
 | You are told when a target is out of reach | the demo track asked for −6.4 LUFS under a −1.0 dBTP ceiling: the solve stops at −8.0 LUFS, where more gain stops buying loudness, and says so |
 | Loudness meter is BS.1770-4 | K-weighting equal to the standard's coefficients; the EBU Tech 3341 1 kHz reference reads −23.0 LUFS at 48 and 44.1 kHz; LRA matches the EBU Tech 3342 cases |
 | Preview equals export | the chain at 128-sample (preview) and 4096-sample (export) blocks: bit-identical with every stage working; playback runs at the export's solved gain |
+| A ride plays back as you made it | every knob riding at once, at 128, 77 and 4096-sample blocks: bit-identical; a ridden master still lands within 0.1 LU of its target; with the limiter at rest, 4 dB of ride comes out as 4 dB, within 0.1 |
+| Stems at 0 are the file | nothing is mixed: the song goes in as it is; with faders moved, what plays and what exports are the same samples |
+| Stems are found in the song | separate stems, each at a level of its own, within 0.02 samples and back at the level they have there; in a song that starts 1,202.7 samples late, as an MP3 does, within 0.03; with the singer out, what is left matches the band alone to below −50 dB |
+| A take lands where you sang it | TIMING finds a microphone's delay within 12 samples (0.25 ms) through a small speaker and two reflections, from 15 to 290 ms late, and says so when the room is too noisy to tell |
+| DE-SHIMMER takes flicker, not sound | flicker laid over a clean recording drops to less than half; the clean recording itself moves by less than 0.1 dB, and steady tones in it by less than 0.5 dB |
 | Sample-rate conversion | 44.1 → 48 kHz: images more than 120 dB down, flat to 20 kHz, no delay; 44.1 → 48 → 44.1 returns the signal below −110 dB |
 | Nothing notches | each lane trim moves its own band and never moves another the other way; WIDTH at 200% never narrows any frequency (its side channel used to dip 5.9 dB at 140 Hz) |
 | CLIP takes the limiter's work | at a −9 LUFS target the limiter's deepest reduction drops by more than 3 dB with SOFT in, at the same loudness and ceiling |
@@ -421,12 +554,14 @@ drives the real app.
 | Drift repair lands on the grid | the drift demo (110.0 → 114.2 BPM) repaired to 110: its 145 true beats land within 3.6 ms of a steady 110 BPM grid (median; 9.1 ms at the 95th percentile), and it re-measures as a steady 110.0 BPM |
 | Drift repair leaves the sound alone | a steady song repaired to its own tempo comes back unchanged (−145 dB, from the first sample); a bass note, a chord, a cluster and partials right on the 700 Hz band split keep their pitch within 0.1 cent and level within 0.3 dB |
 | Section detection | demo track boundaries at 17.5, 34.9, 52.4 and 69.8 s; its bar lines fall at 17.45, 34.91, 52.36 and 69.82 s |
+| TAKES are compared fairly | every version starts on the same sample at one loudness, and a switch crosses over at the same spot |
+| A crossfade keeps the level and the ceiling | two songs cross within 1.6 dB of an even level; where two loud ones meet, the peak stays on a −1.0 dBTP ceiling to within 0.02 dB, and nothing outside the overlap moves |
 | CD image | each track mastered at 44.1 kHz/16-bit and padded to whole frames; a two-second gap is exactly 150 frames; the RIFF sizes patched to match |
 | Cover art survives every container | APIC, PICTURE and METADATA_BLOCK_PICTURE parsed back from real renders; 657 KB of art spans 13 Ogg pages and still decodes |
 | Settings cost nothing while idle | 200 meter frames write the saved settings 0 times (it used to be once per frame, 46 a second); a knob drag writes once |
 
 <a id="get"></a>
-<img src="docs/assets/banner-start.svg" alt="08 Get it: Windows installer and portable, or build from source" width="880"/>
+<img src="docs/assets/banner-start.svg" alt="09 Get it: Windows installer and portable, or build from source" width="880"/>
 
 **Download** the installer or the portable build, for x64 or ARM64, from the
 [latest release](https://github.com/Jared-woodruff/J-Master/releases/latest).
@@ -479,7 +614,7 @@ opens a GitHub issue with your J-Master and Windows versions filled in.
 
 ```bash
 npm install
-npm test           # 226 tests on the real DSP, codecs, analysis, state and update check
+npm test           # 505 tests on the real DSP, codecs, analysis, state and update check
 npm run dev        # renderer in a browser (http://localhost:5183)
 npm run dev:app    # full Electron app against the Vite dev server
 npm run dist       # Windows x64 installer + portable exe → release/
@@ -507,6 +642,11 @@ download fallback), which is how the automated verification drives it.
 | Mono fold-down | <kbd>M</kbd> |
 | Beat grid / follow the playhead | <kbd>G</kbd> / <kbd>F</kbd> |
 | Source check sheet | <kbd>D</kbd> |
+| Ride the knobs, then REC on / off | <kbd>W</kbd> |
+| Sit in, then record / stop | <kbd>S</kbd> |
+| Compare takes | <kbd>T</kbd> |
+| On TAKES: switch / keep / kill / reveal | <kbd>A</kbd> to <kbd>F</kbd> / <kbd>K</kbd> / <kbd>X</kbd> / <kbd>R</kbd> |
+| On TAKES: same time / hook / ending | <kbd>S</kbd> / <kbd>H</kbd> / <kbd>N</kbd> |
 | Export / batch | <kbd>E</kbd> / <kbd>B</kbd> |
 | Close the open sheet | <kbd>Esc</kbd> |
 | Save / open a project | <kbd>Ctrl</kbd> + <kbd>S</kbd> / <kbd>Ctrl</kbd> + <kbd>O</kbd> |
@@ -527,13 +667,18 @@ download fallback), which is how the automated verification drives it.
 
 Every screenshot and GIF on this page comes from the app itself, playing a
 demo track synthesized by `scripts/make-demo-song.mjs` (a 110 BPM cue in
-clean 8-bar sections). The capture scripts drive the production build with
-real drops, clicks and keystrokes, on a throwaway profile with audio muted.
+clean 8-bar sections). The same script can sing, drift, dull its last peak
+and hand out its stems, and `scripts/lib/demo-songs.mjs` makes the takes, the
+releases and the album from it. The capture scripts drive the production
+build with real drops, clicks and keystrokes, on a throwaway profile with
+audio muted. The voice recorded in SIT IN is synthesized as well, and comes
+in through a microphone that Chromium makes up: your own microphone and
+Music folder are never touched.
 
 ```bash
 node scripts/make-banners.mjs      # animated banners; type set as vector paths
 npm run build
-node scripts/capture-screens.mjs   # screenshots (the report shot needs Microsoft Edge)
+node scripts/capture-screens.mjs   # screenshots (10 needs Microsoft Edge, 11 to 13 need ffmpeg)
 node scripts/capture-media.mjs     # GIFs (needs ffmpeg on PATH)
 node scripts/make-social-preview.mjs  # the repository's social preview card (needs Edge)
 ```
@@ -555,7 +700,7 @@ stops for anyone with reduced motion turned on.
 > `npx electron-builder --win --x64 "-c.directories.output=%TEMP%\jm-release"`
 
 <a id="license"></a>
-<img src="docs/assets/banner-license.svg" alt="09 License: GPL-3.0, JMW Software and Jamware Records" width="880"/>
+<img src="docs/assets/banner-license.svg" alt="10 License: GPL-3.0, JMW Software and Jamware Records" width="880"/>
 
 **GPL-3.0:** see [LICENSE](LICENSE).
 

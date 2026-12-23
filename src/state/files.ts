@@ -147,3 +147,30 @@ export function buildCue(
   });
   return cue;
 }
+
+/** What a replication plant wants to know about an image beside its CUE: what is on it, and what lies between the tracks. */
+export function buildManifest(a: {
+  title: string; performer: string; imageFile: string; samples: number; upc: string | null;
+  /** How the songs' levels were set, when not simply each to the target. */
+  levels?: string;
+  tracks: CueTrack[];
+  /** One between every two tracks. */
+  joins: { kind: 'gap' | 'fade'; sec: number }[];
+}): string {
+  const lines = [
+    `${a.title} - ${a.performer}`,
+    'Assembled by J-Master (JMW Software)',
+    `Image: ${a.imageFile} · 44.1 kHz / 16-bit · ${(a.samples / 44100 / 60).toFixed(1)} min`,
+  ];
+  if (a.upc) lines.push(`UPC/EAN: ${a.upc}`);
+  if (a.levels) lines.push(`Levels: ${a.levels}`);
+  lines.push('');
+  a.tracks.forEach((t, i) => {
+    lines.push(`${String(i + 1).padStart(2, '0')}  ${mmssff(t.startFrame)}  ${t.title}${t.isrc && ISRC_RE.test(t.isrc) ? `  [${t.isrc}]` : ''}`);
+    const j = a.joins[i];
+    if (!j || i === a.tracks.length - 1) return;
+    lines.push(`              ${j.kind === 'fade' ? `crossfade ${j.sec.toFixed(1)} s, the next track starts halfway through it`
+      : j.sec > 0 ? `gap ${j.sec.toFixed(1)} s` : 'no gap'}`);
+  });
+  return `${lines.join('\r\n')}\r\n`;
+}

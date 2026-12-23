@@ -8,6 +8,8 @@ import type { SourceDiagnostics, SourceChecks, TempoInfo } from '../audio/engine
 import type { SourceFix } from '../audio/dsp/params';
 import { FULL_BAND_HZ } from '../audio/analysis/source-checks';
 import { driftRange, mmss } from '../lib/tempo-text';
+import { tipLaid, tipWhere, type RideTip } from '../audio/analysis/ride-tips';
+import type { Rides } from '../audio/dsp/ride';
 
 export type DiagAction =
   | { type: 'bassMono' }
@@ -16,9 +18,11 @@ export type DiagAction =
   | { type: 'smooth'; value: number }
   | { type: 'sourceFix'; mode: SourceFix }
   | { type: 'restoreAir'; hz: number; amount: number }
+  | { type: 'deshimmer'; amount: number }
   | { type: 'trim'; startSec: number; endSec: number }
   | { type: 'fadeIn'; sec: number }
-  | { type: 'fadeOut'; sec: number };
+  | { type: 'fadeOut'; sec: number }
+  | { type: 'ride'; tip: RideTip };
 
 export interface DiagIssue {
   id: string;
@@ -38,6 +42,7 @@ export interface DiagCheck {
 }
 
 export const TEMPO_CHECK = 'TEMPO STABILITY';
+export const PARTS_CHECK = 'PART TO PART';
 
 export interface DriftRepair {
   targetBpm: number;
@@ -56,6 +61,8 @@ const HEAD_ROOM_SEC = 0.05;
 const TAIL_ROOM_SEC = 0.5;
 /** How much of AIR RESTORE the check sheet offers: the new band 14 dB under the octave it grows from. */
 const RESTORE_OFFER = 0.4;
+/** From here on the top end's stripes jump more than they move together (clean songs measure up to about 0.45, plain shimmer 0.8). */
+const FLICKER_BAD = 0.6;
 
 /** Derives AI-music pathology issues + the full check sheet from measurements. */
 export function deriveDiagnosis(
@@ -157,6 +164,24 @@ export function deriveDiagnosis(
 
   if (!c) return { issues, checks };
 
+  if (c.flicker !== undefined) {
+    const pct = c.flicker === null ? 0 : Math.round(c.flicker * 100);
+    const flickers = c.flicker !== null && c.flicker >= FLICKER_BAD;
+    checks.push({
+      label: 'SHIMMER',
+      spec: c.flicker === null ? 'NO TOP END TO JUDGE' : `${pct}% FLICKER · SHIMMER FROM ${Math.round(FLICKER_BAD * 100)}%`,
+      pass: !flickers,
+    });
+    if (flickers) {
+      issues.push({
+        id: 'shimmer', label: 'METALLIC SHIMMER',
+        spec: `${pct}% OF THE TOP END'S MOVEMENT IS FLICKER`,
+        fixLabel: 'DE-SHIMMER 100%',
+        action: { type: 'deshimmer', amount: 1 }, checked: true,
+      });
+    }
+  }
+
   // ── how the file was made ─────────────────────────────────────────────
   const cut = c.cutoffHz;
   const limited = cut !== null && cut < FULL_BAND_HZ;
@@ -255,12 +280,39 @@ export function tempoCheck(t: TempoInfo, repair: DriftRepair | null): DiagCheck 
   };
 }
 
+/** The row for how the song's loud parts compare with each other (`faults`: what RIDE would put right). */
+export function partsCheck(t: TempoInfo, faults: readonly RideTip[]): DiagCheck {
+  if (faults.length > 0) {
+    return {
+      label: PARTS_CHECK,
+      spec: `${faults[0].found}${faults.length > 1 ? ` · +${faults.length - 1} MORE` : ''}`,
+      pass: false,
+    };
+  }
+  const peaks = t.sections.filter((s) => s.label === 'PEAK').length;
+  return {
+    label: PARTS_CHECK, pass: true,
+    spec: !t.measures || t.sections.length < 2 ? 'ONE PART · NOTHING TO COMPARE'
+      : peaks > 1 ? `${peaks} PEAKS · THEY MATCH` : 'ONE PEAK · NOTHING TO COMPARE IT WITH',
+  };
+}
+
+/** A ride to offer. It changes how the song moves, so it is never ticked for you. */
+export function rideIssue(tip: RideTip): DiagIssue {
+  return {
+    id: `ride-${tip.id}`, label: tip.name, spec: tip.found,
+    fixLabel: `RIDE ${tip.does} AT ${tipWhere(tip)}`,
+    action: { type: 'ride', tip }, checked: false,
+  };
+}
+
 /** Whether a check-sheet fix is already covered by the console as it stands. */
 export function fixApplied(
   i: DiagIssue,
   s: {
     macros: { width: number; smooth: number }; bassMono: boolean; balanceDb: number; sourceFix: SourceFix;
-    airRestore: number; trimStartSec: number; trimEndSec: number; fadeInSec: number; fadeOutSec: number;
+    airRestore: number; deshimmer: number; trimStartSec: number; trimEndSec: number; fadeInSec: number; fadeOutSec: number;
+    rides: Rides;
   },
   balanceOffsetDb: number,
 ): boolean {
@@ -275,10 +327,12 @@ export function fixApplied(
     }
     case 'sourceFix': return s.sourceFix === a.mode;
     case 'restoreAir': return s.airRestore > 0.001;
+    case 'deshimmer': return s.deshimmer > 0.001;
     case 'trim':
       return (a.startSec <= 0 || s.trimStartSec >= a.startSec - 0.01)
         && (a.endSec <= 0 || (s.trimEndSec > 0 && s.trimEndSec <= a.endSec + 0.01));
     case 'fadeIn': return s.fadeInSec >= a.sec - 1e-6;
     case 'fadeOut': return s.fadeOutSec >= Math.min(a.sec, 0.25);
+    case 'ride': return tipLaid(a.tip, s.rides);
   }
 }

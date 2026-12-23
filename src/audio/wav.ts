@@ -159,6 +159,73 @@ export function encodeWavFloat(L: Float32Array, R: Float32Array, sampleRate: num
   return buf;
 }
 
+const MAKER = 'J-Master';
+
+/**
+ * A recording (SIT IN) as a 32-bit float WAV, one channel when it is one
+ * sound. Its broadcast chunk (EBU Tech 3285) says where in the song it
+ * starts, so an audio editor can put it there, and so can J-Master.
+ */
+export function encodeTake(L: Float32Array, R: Float32Array, sampleRate: number, at: number, about: string): ArrayBuffer {
+  const ch = R === L ? 1 : 2, frames = L.length, dataSize = frames * 4 * ch;
+  const BEXT = 602, dataAt = 58 + 8 + BEXT;
+  const buf = new ArrayBuffer(dataAt + dataSize);
+  const view = new DataView(buf);
+  const str = (off: number, s: string, most = s.length) => {
+    // (The chunk is ASCII by its standard.)
+    for (let i = 0; i < Math.min(s.length, most); i++) { const c = s.charCodeAt(i); view.setUint8(off + i, c < 128 ? c : 63); }
+  };
+  str(0, 'RIFF');
+  view.setUint32(4, buf.byteLength - 8, true);
+  str(8, 'WAVEfmt ');
+  view.setUint32(16, 18, true);
+  view.setUint16(20, 3, true);
+  view.setUint16(22, ch, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 4 * ch, true);
+  view.setUint16(32, 4 * ch, true);
+  view.setUint16(34, 32, true);
+  str(38, 'fact');
+  view.setUint32(42, 4, true);
+  view.setUint32(46, frames, true);
+  str(50, 'bext');
+  view.setUint32(54, BEXT, true);
+  str(58, about, 256);
+  str(58 + 256, MAKER, 32);
+  const place = Math.max(0, Math.round(at));
+  view.setUint32(58 + 338, place >>> 0, true);
+  view.setUint32(58 + 342, Math.floor(place / 2 ** 32), true);
+  view.setUint16(58 + 346, 1, true);
+  str(dataAt - 8, 'data');
+  view.setUint32(dataAt - 4, dataSize, true);
+  for (let i = 0, off = dataAt; i < frames; i++) {
+    view.setFloat32(off, L[i], true); off += 4;
+    if (ch === 2) { view.setFloat32(off, R[i], true); off += 4; }
+  }
+  return buf;
+}
+
+/** Where in its song a recording of J-Master's own starts, in samples at its own rate; null for any other file. */
+export function takePlace(data: ArrayBuffer): { at: number; sampleRate: number } | null {
+  const v = new DataView(data);
+  const id = (o: number) => String.fromCharCode(v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2), v.getUint8(o + 3));
+  if (data.byteLength < 44 || id(0) !== 'RIFF' || id(8) !== 'WAVE') return null;
+  let rate = 0, at: number | null = null;
+  for (let o = 12; o + 8 <= data.byteLength;) {
+    const size = v.getUint32(o + 4, true), body = o + 8;
+    if (id(o) === 'fmt ' && body + 8 <= data.byteLength) rate = v.getUint32(body + 4, true);
+    if (id(o) === 'bext' && body + 346 <= data.byteLength) {
+      let maker = '';
+      for (let i = 0; i < 32; i++) { const c = v.getUint8(body + 256 + i); if (c === 0) break; maker += String.fromCharCode(c); }
+      // Other recorders stamp the time of day.
+      if (maker === MAKER) at = v.getUint32(body + 338, true) + v.getUint32(body + 342, true) * 2 ** 32;
+    }
+    if (id(o) === 'data') break;
+    o = body + size + (size & 1);
+  }
+  return at !== null && rate > 0 ? { at, sampleRate: rate } : null;
+}
+
 function buildInfoChunk(tags?: WavInfoTags): Uint8Array {
   if (!tags) return new Uint8Array(0);
   const entries: [string, string][] = [];

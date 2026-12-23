@@ -1,15 +1,18 @@
 // The one owner of file drag-and-drop. A single set of window listeners
 // routes every drop by context (batch queue, MATCH reference, cover art,
-// or the console), so no drop can ever be handled twice. Two handlers
-// once fired for the same drop and started two audio engines.
-import { useEffect } from 'react';
+// takes, SIT IN, or the console), so no drop can ever be handled twice. Two
+// handlers once fired for the same drop and started two audio engines.
+import { useEffect, useState } from 'react';
 import { useStore } from '../state/store';
 import type { FileDragInfo } from '../state/store';
+import { useTakes } from '../state/takes';
 import { loadDroppedFile } from '../lib/filepick';
 import { isImageFile, isLoadableFile } from '../lib/filepath';
+import { lookLikeStems } from '../lib/desk';
 import { closeReadOnlySheets } from '../lib/sheets';
+import '../styles/desk.css';
 
-type Route = 'console' | 'batch' | 'match' | 'cover' | 'blocked';
+type Route = 'console' | 'batch' | 'match' | 'cover' | 'takes' | 'blocked';
 type State = ReturnType<typeof useStore.getState>;
 
 /**
@@ -22,18 +25,28 @@ function routeFor(s: State): Route {
   if (s.matchOpen) return 'match';
   if (s.exportOpen) return 'cover';
   if (s.albumOpen) return 'blocked';
+  if (s.takesOpen) return 'takes';
   return 'console';
 }
 const routeNow = () => routeFor(useStore.getState());
 
+/** With SIT IN open a drop has two homes, side by side: over the song, or in its place. */
+type Half = 'over' | 'new';
+const halfAt = (x: number): Half => (x < window.innerWidth / 2 ? 'over' : 'new');
+
 function infoOf(dt: DataTransfer): FileDragInfo {
   const files = Array.from(dt.items).filter((i) => i.kind === 'file');
-  return { count: files.length, images: files.filter((i) => i.type.startsWith('image/')).length };
+  return {
+    count: files.length,
+    images: files.filter((i) => i.type.startsWith('image/')).length,
+    zips: files.filter((i) => /zip/i.test(i.type)).length,
+  };
 }
 
-function routeDrop(files: File[]): void {
+function routeDrop(files: File[], half: Half): void {
   const s = useStore.getState();
   const audio = files.filter((f) => isLoadableFile(f) && !/\.jmaster$/i.test(f.name));
+  const zips = files.filter((f) => /\.zip$/i.test(f.name));
   const project = files.find((f) => /\.jmaster$/i.test(f.name));
   const image = files.find(isImageFile);
 
@@ -45,12 +58,18 @@ function routeDrop(files: File[]): void {
       else s.pushToast('BATCH TAKES AUDIO FILES · WAV / FLAC / MP3 / OGG / OPUS / M4A', 'info');
       return;
     case 'match':
-      if (audio[0]) void s.loadReference(audio[0]);
-      else s.pushToast('DROP AN AUDIO FILE TO USE AS THE REFERENCE', 'info');
+      // One reference is one file: several are releases for the house sound.
+      if (audio.length === 0) s.pushToast('MATCH TAKES AUDIO FILES · WAV / FLAC / MP3 / OGG / OPUS / M4A', 'info');
+      else if (s.matchMode === 'house' || audio.length > 1) void s.addHouseSongs(audio);
+      else void s.loadReference(audio[0]);
       return;
     case 'cover':
       if (image) void s.setCoverFromFile(image);
       else s.pushToast('CLOSE EXPORT TO LOAD A NEW TRACK', 'info');
+      return;
+    case 'takes':
+      if (audio.length > 0) useTakes.getState().add(audio);
+      else s.pushToast('TAKES ARE AUDIO FILES · WAV / FLAC / MP3 / OGG / OPUS / M4A', 'info');
       return;
     case 'blocked':
       s.pushToast('CLOSE THE DIALOG TO LOAD A TRACK', 'info');
@@ -59,7 +78,20 @@ function routeDrop(files: File[]): void {
       break;
   }
 
-  if (audio.length > 0 || project) closeReadOnlySheets();
+  if (audio.length > 0 || project || (s.loaded && zips.length > 0)) closeReadOnlySheets();
+
+  // Stems of the song that is open, and whatever is dropped on SIT IN's half.
+  const stems = lookLikeStems(audio.map((f) => f.name), s.source?.name ?? null);
+  if (!project && (audio.length > 0 || zips.length > 0)) {
+    if (s.loaded && (zips.length > 0 || (s.deskOpen ? half === 'over' : stems))) {
+      void s.addToDesk([...audio, ...zips]);
+      return;
+    }
+    if (!s.loaded && (stems || audio.length === 0)) {
+      s.pushToast('THOSE LOOK LIKE A SONG’S STEMS · OPEN THE SONG FIRST, THEN DROP THEM ON IT', 'info');
+      return;
+    }
+  }
 
   if (project && audio.length === 0) { void loadDroppedFile(project); return; }
   if (audio.length === 0) {
@@ -82,6 +114,8 @@ export function FileDrop() {
   const loaded = useStore((s) => s.loaded);
   const trackName = useStore((s) => s.source?.name ?? null);
   const route = useStore(routeFor);
+  const deskOpen = useStore((s) => s.deskOpen);
+  const [half, setHalf] = useState<Half>('over');
 
   useEffect(() => {
     let depth = 0;
@@ -105,6 +139,7 @@ export function FileDrop() {
       if (!hasFiles(e)) return;
       depth++;
       st().setFileDrag(infoOf(e.dataTransfer!));
+      setHalf(halfAt(e.clientX));
       arm();
     };
     const onOver = (e: DragEvent) => {
@@ -115,10 +150,11 @@ export function FileDrop() {
       const accept =
         route === 'blocked' ? false
           : route === 'cover' ? info.images > 0
-          : route === 'console' ? info.images < info.count || info.count === 0
+          : route === 'console' || route === 'takes' ? info.images < info.count || info.count === 0
           : true;
       e.dataTransfer!.dropEffect = accept ? 'copy' : 'none';
       st().setFileDrag(info);
+      setHalf(halfAt(e.clientX));
       arm();
     };
     const onLeave = (e: DragEvent) => {
@@ -132,7 +168,7 @@ export function FileDrop() {
       if (!hasFiles(e)) return;
       e.preventDefault();
       const files = Array.from(e.dataTransfer?.files ?? []);
-      if (files.length > 0) routeDrop(files);
+      if (files.length > 0) routeDrop(files, halfAt(e.clientX));
     };
 
     window.addEventListener('dragenter', onEnter);
@@ -156,6 +192,17 @@ export function FileDrop() {
 
   const imagesOnly = drag.images > 0 && drag.images === drag.count;
   const many = drag.count - drag.images > 1;
+  const song = trackName ? trackName.toUpperCase() : 'THE TRACK';
+
+  if (deskOpen && !imagesOnly && drag.zips < drag.count) {
+    return (
+      <div className="dropveil two" aria-hidden="true">
+        <DropCard on={half === 'over'} title="Over the song" text={`STEMS OF ${song}, THE ZIP THEY CAME IN, OR ONE SOUND TO LAY ON TOP`} />
+        <DropCard on={half === 'new'} title={many ? 'Into batch' : 'In its place'}
+          text={many ? `${drag.count - drag.images} TRACKS QUEUED · MASTERED WITH THIS CONSOLE` : `REPLACES ${song} · YOUR CONSOLE SETTINGS CARRY OVER`} />
+      </div>
+    );
+  }
 
   return (
     <div className="dropveil" aria-hidden="true">
@@ -167,19 +214,36 @@ export function FileDrop() {
             <div className="display headline">That’s an image<span className="accentdot">.</span></div>
             <div className="spec">COVER ART GOES ON THE COVER TILE IN EXPORT · PRESS E</div>
           </>
+        ) : drag.zips > 0 ? (
+          <>
+            <div className="display headline">Drop its stems<span className="accentdot">.</span></div>
+            <div className="spec">LAID OVER {song} · A FADER FOR EACH</div>
+          </>
         ) : many ? (
           <>
             <div className="display headline">Drop {drag.count - drag.images} tracks<span className="accentdot">.</span></div>
-            <div className="spec">QUEUED IN BATCH · MASTERED WITH THIS CONSOLE</div>
+            <div className="spec">QUEUED IN BATCH · STEMS OF THIS SONG GET A FADER EACH IN SIT IN INSTEAD</div>
           </>
         ) : (
           <>
             <div className="display headline">Drop to load<span className="accentdot">.</span></div>
-            <div className="spec">REPLACES {trackName ? trackName.toUpperCase() : 'THE TRACK'} · YOUR CONSOLE SETTINGS CARRY OVER</div>
+            <div className="spec">REPLACES {song} · YOUR CONSOLE SETTINGS CARRY OVER</div>
           </>
         )}
         <div className="spec" style={{ opacity: 0.6 }}>WAV · FLAC · MP3 · OGG · OPUS · M4A · AIFF · .JMASTER PROJECTS</div>
       </div>
+    </div>
+  );
+}
+
+/** One of two homes for a drop; the one under the pointer is lit. */
+function DropCard({ on, title, text }: { on: boolean; title: string; text: string }) {
+  return (
+    <div className={`dropcard frame ${on ? '' : 'other'}`}>
+      <span className="xh tl">+</span><span className="xh tr">+</span>
+      <span className="xh bl">+</span><span className="xh br">+</span>
+      <div className="display headline">{title}<span className="accentdot">.</span></div>
+      <div className="spec">{text}</div>
     </div>
   );
 }

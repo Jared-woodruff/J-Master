@@ -1,4 +1,5 @@
 // The mastering console's parameter model, shared by UI, worklet and renderer.
+import type { Rides } from './ride';
 
 export type FadeCurve = 'linear' | 'smooth' | 'exp' | 'log';
 export type MonitorMode = 'stereo' | 'mono' | 'side' | 'left' | 'right';
@@ -83,6 +84,14 @@ export interface ChainParams {
    */
   airRestore: number;
   airRestoreHz: number;
+  /**
+   * DE-SHIMMER: how much of the source's flicker is taken away before
+   * anything else, 0..1. The chain itself knows nothing of it: it is part of
+   * what goes in (audio/layers.ts).
+   */
+  deshimmer: number;
+  /** The stems' faders and what was recorded on top, as gains by layer; null: the source as it is. Also part of what goes in. */
+  mix: { base: number; gains: Record<string, number> } | null;
   /** Peak clipper ahead of the limiter. */
   clipMode: ClipMode;
 
@@ -112,10 +121,19 @@ export interface ChainParams {
   trimStartSec: number;
   trimEndSec: number;
 
+  /** RIDE: how the knobs (and the level) move along the song, on top of where they stand. */
+  rides: Rides;
+  /** The LEVEL fader while a pass holds it, in dB (preview only: a finished pass is in `rides`). */
+  levelDb: number;
+
   /** Reference mode: loudness-matched bypass of all processing. */
   bypass: boolean;
   /** Monitor only what the limiter is removing (preview only, never export). */
   limiterDelta: boolean;
+  /** Monitor only what DE-SHIMMER is taking away (preview only, never export). */
+  shimmerSolo: boolean;
+  /** Monitor these lanes of the desk alone, in place of `mix` (preview only, never export). */
+  soloMix: ChainParams['mix'];
   /** Monitor matrix, applied by the worklet AFTER the chain (preview only,
       never export): mono fold-down, side solo, or single channel. */
   monitor: MonitorMode;
@@ -163,6 +181,8 @@ export function defaultParams(): ChainParams {
     advEq: defaultAdvEq(),
     airRestore: 0,
     airRestoreHz: 16000,
+    deshimmer: 0,
+    mix: null,
     clipMode: 'off',
     targetLufs: -14,
     ceilingDb: -1.0,
@@ -176,8 +196,12 @@ export function defaultParams(): ChainParams {
     songLengthSec: 0,
     trimStartSec: 0,
     trimEndSec: 0,
+    rides: {},
+    levelDb: 0,
     bypass: false,
     limiterDelta: false,
+    shimmerSolo: false,
+    soloMix: null,
     monitor: 'stereo',
     monitorGainDb: 0,
     metronome: false,
@@ -196,6 +220,12 @@ export interface MacroValues {
   impact: number;
   width: number;
 }
+
+/** Where each knob starts and ends. */
+export const MACRO_RANGE: Record<keyof MacroValues, [number, number]> = {
+  tone: [-1, 1], shape: [-1, 1], air: [0, 1], smooth: [0, 1],
+  character: [0, 1], density: [0, 1], impact: [-1, 1], width: [0, 2],
+};
 
 export interface GenrePreset {
   id: string;

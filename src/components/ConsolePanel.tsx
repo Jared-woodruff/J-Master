@@ -1,12 +1,14 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { useStore } from '../state/store';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useStore, matchOrigin } from '../state/store';
 import { engine } from '../audio/engine';
 import { Knob } from './Knob';
 import { Scrub } from './Scrub';
 import { AdvEqDrawer } from './AdvEqDrawer';
 import { FadeCurve, eqBandActive, type MacroValues } from '../audio/dsp/params';
+import type { RideLane } from '../audio/dsp/ride';
 import { fadeGainAt } from '../audio/dsp/fades';
 import { parseClock } from '../lib/entry';
+import { useRiddenValue } from '../lib/use-ride-value';
 
 const pct = (v: number) => `${Math.round(v * 100)}`;
 const signedPct = (v: number) => `${v > 0 ? '+' : ''}${Math.round(v * 100)}`;
@@ -58,9 +60,18 @@ const CURVES: { id: FadeCurve; label: string; name: string }[] = [
   { id: 'log', label: 'LOG', name: 'logarithmic' },
 ];
 
+/** The four trims: a band or a trait of the whole mix each (the generator's own stems are SIT IN's). */
+const LANES = [
+  { lane: 'bass', caption: 'UNDER 120 HZ', hint: 'Bass: everything under 120 Hz' },
+  { lane: 'drums', caption: 'TRANSIENTS', hint: 'Drums: the hits, wherever they are in the spectrum' },
+  { lane: 'vocal', caption: 'CENTRE MIDS', hint: 'Vocal: what sits in the centre between 250 Hz and 3.5 kHz' },
+  { lane: 'air', caption: 'OVER 8 KHZ', hint: 'Air: everything over 8 kHz' },
+] as const;
+
+/** What a module held when it was switched out. */
+interface Parked { value: number; lane: RideLane | undefined }
+
 export function ConsolePanel() {
-  const macros = useStore((s) => s.macros);
-  const setMacro = useStore((s) => s.setMacro);
   const fadeInSec = useStore((s) => s.fadeInSec);
   const fadeOutSec = useStore((s) => s.fadeOutSec);
   const fadeInCurve = useStore((s) => s.fadeInCurve);
@@ -76,6 +87,7 @@ export function ConsolePanel() {
   const setAdvEqOpen = useStore((s) => s.setAdvEqOpen);
   const advEqActive = useStore((s) => s.advEq.some((b) => eqBandActive(b)));
   const matchActive = useStore((s) => s.matchEqGains.length > 0);
+  const matchedTo = useStore((s) => matchOrigin(s.matchEqGains)?.name ?? null);
   const stems = useStore((s) => s.stems);
   const setStem = useStore((s) => s.setStem);
   const stemsOpen = useStore((s) => s.stemsOpen);
@@ -83,6 +95,7 @@ export function ConsolePanel() {
   const airRestore = useStore((s) => s.airRestore);
   const airRestoreHz = useStore((s) => s.airRestoreHz);
   const setAirRestore = useStore((s) => s.setAirRestore);
+  const deshimmer = useStore((s) => s.deshimmer);
   const cutoffHz = useStore((s) => s.source?.checks.cutoffHz ?? null);
   const sourceFix = useStore((s) => s.sourceFix);
   const setSourceFix = useStore((s) => s.setSourceFix);
@@ -98,25 +111,26 @@ export function ConsolePanel() {
   const setBalance = useStore((s) => s.setBalance);
   const autoCenter = useStore((s) => s.autoCenter);
   const balanceOffset = useStore((s) => s.source?.balanceOffsetDb ?? 0);
-  const stemsActive = stems.bass !== 0 || stems.drums !== 0 || stems.vocal !== 0 || stems.air !== 0 || airRestore > 0;
+  const stemsActive = stems.bass !== 0 || stems.drums !== 0 || stems.vocal !== 0 || stems.air !== 0 || airRestore > 0 || deshimmer > 0;
   const trimmed = trimStartSec > 0 || trimEndSec > 0;
   const trimmedEnd = trimEndSec > 0 ? trimEndSec : durationSec;
 
   // A module switched out keeps its setting here until it is switched back
   // in. Anything that sets the console afresh (a preset, a slot, a track)
   // forgets it: that setting belonged to the console before.
-  const [parked, setParked] = useState<Partial<MacroValues>>({});
+  const [parked, setParked] = useState<Partial<Record<keyof MacroValues, Parked>>>({});
   const presetId = useStore((s) => s.lastPresetId);
   const sourceKey = useStore((s) => s.source);
   const amount = useStore((s) => s.presetAmount);
   useEffect(() => { setParked({}); }, [presetId, amount, sourceKey, activeSlot]);
   const switchModule = (m: Module) => {
-    const v = macros[m.key];
-    if (v !== m.rest) {
-      setParked((p) => ({ ...p, [m.key]: v }));
-      setMacro(m.key, m.rest);
-    } else if (parked[m.key] !== undefined) {
-      setMacro(m.key, parked[m.key]!);
+    const s = useStore.getState();
+    const value = s.macros[m.key], lane = s.rides[m.key], held = parked[m.key];
+    if (value !== m.rest || lane) {
+      setParked((p) => ({ ...p, [m.key]: { value, lane } }));
+      s.setModule(m.key, m.rest, undefined);
+    } else if (held) {
+      s.setModule(m.key, held.value, held.lane);
       setParked((p) => ({ ...p, [m.key]: undefined }));
     }
   };
@@ -159,7 +173,7 @@ export function ConsolePanel() {
               EQ{advEqActive && <span className="seglamp" aria-label="active" />}
             </button>
             <button className={stemsOpen ? 'on' : ''}
-              title={`Lanes: bass / drums / vocal / air trims, and AIR RESTORE for band-limited sources${stemsActive ? ' · in use' : ''}`}
+              title={`Lanes: bass / drums / vocal / air trims, AIR RESTORE for sources that stop short, and DE-SHIMMER for a metallic top end${stemsActive ? ' · in use' : ''}`}
               aria-pressed={stemsOpen}
               onClick={() => setStemsOpen(!stemsOpen)}>
               LANES{stemsActive && <span className="seglamp" aria-label="active" />}
@@ -167,7 +181,7 @@ export function ConsolePanel() {
           </span>
           {matchActive && (
             <button className="chipfix" onClick={() => useStore.getState().clearMatch()}
-              title="An EQ fitted to your reference is in the chain · click to take it off">MATCHED ×</button>
+              title={`An EQ fitted to ${matchedTo ?? 'a reference'} is in the chain · click to take it off`}>MATCHED ×</button>
           )}
           {bassMono && (
             <button className="chipfix" onClick={() => setBassMono(false)}
@@ -195,41 +209,23 @@ export function ConsolePanel() {
       </div>
       <div className="console-body">
         <div className="knobrow" role="group" aria-label="Signal path">
-          {MODULES.map((m) => {
-            const v = macros[m.key];
-            const inUse = v !== m.rest;
-            const held = !inUse && parked[m.key] !== undefined;
-            return (
-              <div className={`knobcell ${inUse ? 'live' : ''}`} key={m.key} title={`${m.hint} · ${HOW}`}>
-                <button className={`node ${inUse ? 'on' : held ? 'held' : ''}`} aria-pressed={inUse}
-                  disabled={!inUse && !held}
-                  aria-label={`${m.label} in the chain`}
-                  title={inUse ? `${m.label.toUpperCase()} is in · click to hear the master without it`
-                    : held ? `${m.label.toUpperCase()} is out · click to bring it back at ${m.format(parked[m.key]!)}`
-                    : `${m.label.toUpperCase()} is at rest: turn the dial to bring it in`}
-                  onClick={() => switchModule(m)}><span /></button>
-                <Knob label={m.label} value={v} min={m.min} max={m.max} defaultValue={m.rest}
-                  bipolarFrom={m.bipolar ? m.rest : undefined}
-                  entryScale={100} format={m.format} onChange={(n) => {
-                    // Turned by hand: whatever it was switched out from is history.
-                    if (parked[m.key] !== undefined) setParked((p) => ({ ...p, [m.key]: undefined }));
-                    setMacro(m.key, n);
-                  }}
-                  liveRef={m.live ? bindArc[m.key] : undefined} />
-                <span className="spec kcaption">{m.caption}</span>
-              </div>
-            );
-          })}
+          {MODULES.map((m) => (
+            <ModuleCell key={m.key} m={m} parked={parked[m.key]} onSwitch={() => switchModule(m)}
+              // Turned by hand: whatever it was switched out from is history.
+              onTurned={() => { if (parked[m.key]) setParked((p) => ({ ...p, [m.key]: undefined })); }}
+              liveRef={m.live ? bindArc[m.key] : undefined} />
+          ))}
         </div>
 
         {stemsOpen && <div className="stemrow">
-          <span className="spec stemlabel">STEM<br />LANES</span>
-          {(['bass', 'drums', 'vocal', 'air'] as const).map((lane) => (
-            <div className="knobcell" key={lane}>
+          <span className="spec stemlabel">LANE<br />TRIMS</span>
+          {LANES.map(({ lane, caption, hint }) => (
+            <div className="knobcell" key={lane} title={`${hint} · ±3 dB · ${HOW}`}>
               <Knob label={lane} value={stems[lane]} min={-3} max={3} defaultValue={0} bipolarFrom={0}
                 step={0.1}
                 format={(v) => `${v >= 0 ? '+' : ''}${v.toFixed(1)} dB`}
                 onChange={(v) => setStem(lane, +v.toFixed(1))} />
+              <span className="spec kcaption">{caption}</span>
             </div>
           ))}
           <div className="knobcell restore"
@@ -238,14 +234,9 @@ export function ConsolePanel() {
               step={0.01} entryScale={100}
               format={(v) => `${Math.round(v * 100)}%`}
               onChange={(v) => setAirRestore(v)} />
+            <span className="spec kcaption">NEW &gt;{restoreFrom.toFixed(1)} KHZ</span>
           </div>
-          <span className="spec stemhint">
-            {/* Each phrase holds together; a wrap only falls between them. */}
-            {['LANE TRIMS ±3 dB', 'BASS <120 Hz', 'DRUMS = TRANSIENTS', 'VOCAL = CENTRE 250–3.5k', 'AIR >8 kHz',
-              `RESTORE = NEW HARMONICS ABOVE ${restoreFrom.toFixed(1)} kHz`].map((t, i, all) => (
-              <Fragment key={t}><span className="nw">{t}{i < all.length - 1 ? ' ·' : ''}</span>{' '}</Fragment>
-            ))}
-          </span>
+          <ShimmerCell />
         </div>}
 
         <AdvEqDrawer open={advEqOpen} />
@@ -288,6 +279,84 @@ export function ConsolePanel() {
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** DE-SHIMMER: how much of the flicker goes, what the song has of it, and a way to hear it alone. */
+function ShimmerCell() {
+  const amount = useStore((s) => s.deshimmer);
+  const solo = useStore((s) => s.shimmerSolo);
+  const state = useStore((s) => s.shimmerState);
+  const pct = useStore((s) => s.shimmerPct);
+  const flicker = useStore((s) => s.source?.checks.flicker ?? null);
+  const loaded = useStore((s) => s.loaded);
+  const setDeshimmer = useStore((s) => s.setDeshimmer);
+  const setShimmerSolo = useStore((s) => s.setShimmerSolo);
+  const ready = amount > 0 && state === 'ready';
+  return (
+    <div className="knobcell restore shimmer"
+      title={`De-shimmer: evens out the metallic flicker of generated vocals and cymbals, narrow stripes of the highs that jump by themselves. What moves together, a hat or a breath, is left alone. From 60% flicker on it is plain to hear · ${HOW}`}>
+      <Knob label="De-shimmer" value={amount} min={0} max={1} defaultValue={0}
+        step={0.01} entryScale={100}
+        format={(v) => `${Math.round(v * 100)}%`}
+        onChange={(v) => setDeshimmer(v)} />
+      <div className="shimtools">
+        <button className="mx-chip" aria-pressed={solo} disabled={!ready} onClick={() => setShimmerSolo(!solo)}
+          title="Hear only what DE-SHIMMER takes away, 18 dB up · never exported">
+          <span className="lamp" aria-hidden="true" />HEAR IT
+        </button>
+        <span className={`spec ${amount > 0 && state === 'failed' ? 'warn' : ''}`} role="status">
+          {!loaded ? 'NO TRACK'
+            : amount > 0 && state === 'finding' ? `READING ${Math.round(pct * 100)}%`
+            : amount > 0 && state === 'failed' ? 'NOT READ'
+            : flicker === null ? 'NO TOP END'
+            : `${Math.round(flicker * 100)}% FLICKER`}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** One module: its lamp on the line, its dial (which its ride turns), and what it is. */
+function ModuleCell({ m, parked, onSwitch, onTurned, liveRef }: {
+  m: Module; parked: Parked | undefined; onSwitch: () => void; onTurned: () => void;
+  liveRef?: (el: SVGPathElement | null) => void;
+}) {
+  const base = useStore((s) => s.macros[m.key]);
+  const rides = useStore((s) => s.rides[m.key] !== undefined);
+  const writing = useStore((s) => s.rideHold?.[m.key] !== undefined);
+  const v = useRiddenValue(m.key);
+  const inUse = base !== m.rest || rides || writing;
+  const held = !inUse && parked !== undefined;
+  const name = m.label.toUpperCase();
+  return (
+    <div className={`knobcell ${inUse ? 'live' : ''}`} title={`${m.hint} · ${HOW}`}>
+      <button className={`node ${inUse ? 'on' : held ? 'held' : ''}`} aria-pressed={inUse}
+        disabled={!inUse && !held}
+        aria-label={`${m.label} in the chain`}
+        title={inUse ? `${name} is in · click to hear the master without it`
+          : held ? `${name} is out · click to bring it back at ${m.format(parked.value)}${parked.lane ? ', ride and all' : ''}`
+          : `${name} is at rest: turn the dial to bring it in`}
+        onClick={onSwitch}><span /></button>
+      <Knob label={m.label} value={v} min={m.min} max={m.max} defaultValue={m.rest}
+        bipolarFrom={m.bipolar ? m.rest : undefined} riding={rides || writing}
+        entryScale={100} format={m.format}
+        onChange={(n, from) => { onTurned(); useStore.getState().turnKnob(m.key, n, from); }}
+        onReset={() => {
+          onTurned();
+          const s = useStore.getState();
+          // Its ride stays: it is the knob that goes back to rest under it.
+          if (s.rideArmed && s.playing) s.turnKnob(m.key, m.rest); else s.setMacro(m.key, m.rest);
+        }}
+        liveRef={liveRef} />
+      {rides || writing ? (
+        <button className={`spec kcaption krides ${writing ? 'writing' : ''}`}
+          title={writing ? `${name} is writing its ride` : `${name} moves with the song: turning it takes the whole ride along · click to see the ride`}
+          onClick={() => { const s = useStore.getState(); s.setRideLane(m.key); s.openRide(true); }}>
+          <span className="lamp" aria-hidden="true" />{writing ? 'WRITING' : 'RIDES'}
+        </button>
+      ) : <span className="spec kcaption">{m.caption}</span>}
     </div>
   );
 }

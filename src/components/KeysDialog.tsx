@@ -32,8 +32,29 @@ const GROUPS: { title: string; rows: [string, string][] }[] = [
       ['SWITCH A MODULE OUT / IN', 'CLICK ITS LAMP'],
       ['RESET A KNOB', 'DOUBLE-CLICK · HOME'],
       ['TYPE A KNOB VALUE', 'CLICK THE READOUT'],
+      ['RIDE THE KNOBS, THEN REC ON / OFF', 'W'],
+      ['RIDE ONE PART OF THE SONG', 'DRAG IT UP OR DOWN IN RIDE'],
       ['WALK THE PRESETS', '↑ ↓ IN THE RACK'],
       ['TRIM START / END AT THE PLAYHEAD', '[ / ]'],
+    ],
+  },
+  {
+    title: 'SIT IN',
+    rows: [
+      ['A FADER PER STEM, YOU ON TOP', 'S'],
+      ['RECORD FROM THE PLAYHEAD / STOP', 'S AGAIN'],
+      ['MOVE A TAKE IN TIME', 'DRAG ITS WAVE'],
+      ['FADER BACK TO 0 dB', 'DOUBLE-CLICK · HOME'],
+    ],
+  },
+  {
+    title: 'TAKES',
+    rows: [
+      ['COMPARE VERSIONS, NAMES HIDDEN', 'T'],
+      ['SWITCH TAKE', 'A TO F · 1 TO 6 · ↑ ↓'],
+      ['SAME TIME / HOOK / ENDING', 'S / H / N'],
+      ['KEEP / KILL', 'K / X'],
+      ['REVEAL THE NAMES', 'R'],
     ],
   },
   {

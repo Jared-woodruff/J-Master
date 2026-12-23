@@ -67,10 +67,12 @@ export function DiagDialog() {
   const balanceDb = useStore((s) => s.balanceDb);
   const sourceFix = useStore((s) => s.sourceFix);
   const airRestore = useStore((s) => s.airRestore);
+  const deshimmer = useStore((s) => s.deshimmer);
   const trimStartSec = useStore((s) => s.trimStartSec);
   const trimEndSec = useStore((s) => s.trimEndSec);
   const fadeInSec = useStore((s) => s.fadeInSec);
   const fadeOutSec = useStore((s) => s.fadeOutSec);
+  const rides = useStore((s) => s.rides);
   const tempo = useStore((s) => s.tempo);
   const driftRepair = useStore((s) => s.driftRepair);
   const repairing = useStore((s) => s.repairing);
@@ -104,7 +106,7 @@ export function DiagDialog() {
   // reopening the sheet reports what is already handled instead of
   // silently re-offering it.
   const fixApplied = (i: DiagIssue): boolean => fixCovered(i, {
-    macros, bassMono, balanceDb, sourceFix, airRestore, trimStartSec, trimEndSec, fadeInSec, fadeOutSec,
+    macros, bassMono, balanceDb, sourceFix, airRestore, deshimmer, trimStartSec, trimEndSec, fadeInSec, fadeOutSec, rides,
   }, source.balanceOffsetDb);
 
   // Silence has no loudness to measure a ratio against.

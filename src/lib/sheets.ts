@@ -6,7 +6,7 @@ type State = ReturnType<typeof useStore.getState>;
 
 export const anySheetOpen = (s: State) =>
   s.paletteOpen || s.keysOpen || s.aboutOpen || s.albumOpen || !!s.masterItReport || s.matchOpen || s.repairOpen
-  || s.diagOpen || s.batchOpen || s.exportOpen;
+  || s.diagOpen || s.batchOpen || s.exportOpen || s.takesOpen;
 
 /**
  * Esc closes the sheet on top (the last one rendered), with the same guard
@@ -25,6 +25,7 @@ export function closeTopSheet(s: State): boolean {
   else if (s.diagOpen) s.openDiag(false);
   else if (s.batchOpen) { if (!s.batchRunning) s.openBatch(false); }
   else if (s.exportOpen) { if (s.exporting === null) s.openExport(false); }
+  else if (s.takesOpen) s.openTakes(false);
   else return false;
   return true;
 }

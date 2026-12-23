@@ -1,0 +1,217 @@
+/* ── TAKES: versions of one song, side by side ───────────────────────────
+   Rows on one time axis, each in a well of its own (dark in both themes, as
+   every wave is); beside them, what can be done for the one being heard. */
+.dialog.takes { width: 980px; }
+
+.tk-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px var(--space-3); }
+.tk-bar .grow, .tk-foot .grow { flex: 1; }
+.tk-bar .transport button { width: 46px; height: 30px; }
+.tk-bar .timecode { width: 132px; font-size: 18px; }
+.tk-bar .timecode .total { font-size: 11px; }
+.tk-bar .wseg button { height: 28px; padding: 0 12px; }
+
+/* As tall as the note and its card, whichever take is chosen: the sheet
+   doesn't jump as you go from one to the next. */
+.tk-main { display: grid; grid-template-columns: minmax(0, 1fr) 244px; gap: var(--space-5); min-height: 338px; }
+.tk-rows { position: relative; align-self: start; border-top: 1px solid var(--border-hairline); }
+
+/* one take */
+.take {
+  position: relative;
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) 152px 112px 18px;
+  align-items: center;
+  column-gap: 12px;
+  height: 66px;
+  padding-left: 12px;
+  border-bottom: 1px solid var(--border-hairline);
+  transition: background var(--dur-fast) var(--ease-mech);
+}
+.take:hover { background: var(--surface-inset); }
+.take.on::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px; background: var(--signal-500); }
+.tk-letter { height: 40px; font-size: 24px; text-align: left; }
+.take.killed .tk-letter, .take.killed .tk-says { color: var(--text-disabled); }
+
+.tk-track { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.tk-wave {
+  position: relative;
+  height: 38px;
+  overflow: hidden;
+  border: 1px solid var(--border-hairline);
+  background: var(--surface-well);
+  cursor: pointer;
+}
+.tk-wave canvas { display: block; width: 100%; height: 100%; }
+.tk-wave .loadbar { position: absolute; left: 0; right: 0; top: 50%; width: auto; max-width: none; margin: -1px 12px 0; }
+/* As wide as the wave, so a share of the song is the same share of it. */
+.tk-head { position: absolute; inset: 0; border-left: 1px solid var(--well-text); opacity: 0.4; pointer-events: none; }
+.take.on .tk-head { border-left-width: 2px; opacity: 1; }
+.tk-line {
+  display: flex;
+  gap: 10px;
+  height: 13px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 13px;
+  letter-spacing: 0.04em;
+  color: var(--text-spec);
+}
+.tk-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-body); }
+
+.tk-found { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tk-found .spec { font-size: 10px; letter-spacing: 0.1em; overflow: hidden; text-overflow: ellipsis; }
+.tk-says { font-family: var(--font-mono); font-size: 11px; line-height: 1.3; letter-spacing: 0.03em; }
+
+/* the stamps */
+.tk-stamp { position: relative; }
+.stamp {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 28px;
+  border: 1px solid var(--border-mid);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  transition: background var(--dur-fast) var(--ease-mech), color var(--dur-fast) var(--ease-mech), border-color var(--dur-fast) var(--ease-mech);
+}
+.stamp:hover:not(:disabled) { background: var(--surface-control); }
+.stamp:active:not(:disabled) { transform: translateY(var(--press-shift)); }
+.stamp.master { background: var(--signal-500); border-color: var(--signal-500); color: var(--graphite-950); }
+.stamp.master:hover:not(:disabled) { background: var(--signal-400); }
+.stamp.fix { border-color: var(--graphite-400); color: var(--text-body); }
+.stamp.back { border-color: var(--warn-500); color: var(--text-warn); }
+.stamp.killed { color: var(--text-spec); text-decoration: line-through; }
+.stamp.wait { border-style: dashed; font-weight: 400; color: var(--text-spec); cursor: default; }
+/* A stamp of your own. */
+.tk-mine {
+  position: absolute;
+  top: calc(100% + 1px);
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 11px;
+  letter-spacing: 0.06em;
+  color: var(--text-body);
+}
+.tk-mine::before { content: ''; width: 5px; height: 5px; background: currentColor; }
+
+.tk-x { width: 18px; height: 18px; font-family: var(--font-mono); font-size: 12px; line-height: 1; color: var(--text-spec); }
+.tk-x:hover { color: #fff; background: var(--fault-500); }
+
+/* Over the rows while files are held above them: nothing moves to make room. */
+.tk-drop {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--signal-500);
+  background: color-mix(in srgb, var(--surface-raised) 84%, transparent);
+}
+.tk-drop .spec { color: var(--text-accent); }
+
+/* beside the list */
+.tk-side { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.tk-side p { margin: 0; font-size: 13px; line-height: 1.45; }
+/* A note is paper, in both themes: something to hand over. */
+.tk-note {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: var(--space-4);
+  border: 1px solid var(--border-mid);
+  background: var(--paper);
+  color: var(--graphite-600);
+}
+.tk-notehead { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0.1em; }
+.tk-side .tk-direction {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--graphite-950);
+  user-select: text;
+  cursor: text;
+}
+.tk-copy {
+  height: 28px;
+  min-width: 76px;
+  padding: 0 14px;
+  background: var(--graphite-950);
+  color: var(--paper);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+.tk-copy:hover { background: var(--graphite-700); }
+.tk-copy:active { transform: translateY(var(--press-shift)); }
+.tk-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border-hairline);
+  background: var(--surface-inset);
+}
+.tk-card .spec { font-size: 10.5px; letter-spacing: 0.1em; }
+.tk-card p { color: var(--text-secondary); }
+.tk-fix { display: flex; flex-direction: column; font-family: var(--font-mono); font-size: 11px; line-height: 1.35; letter-spacing: 0.03em; color: var(--text-spec); }
+.tk-fix b { font-weight: 500; color: var(--text-body); }
+
+.tk-foot { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3) var(--space-4); }
+.tk-keys { flex: 1 1 380px; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; white-space: normal; font-size: 10px; letter-spacing: 0.06em; }
+.tk-keys kbd { margin-right: 2px; }
+.tk-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-left: auto; }
+
+/* before there are any */
+.tk-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+  padding: var(--space-6);
+  border: 1px dashed var(--border-mid);
+  background: var(--surface-inset);
+}
+.tk-empty.over { border-color: var(--signal-500); }
+.tk-empty .display { font-size: clamp(30px, 5vw, 52px); letter-spacing: -0.03em; }
+.tk-empty .display span { color: var(--signal-500); }
+.tk-empty p { margin: 0; max-width: 58ch; line-height: 1.55; color: var(--text-secondary); }
+
+/* Said, not shown. */
+.tk-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Six takes, the note and the keys on a 1060 × 700 window. */
+@media (max-height: 800px) {
+  .dialog.takes { gap: var(--space-3); padding: 20px var(--space-5); }
+  .take { height: 56px; }
+  .tk-wave { height: 30px; }
+}
+/* The note and the card go under the list, side by side. */
+@media (max-width: 920px) {
+  .tk-main { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); min-height: 0; }
+  .tk-side { flex-direction: row; align-items: flex-start; min-height: 190px; }
+  .tk-side > * { flex: 1; min-width: 0; }
+  .take { grid-template-columns: 24px minmax(0, 1fr) 146px 104px 18px; column-gap: 10px; }
+  .stamp { font-size: 10.5px; letter-spacing: 0.02em; }
+}
+
+/* ── its key in the title bar ────────────────────────────────────────────
+   Everything the bar says is 60 px longer with it: each part gives way that
+   much sooner (the widths it had are in app.css). On the start screen there
+   is room for all of it. */
+@media (max-width: 1076px) { .titlebar .wordmark .sub { display: none; } }
+@media (max-width: 928px) { .titlebar .rev { display: none; } }
+@media (max-width: 1220px) { .titlebar:has(.titlechip) .wordmark .sub { display: none; } }
+@media (max-width: 1070px) { .titlebar:has(.titlechip) .rev { display: none; } }
+@media (max-width: 870px) { .titlebar:has(.titlechip) :is(.chipword, .titlemenu kbd) { display: none; } }
+@media (max-width: 740px) { .titlebar .titlemenu kbd { display: none; } }

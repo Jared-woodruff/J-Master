@@ -1,10 +1,14 @@
 import { app, BrowserWindow, Menu, ipcMain, dialog, shell, screen } from 'electron';
-import { readFile, writeFile, appendFile, open, rename, unlink, access } from 'node:fs/promises';
+import { readFile, writeFile, appendFile, open, rename, unlink, access, mkdir } from 'node:fs/promises';
 import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 import { join, basename, extname, dirname, isAbsolute, resolve } from 'node:path';
 import { FolderMemory, isNetworkPath } from './folders';
 import { registerUpdates } from './updates';
 import { writeUnique, writeWhole } from './write';
+
+// Stems and recordings are laid over the song in three threads at once (what
+// plays, what is solved, the console itself): with this they read one copy.
+app.commandLine.appendSwitch('enable-features', 'SharedArrayBuffer');
 
 let win: BrowserWindow | null = null;
 /** A file handed to the app from outside (double-click, a second launch), until the window takes it. */
@@ -12,6 +16,9 @@ let pendingOpenPath: string | null = null;
 /** What the window says it is in the middle of (a render, a batch); null when it can close. */
 let busyWith: string | null = null;
 let closeConfirmed = false;
+
+// Recordings go to the user's Music folder. A test run's go where it says.
+if (!app.isPackaged && process.env.JMASTER_MUSIC) app.setPath('music', process.env.JMASTER_MUSIC);
 
 // ── paths the renderer may touch ─────────────────────────────────────────
 // Network (UNC) and device paths reach other machines, and Windows signs in
@@ -105,6 +112,25 @@ function saveWindowState(): void {
   } catch { /* a window that opens at the default size next time */ }
 }
 
+/**
+ * What the page may ask the system for: the microphone (SIT IN records with
+ * it), and to put a note on the clipboard (TAKES' COPY). No camera, no
+ * screen, nothing else, and nobody but the app's own window.
+ */
+function guardPermissions(contents: Electron.WebContents, devServer: boolean): void {
+  const may = (who: Electron.WebContents | null, permission: string, media: readonly string[]) => {
+    if (who !== contents) return false;
+    if (permission === 'media') return !media.includes('video');
+    // (The dev server's page talks to its own server.)
+    return permission === 'clipboard-sanitized-write' || (devServer && /^(loopback|local)-network/.test(permission));
+  };
+  contents.session.setPermissionRequestHandler((who, permission, callback, details) => {
+    callback(may(who, permission, (details as Electron.MediaAccessPermissionRequest).mediaTypes ?? []));
+  });
+  contents.session.setPermissionCheckHandler((who, permission, _origin, details) =>
+    may(who, permission, details.mediaType ? [details.mediaType] : []));
+}
+
 function createWindow(): void {
   const state = readWindowState();
   win = new BrowserWindow({
@@ -140,6 +166,7 @@ function createWindow(): void {
 
   // The dev server only ever serves an unpackaged build.
   const devUrl = app.isPackaged ? undefined : process.env.VITE_DEV_SERVER_URL;
+  guardPermissions(win.webContents, !!devUrl);
   if (devUrl) {
     void win.loadURL(devUrl);
     win.webContents.openDevTools({ mode: 'detach' });
@@ -423,15 +450,24 @@ ipcMain.handle('jmaster:saveFile', async (_e, defaultName: string, data: ArrayBu
   return res.filePath;
 });
 
-// Batch: pick many files (paths only; bytes are read lazily per item).
-ipcMain.handle('jmaster:pickFiles', async () => {
+/** What several files are picked for, and what the dialog says. */
+const PICKS: Record<string, string> = {
+  batch: 'Add tracks to batch',
+  releases: 'Add releases to the house sound',
+  takes: 'Add versions of one song',
+  stems: 'Add stems, or a take to lay on top',
+};
+
+// Picks many files (paths only; bytes are read lazily per item).
+ipcMain.handle('jmaster:pickFiles', async (_e, what: unknown) => {
   if (!win) return null;
+  const stems = what === 'stems';
   const res = await dialog.showOpenDialog(win, {
-    title: 'Add tracks to batch',
+    title: PICKS[String(what)] ?? PICKS.batch,
     defaultPath: folders.start('open'),
     properties: ['openFile', 'multiSelections'],
     filters: [
-      { name: 'Audio', extensions: AUDIO_EXTENSIONS },
+      { name: stems ? 'Audio, or a ZIP of it' : 'Audio', extensions: stems ? [...AUDIO_EXTENSIONS, 'zip'] : AUDIO_EXTENSIONS },
       { name: 'All files', extensions: ['*'] },
     ],
   });
@@ -465,6 +501,23 @@ ipcMain.handle('jmaster:saveFileTo', async (_e, dir: string, name: string, data:
   const full = await writeUnique(checkPath(dir), safeName(name), Buffer.from(data));
   savedHere.add(pathKey(full));
   return full;
+});
+
+// ── SIT IN: recordings, and the way to a microphone that Windows blocks ──
+const takesFolder = () => join(app.getPath('music'), 'J-Master Takes');
+
+/** A recording lands in the Music folder at once, before anything can go wrong with it. */
+ipcMain.handle('jmaster:saveTake', async (_e, name: string, data: ArrayBuffer) => {
+  const dir = takesFolder();
+  await mkdir(dir, { recursive: true });
+  const full = await writeUnique(dir, safeName(name), Buffer.from(data));
+  // (A Music folder may live on a server: this file, at least, is the app's own.)
+  grantPath(full);
+  return full;
+});
+
+ipcMain.on('jmaster:openMicSettings', () => {
+  if (process.platform === 'win32') void shell.openExternal('ms-settings:privacy-microphone');
 });
 
 // The update check, off until the person turns it on, and "Report a problem".
