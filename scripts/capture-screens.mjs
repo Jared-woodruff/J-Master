@@ -179,7 +179,12 @@ async function takes(sung) {
   await until(`document.querySelectorAll('.take').length === ${files.length} && !document.querySelector('.take .stamp.wait')`, 'the takes');
   await settle(app, 600);
   // (Which letter a take has is up to chance: that is the point of it.)
-  const letterOf = (what) => app.eval(`[...document.querySelectorAll('.take')].find((r) => r.textContent.includes(${JSON.stringify(what)}))?.querySelector('.tk-letter').textContent`);
+  const letterOf = async (what) => {
+    const rows = await app.eval(`[...document.querySelectorAll('.take')].map((r) => [r.textContent, r.querySelector('.tk-letter').textContent])`);
+    const row = rows.find(([says]) => says.includes(what));
+    if (!row) throw new Error(`no take says ${what}`);
+    return row[1];
+  };
   const press = async (letter) => { await app.key(letter.toLowerCase(), `Key${letter}`); await sleep(120); };
   await press(await letterOf('ALL 12 CHECKS')); await press('K');
   await press(await letterOf('FLAT TOPS')); await press('X');
