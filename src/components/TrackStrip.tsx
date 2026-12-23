@@ -1,4 +1,4 @@
-import { useStore } from '../state/store';
+import { useStore, matchOrigin } from '../state/store';
 import { bpmText, driftRange, mmss } from '../lib/tempo-text';
 import { lufsText } from '../lib/level-text';
 
@@ -25,6 +25,7 @@ export function TrackStrip() {
   const openExport = useStore((s) => s.openExport);
   const masterItBusy = useStore((s) => s.masterItBusy);
   const matchActive = useStore((s) => s.matchEqGains.length > 0);
+  const matchedTo = useStore((s) => matchOrigin(s.matchEqGains)?.name ?? null);
   const trimStartSec = useStore((s) => s.trimStartSec);
   const rescaleTempo = useStore((s) => s.rescaleTempo);
 
@@ -116,7 +117,8 @@ export function TrackStrip() {
           <button
             className={`btn btn-sm btn-toggle ${matchActive ? 'on' : ''}`} aria-pressed={matchActive}
             onClick={() => useStore.getState().openMatch(true)}
-            title="Match this master to a reference track you trust"
+            title={matchActive ? `Fitted to ${matchedTo ?? 'a reference'} · open to change it or take it off`
+              : 'Match this master to a reference track you trust, or to your own releases'}
           >
             MATCH
           </button>

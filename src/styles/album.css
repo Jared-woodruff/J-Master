@@ -1,0 +1,139 @@
+/* ── ALBUM: the record laid out, song by song ────────────────────────────
+   Everything but the list keeps its height: the list gives way and scrolls,
+   so the levels, the joins and the way out stay in view at any size. */
+.dialog.album {
+  width: 720px;
+  max-height: calc(100vh - 40px - 2 * var(--space-5));
+  gap: var(--space-3);
+}
+.dialog.album > * { flex: none; }
+.dialog.album > .alist, .dialog.album > .aoffer { flex: 0 1 auto; min-height: 104px; }
+
+/* the strip: every song to scale, orange where it lands, grey where it was */
+.astrip { border: 1px solid var(--border-hairline); background: var(--surface-well); }
+.astrip canvas { display: block; width: 100%; height: 56px; cursor: pointer; }
+.arun { margin-top: 6px; }
+
+/* the list */
+.alist, .aoffer { border: 1px solid var(--border-hairline); background: var(--surface-inset); }
+.alist { overflow-y: auto; overscroll-behavior: contain; }
+.alist.dragging { cursor: grabbing; user-select: none; }
+.arow {
+  display: grid;
+  grid-template-columns: 34px 14px minmax(0, 1fr) 38px 10px 50px 44px 110px;
+  align-items: center;
+  column-gap: 9px;
+  height: 34px;
+  padding: 0 10px;
+}
+.arow .num { text-align: right; font-variant-numeric: tabular-nums; }
+.ahead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 20px;
+  border-bottom: 1px solid var(--border-hairline);
+  background: var(--surface-inset);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--text-spec);
+}
+.agroup + .agroup > .arow { border-top: 1px solid var(--border-hairline); }
+.agroup { transition: background var(--dur-fast) var(--ease-mech); }
+.agroup:hover, .agroup.on { background: var(--surface-control); }
+.agroup.held { background: var(--surface-control); box-shadow: inset 2px 0 0 var(--signal-500); }
+
+.agrip { display: inline-flex; align-items: center; gap: 6px; height: 100%; cursor: grab; touch-action: none; }
+.agrip svg { flex: none; fill: var(--text-disabled); }
+.agrip:hover svg { fill: var(--text-body); }
+.agrip.locked { cursor: default; }
+.agrip.locked svg { visibility: hidden; }
+.alist.dragging .agrip { cursor: grabbing; }
+.ano { font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums; color: var(--text-spec); }
+.amove { display: flex; flex-direction: column; gap: 1px; }
+.amove button {
+  width: 14px;
+  height: 11px;
+  font-size: 7px;
+  line-height: 1;
+  color: var(--text-spec);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.amove button:hover:not([aria-disabled='true']) { color: var(--text-body); }
+.amove button[aria-disabled='true'] { opacity: 0.25; cursor: default; }
+.amove button:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: 1px; }
+.atrack { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.aname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.ain { font-size: 11px; color: var(--text-secondary); }
+.aarrow { font-family: var(--font-mono); font-size: 10px; color: var(--text-disabled); text-align: center; }
+.aland { font-size: 12px; font-weight: 600; color: var(--text-body); }
+.aland.warn { color: var(--text-warn); }
+.afault { grid-column: 4 / span 3; text-align: right; color: var(--fault-500); }
+.atrim { font-size: 11px; color: var(--text-spec); justify-content: flex-end; padding: 2px 0; }
+.atrim.on { color: var(--text-body); font-weight: 600; }
+.arow input.scrub-entry { width: 44px; height: 22px; font-size: 11px; }
+.dialog .arow input[type='text'] { width: 100%; height: 22px; padding: 0 6px; font-size: 10px; }
+
+/* between two rows */
+.ajoin { display: flex; align-items: center; gap: 9px; height: 24px; padding: 0 10px 0 13px; }
+.amark { flex: none; fill: var(--graphite-500); }
+.agroup:hover .amark { fill: var(--graphite-400); }
+.ajoin.own .amark { fill: var(--signal-500); }
+.ajoin .seg { height: 18px; margin-left: 28px; border-color: var(--border-hairline); }
+.ajoin .seg button { padding: 0 7px; font-size: 9.5px; letter-spacing: 0.06em; }
+.ajoin .seg button + button { border-left-color: var(--border-hairline); }
+.ajoin .scrub { min-width: 38px; font-size: 11px; color: var(--text-secondary); }
+.ajoin.own .scrub { color: var(--text-body); }
+.ajoin input.scrub-entry { width: 44px; height: 20px; font-size: 11px; }
+.ajoin:not(.own) .seg button.on { background: var(--surface-control); color: var(--text-secondary); }
+.anote { color: var(--text-warn); overflow: hidden; text-overflow: ellipsis; }
+.areset {
+  margin-left: auto;
+  padding: 0 6px;
+  height: 16px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  color: var(--text-spec);
+  border: 1px solid var(--border-hairline);
+}
+.areset:hover:not(:disabled) { color: var(--text-body); border-color: var(--border-mid); }
+
+/* an order on offer, in the list's place */
+.aoffer { display: flex; flex-direction: column; border-color: var(--signal-500); }
+.aofferhead { flex: none; padding: 7px 10px; border-bottom: 1px solid var(--border-hairline); color: var(--text-body); white-space: normal; }
+.aofferlist { flex: 0 1 auto; min-height: 0; margin: 0; padding: 0; list-style: none; overflow-y: auto; overscroll-behavior: contain; }
+.aofferlist li {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 0.8fr) 40px 52px minmax(0, 1.2fr);
+  align-items: center;
+  column-gap: 10px;
+  min-height: 28px;
+  padding: 3px 10px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+.aofferlist li:last-child { border-bottom: none; }
+.aofferlist li:hover { background: var(--surface-control); }
+.aofferlist .ano { color: var(--text-body); font-weight: 600; }
+.aenergy { display: block; height: 4px; background: var(--meter-track); }
+.aenergy i { display: block; height: 100%; background: var(--signal-500); }
+.awas { font-size: 10px; }
+.awas.moved { color: var(--text-body); }
+.areason { white-space: normal; line-height: 1.3; color: var(--text-secondary); }
+
+.aout input[type='text'] { height: 30px; }
+.afoot { gap: 8px; }
+.afoot .grow { flex: 1; }
+
+/* A low window: a thinner strip and closer rows leave the list its room. */
+@media (max-height: 680px) {
+  .dialog.album { padding: 14px var(--space-4); gap: 8px; }
+  .dialog.album > .alist, .dialog.album > .aoffer { min-height: 76px; }
+  .dialog.album .dtitle { font-size: 19px; }
+  .astrip canvas { height: 42px; }
+  .afoot .btn { height: 32px; }
+}
+@media (prefers-reduced-motion: reduce) { .agroup { transition: none; } }

@@ -1,0 +1,156 @@
+/* ── RIDE: a row over the wave, a strip under it, a fader beside them ── */
+.waverow { flex: 1; min-height: 0; display: flex; gap: var(--space-2); }
+.wavecol { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+
+/* RIDE's three parts need room under the wave: the console gives what it can,
+   and the wave itself never goes under a height you can read. */
+.workspace:has(.ridestrip.ridestrip.ridestrip) {
+  grid-template-rows: max-content minmax(max-content, 1fr) minmax(300px, max-content);
+}
+.wavecol:has(.ridestrip) .waveframe { min-height: 84px; }
+@media (max-width: 1060px) {
+  .workspace:has(.ridestrip.ridestrip.ridestrip) { grid-template-rows: max-content minmax(390px, 440px) max-content max-content; }
+}
+
+/* the row */
+.ridebar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px var(--space-3); flex: none; min-height: 28px; }
+.ridebar .wseg button { gap: 0; padding: 0 9px; }
+/* The lamp says a knob rides; the filled key, that it is the one on the strip. */
+.ridebar .wseg button[aria-pressed]::before { display: none; }
+.ridebar .wseg button.rides::before, .ridebar .wseg button.writing::before { display: block; margin-right: 6px; background: var(--signal-500); }
+.ridebar .wseg button.writing::before { animation: blink 700ms steps(2, jump-none) infinite; }
+.ridebar .wseg button.on { background: var(--fill-primary); color: var(--fill-primary-text); }
+.ridestatus { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: 0.06em; }
+.ridestatus.armed { color: var(--text-accent); }
+.ridetips { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; flex: 1 1 auto; min-width: 0; }
+.ridetips > .spec { color: var(--text-secondary); }
+.ridetip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--border-mid);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  transition: background var(--dur-fast) var(--ease-mech), color var(--dur-fast) var(--ease-mech), border-color var(--dur-fast) var(--ease-mech);
+}
+.ridetip b { font-weight: 600; color: var(--text-body); }
+.ridetip i { font-style: normal; color: var(--text-spec); margin-left: 7px; }
+.ridetip .lamp { width: 7px; height: 7px; background: transparent; border: 1px solid var(--graphite-500); }
+.ridetip.fault .lamp { background: var(--warn-500); border-color: var(--warn-500); }
+.ridetip.on { border-color: var(--signal-500); color: var(--text-body); }
+.ridetip.on .lamp { background: var(--signal-500); border-color: var(--signal-500); }
+.ridetip:hover { background: var(--surface-inset); color: var(--text-body); }
+.ridetip:active { transform: translateY(var(--press-shift)); }
+.rideclear { height: 26px; margin-left: auto; font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0.06em; }
+
+/* the strip */
+.ridestrip {
+  position: relative;
+  flex: 0 0 clamp(92px, 13vh, 150px);
+  border: 1px solid var(--border-hairline);
+  background: var(--surface-well);
+}
+.ridestrip canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: ns-resize; }
+
+/* the fader */
+.ridefader {
+  flex: 0 0 82px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 0;
+  border: 1px solid var(--border-hairline);
+  background: var(--surface-raised);
+  padding-bottom: 6px;
+}
+.rec {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: 34px;
+  flex: none;
+  border-bottom: 1px solid var(--border-hairline);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: var(--text-secondary);
+  transition: background var(--dur-fast) var(--ease-mech), color var(--dur-fast) var(--ease-mech);
+}
+.rec span { width: 11px; height: 11px; border: 1px solid var(--signal-500); }
+.rec:hover { background: var(--surface-inset); color: var(--text-body); }
+.rec:active { transform: translateY(var(--press-shift)); }
+.rec.on { color: var(--text-accent); }
+.rec.on span { background: var(--signal-500); }
+.rec.rolling { background: var(--fill-accent); color: #fff; }
+.rec.rolling span { background: #fff; border-color: #fff; animation: blink 900ms steps(2, jump-none) infinite; }
+.rtrack { position: relative; flex: 1; min-height: 60px; width: 100%; margin: 14px 0 12px; cursor: ns-resize; touch-action: none; }
+.rtrack > i { position: absolute; left: 50%; width: 22px; height: 1px; margin-left: -11px; background: var(--border-mid); }
+.rtrack > i.long { width: 40px; margin-left: -20px; background: var(--graphite-500); }
+.rslot { position: absolute; left: 50%; top: 0; bottom: 0; width: 6px; margin-left: -3px; background: var(--surface-well); border: 1px solid var(--border-mid); }
+.rfill { position: absolute; left: 50%; width: 4px; margin-left: -2px; background: var(--signal-500); }
+/* Paper white, like everything that is the hand. */
+.rcap {
+  position: absolute;
+  left: 50%;
+  width: 40px;
+  height: 18px;
+  margin: -9px 0 0 -20px;
+  background: var(--text-body);
+  border: 1px solid var(--surface-raised);
+}
+.rcap::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 2px; margin-top: -1px; background: var(--signal-500); }
+.rtrack.inert { cursor: default; }
+.rtrack.inert .rcap { background: var(--graphite-500); }
+.rtrack.inert .rcap::after { background: var(--surface-raised); }
+.rtrack.held .rcap { outline: 2px solid var(--signal-500); outline-offset: 1px; }
+.rtrack:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.rname { font-family: var(--font-mono); font-size: 10.5px; font-weight: 500; letter-spacing: 0.08em; color: var(--text-secondary); }
+.rval { font-family: var(--font-mono); font-size: 17px; font-weight: 600; line-height: 1.25; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.runder { font-size: 9.5px; letter-spacing: 0.02em; text-transform: none; line-height: 1.25; text-align: center; white-space: pre-line; max-width: 78px; }
+
+/* A knob that rides says so where its caption was. */
+.krides {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: auto;
+  color: var(--text-accent);
+  cursor: pointer;
+}
+.krides .lamp { width: 5px; height: 5px; background: var(--signal-500); }
+.krides:hover { color: var(--text-body); }
+.krides.writing .lamp { animation: blink 700ms steps(2, jump-none) infinite; }
+/* Where a small console has no captions, the lamp alone stands by the knob's name. */
+@container (max-width: 800px) {
+  .knobcell .kcaption.krides { display: inline-flex; position: absolute; top: 28px; right: 1px; padding: 5px; font-size: 0; gap: 0; }
+}
+/* The motor: quick enough to keep up with the song. */
+.knob-svg.riding .knob-hand { transition: transform 70ms linear; }
+.knob-svg.riding .knob-ring line { transition: none; }
+/* RIDE in the wave's own header: shut, with rides in play, its lamp stays lit. */
+.wseg button.inplay::before { background: var(--signal-500); }
+
+/* A narrow row: tighter keys, and a suggestion says what it does; what it
+   found is on the strip, and in its tooltip. */
+@container wave (max-width: 980px) {
+  .ridebar .wseg button { padding: 0 6px; }
+}
+@container wave (max-width: 850px) {
+  .ridebar { gap: 6px var(--space-2); }
+  .tipword, .tipfound { display: none; }
+  .ridebar .wseg button { padding: 0 5px; letter-spacing: 0.02em; }
+  /* What REC is doing is worth a second line. */
+  .ridestatus { min-width: 150px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 1.25; letter-spacing: 0.02em; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ridebar .wseg button.writing::before, .rec.rolling span, .krides.writing .lamp { animation: none; }
+}

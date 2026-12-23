@@ -110,7 +110,11 @@ export async function boot(opts: { blob?: string } = {}): Promise<Booted> {
   engine.requestTempo = () => Promise.resolve(tempo.value);
   engine.requestSourceProfile = async () => ({ bands: new Float32Array(30), lufs: -12, sideRatioDb: -10 });
   engine.profileBuffers = async () => ({ bands: new Float32Array(30).fill(1), lufs: -9, sideRatioDb: -8 });
-  engine.updateParams = (p: any) => { engine.__params = p; };
+  engine.songOf = async () => ({ bpm: 120, firstBarSec: 0, confidence: 1, sections: [], drift: null, measures: null });
+  engine.updateParams = (p: any, held = false) => { engine.__params = p; engine.__held = held; };
+  // What the speakers are at, as far as the console asks: tests move it.
+  engine.__heard = 0;
+  engine.heardSec = () => engine.__heard;
   engine.scheduleProcessedPreview = () => undefined;
   engine.releasePreview = () => undefined;
   engine.setClickBeats = () => undefined;
@@ -151,6 +155,27 @@ export async function boot(opts: { blob?: string } = {}): Promise<Booted> {
       },
     };
   };
+
+  // SIT IN: stems lie where they are, takes are worked in at once, and no
+  // microphone is ever opened. (What the engine keeps as layers is its own.)
+  const drawn = () => ({ spb: 512, mins: new Float32Array(1), maxs: new Float32Array(1) });
+  engine.fitStems = async (stems: any[], as?: any[]) => {
+    await sleep(2);
+    return {
+      fit: {
+        layers: stems, laid: as ?? stems.map(() => ({ lag: 0, gain: 1 })), inSong: stems.map(() => true), whole: stems.map(() => false),
+        lag: 0, alike: 1, restDb: -30,
+      },
+      waves: stems.map(drawn),
+    };
+  };
+  engine.restWave = async () => drawn();
+  engine.sitTake = async (take: any) => { await sleep(2); return { layer: { ...take }, wave: drawn(), gainDb: 0 }; };
+  engine.inputs = async () => [{ id: 'mic', label: 'Test microphone' }];
+  engine.openInput = async (id: string | null) => ({ id: id ?? 'mic', label: 'Test microphone', latencySec: 0.01 });
+  engine.closeInput = () => undefined;
+  engine.record = async () => null;
+  engine.checkTiming = async () => null;
 
   const useStore = mod.useStore;
   return {

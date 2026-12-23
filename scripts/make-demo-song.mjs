@@ -9,9 +9,28 @@
 //
 // --drift speeds the finished cue up after 0:20 (4.5% by the end, like a
 // generated extension running away), for showing drift detection.
+// --dull takes some of the top end off the second drop, as long generated
+// songs lose theirs, for showing what RIDE suggests.
+// --voice adds a singer. --stems writes the song's parts beside it, one file
+// each and dry: the room they share is in the song alone, as something
+// always is that a generator's stems leave out.
+// --you writes a second voice by itself, for the made-up microphone that
+// SIT IN's pictures record from.
 //
-// Usage: node scripts/make-demo-song.mjs [out.wav] [--drift]
-import { writeFileSync } from 'node:fs';
+// Usage: node scripts/make-demo-song.mjs [out.wav] [--drift] [--dull]
+//        [--voice] [--stems <folder>] [--you <out.wav>]
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const asked = { out: 'midnight-static.wav', drift: false, dull: false, voice: false, stems: null, you: null };
+for (let i = 2, args = process.argv; i < args.length; i++) {
+  if (args[i] === '--drift') asked.drift = true;
+  else if (args[i] === '--dull') asked.dull = true;
+  else if (args[i] === '--voice') asked.voice = true;
+  else if (args[i] === '--stems') asked.stems = args[++i];
+  else if (args[i] === '--you') asked.you = args[++i];
+  else asked.out = args[i];
+}
 
 const SR = 44100;
 const BPM = 110;
@@ -20,9 +39,15 @@ const BAR = 4 * BEAT;
 const BARS = 36;
 const DUR = BARS * BAR + 0.25;
 const N = Math.ceil(DUR * SR);
-const L = new Float64Array(N);
-const R = new Float64Array(N);
-const SEND = new Float64Array(N); // mono reverb send
+
+// The song's parts, each with its own mono reverb send. What is played goes
+// into the one that is on.
+const PARTS = new Map();
+let L, R, SEND;
+function part(name) {
+  if (!PARTS.has(name)) PARTS.set(name, { l: new Float64Array(N), r: new Float64Array(N), send: new Float64Array(N) });
+  ({ l: L, r: R, send: SEND } = PARTS.get(name));
+}
 
 // Arrangement, in bars.
 const DROP1 = 8, BREAK = 16, DROP2 = 24, OUTRO = 32;
@@ -112,6 +137,7 @@ const chordAt = (bar) => CHORDS[Math.floor(bar) % 4];
 const duck = (t, bar) => (inDrop(bar) ? 1 - 0.55 * Math.exp(-(t % BEAT) / 0.11) : 1);
 
 // ── pads: three detuned saws per chord tone, spread across the field ──
+part('Synth');
 {
   const voices = [];
   for (let n = 0; n < 4; n++) {
@@ -140,6 +166,7 @@ const duck = (t, bar) => (inDrop(bar) ? 1 - 0.55 * Math.exp(-(t % BEAT) / 0.11) 
 }
 
 // ── bass: sub everywhere, pumped saw eighths in the drops ─────────────
+part('Bass');
 {
   const osc = saw();
   const f = svf();
@@ -165,6 +192,7 @@ const duck = (t, bar) => (inDrop(bar) ? 1 - 0.55 * Math.exp(-(t % BEAT) / 0.11) 
 }
 
 // ── arp: plucked saw/square through a ping-pong delay ─────────────────
+part('Synth');
 {
   const PATTERN = [0, 1, 2, 3, 2, 1, 3, 2];
   const osc = saw();
@@ -203,6 +231,7 @@ const duck = (t, bar) => (inDrop(bar) ? 1 - 0.55 * Math.exp(-(t % BEAT) / 0.11) 
 }
 
 // ── drums and effects ─────────────────────────────────────────────────
+part('Drums');
 function kick(t0, gain = 1) {
   let ph = 0;
   const i0 = Math.round(t0 * SR);
@@ -272,8 +301,60 @@ for (let bar = 0; bar < BARS; bar++) {
 crash(DROP1 * BAR);
 crash(DROP2 * BAR);
 
+// ── a singer: a buzz with vibrato through the resonances of a mouth ───
+// Eight bars, in beats: when, how long, the note, the vowel.
+const LINE = [
+  [0.5, 1, -9, 'a'], [1.5, 0.5, -6, 'e'], [2, 1.5, -9, 'o'], [4, 1.5, -13, 'a'], [5.5, 0.5, -16, 'e'], [6, 1.4, -13, 'o'],
+  [8, 2, -9, 'a'], [10.5, 0.5, -11, 'i'], [11, 0.7, -13, 'e'], [12, 2.4, -11, 'o'], [14.5, 0.9, -14, 'u'],
+  [16, 0.5, -9, 'a'], [16.5, 0.5, -6, 'e'], [17, 2, -4, 'a'], [20, 1, -4, 'i'], [21, 1, -6, 'e'], [22, 1.4, -9, 'a'],
+  [24, 1.5, -6, 'o'], [25.5, 0.5, -9, 'e'], [26, 1.5, -9, 'a'], [28, 3, -11, 'o'],
+];
+// Each vowel's first resonances: Hz, how wide, how loud.
+const VOWELS = {
+  a: [[800, 80, 1], [1150, 90, 0.5], [2900, 140, 0.12], [3900, 180, 0.07]],
+  e: [[430, 90, 0.62], [1900, 100, 0.3], [2600, 140, 0.16], [3500, 180, 0.08]],
+  i: [[300, 90, 0.5], [2100, 100, 0.24], [2900, 140, 0.18], [3700, 180, 0.09]],
+  o: [[450, 70, 1], [820, 80, 0.45], [2700, 140, 0.05], [3600, 180, 0.03]],
+  u: [[340, 60, 1], [720, 80, 0.3], [2600, 140, 0.03], [3500, 180, 0.02]],
+};
+const SCALE = [-16, -14, -13, -11, -9, -8, -6, -4, -2, -1, 1];
+function sing(bars, higher, put) {
+  // (Dice of its own: the rest of the song must not hear whether anybody sings.)
+  let s2 = 0x1f123bb5 + higher;
+  const noise = () => { s2 ^= s2 << 13; s2 ^= s2 >>> 17; s2 ^= s2 << 5; return ((s2 >>> 0) / 4294967296) * 2 - 1; };
+  const bank = [0, 1, 2, 3].map(() => svf()), breath = svf();
+  let ph = 0, pitch = null, level = 0;
+  for (const bar of bars) {
+    for (const [beat, beats, semis, vowel] of LINE) {
+      const from = Math.round((bar * 4 + beat) * BEAT * SR), n = Math.round(beats * BEAT * SR), tail = Math.round(0.16 * SR);
+      const note = SCALE[SCALE.indexOf(semis) + higher];
+      if (pitch === null || level < 0.01) pitch = note - 0.6;
+      const loud = 0.75 + 0.25 * Math.sin(beat * 1.7 + bar);
+      for (let i = 0; i < n + tail && from + i < N; i++) {
+        const t = i / SR, next = LINE.some(([b]) => b * BEAT * SR === beat * BEAT * SR + n);
+        if (i >= n && next) break;                       // the next note carries on from here
+        pitch += (note - pitch) * 0.0009;
+        // Every syllable starts on a consonant, comes up, and sinks as the breath goes.
+        const breathed = loud * (0.5 + 0.5 * Math.exp(-t / 0.42)) * (1 - 0.75 * Math.exp(-t / 0.028));
+        level += ((i < n ? breathed : 0) - level) * (i < n ? 0.0016 : 0.0006);
+        const f = hz(pitch + 0.28 * Math.min(1, Math.max(0, t - 0.2) / 0.3) * Math.sin(2 * Math.PI * 5.4 * t));
+        ph += f / SR; if (ph >= 1) ph -= 1;
+        const buzz = 2 * ph - 1 - blep(ph, f / SR) + noise() * 0.05;
+        let v = breath(noise(), 5200, 0.7, 'hp') * 0.012 * (1 + 3 * Math.exp(-t / 0.05));
+        VOWELS[vowel].forEach(([hzOf, wide, g], k) => { v += bank[k](buzz, hzOf, hzOf / wide, 'bp') * g * 0.16; });
+        put(from + i, v * level);
+      }
+    }
+  }
+}
+if (asked.voice) {
+  part('Vocals');
+  sing([DROP1, BREAK, DROP2], 0, (i, v) => { v *= 0.86 * play(i / SR); L[i] += v; R[i] += v; SEND[i] += v * 0.7; });
+}
+
 // ── stereo reverb on the send (Freeverb topology, spread right channel) ──
-{
+for (const p of PARTS.values()) {
+  p.dry = asked.stems ? [p.l.slice(), p.r.slice()] : [];
   const COMBS = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
   const APS = [556, 441, 341, 225];
   const make = (spread) => ({
@@ -281,9 +362,9 @@ crash(DROP2 * BAR);
     aps: APS.map((n) => ({ buf: new Float64Array(n + spread), i: 0 })),
   });
   const chans = [make(0), make(23)];
-  const out = [L, R];
+  const out = [p.l, p.r];
   for (let i = 0; i < N; i++) {
-    const x = SEND[i] * 0.015;
+    const x = p.send[i] * 0.015;
     chans.forEach((c, ch) => {
       let y = 0;
       for (const cb of c.combs) {
@@ -304,18 +385,34 @@ crash(DROP2 * BAR);
   }
 }
 
+if (asked.dull) {
+  const from = Math.round(DROP2 * BAR * SR), to = Math.round(OUTRO * BAR * SR), pole = 1 - Math.exp((-2 * Math.PI * 4500) / SR);
+  for (const p of PARTS.values()) {
+    for (const x of [p.l, p.r, ...p.dry]) {
+      let low = 0, amount = 0;
+      for (let i = 0; i < N; i++) {
+        low += (x[i] - low) * pole;
+        amount += ((i >= from && i < to ? 0.45 : 0) - amount) * 0.001;
+        x[i] -= (x[i] - low) * amount;
+      }
+    }
+  }
+}
+
+const mixL = new Float64Array(N), mixR = new Float64Array(N);
+for (const p of PARTS.values()) for (let i = 0; i < N; i++) { mixL[i] += p.l[i]; mixR[i] += p.r[i]; }
+
 // Optional drift: variable-speed playback, steady to 0:20 and then speeding
 // up evenly to +4.5% at the end (tempo and pitch move together).
-let outL = L, outR = R;
-const drift = process.argv.includes('--drift');
-if (drift) {
+let outL = mixL, outR = mixR;
+if (asked.drift) {
   const HOLD = 20 * SR;
   const rate = (x) => (x < HOLD ? 1 : 1 + (0.045 * (x - HOLD)) / (N - HOLD));
   const l = [], r = [];
   for (let x = 0; x + 1 < N; x += rate(x)) {
     const j = Math.floor(x), u = x - j;
-    l.push(L[j] + (L[j + 1] - L[j]) * u);
-    r.push(R[j] + (R[j + 1] - R[j]) * u);
+    l.push(mixL[j] + (mixL[j + 1] - mixL[j]) * u);
+    r.push(mixR[j] + (mixR[j + 1] - mixR[j]) * u);
   }
   outL = Float64Array.from(l);
   outR = Float64Array.from(r);
@@ -326,17 +423,33 @@ const M = outL.length;
 let peak = 0;
 for (let i = 0; i < M; i++) peak = Math.max(peak, Math.abs(outL[i]), Math.abs(outR[i]));
 const norm = 10 ** (-1 / 20) / peak;
-const buf = Buffer.alloc(44 + M * 4);
-buf.write('RIFF', 0); buf.writeUInt32LE(36 + M * 4, 4); buf.write('WAVE', 8);
-buf.write('fmt ', 12); buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20);
-buf.writeUInt16LE(2, 22); buf.writeUInt32LE(SR, 24); buf.writeUInt32LE(SR * 4, 28);
-buf.writeUInt16LE(4, 32); buf.writeUInt16LE(16, 34);
-buf.write('data', 36); buf.writeUInt32LE(M * 4, 40);
-let off = 44;
-for (let i = 0; i < M; i++) {
-  buf.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(outL[i] * norm * 32767))), off); off += 2;
-  buf.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(outR[i] * norm * 32767))), off); off += 2;
+function wav(path, sides, gain) {
+  const ch = sides.length, n = sides[0].length, size = n * ch * 2;
+  const buf = Buffer.alloc(44 + size);
+  buf.write('RIFF', 0); buf.writeUInt32LE(36 + size, 4); buf.write('WAVE', 8);
+  buf.write('fmt ', 12); buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(ch, 22); buf.writeUInt32LE(SR, 24); buf.writeUInt32LE(SR * ch * 2, 28);
+  buf.writeUInt16LE(ch * 2, 32); buf.writeUInt16LE(16, 34);
+  buf.write('data', 36); buf.writeUInt32LE(size, 40);
+  let off = 44;
+  for (let i = 0; i < n; i++) {
+    for (const x of sides) { buf.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(x[i] * gain * 32767))), off); off += 2; }
+  }
+  writeFileSync(path, buf);
 }
-const out = process.argv.slice(2).find((a) => !a.startsWith('--')) ?? 'midnight-static.wav';
-writeFileSync(out, buf);
-console.log(`wrote ${out}: ${(M / SR).toFixed(1)} s stereo 44.1k/16 at ${BPM} BPM${drift ? ', drifting to +4.5% from 0:20' : ''}`);
+wav(asked.out, [outL, outR], norm);
+console.log(`wrote ${asked.out}: ${(M / SR).toFixed(1)} s stereo 44.1k/16 at ${BPM} BPM${asked.drift ? ', drifting to +4.5% from 0:20' : ''}`);
+
+if (asked.stems) {
+  if (asked.drift) throw new Error('the stems are the steady song’s: leave --drift out');
+  mkdirSync(asked.stems, { recursive: true });
+  for (const [name, p] of PARTS) wav(join(asked.stems, `${name}.wav`), p.dry, norm);
+  console.log(`wrote its stems: ${[...PARTS.keys()].join(', ')}`);
+}
+if (asked.you) {
+  // Eight bars of the higher voice, over and over: a microphone starts wherever it starts.
+  const n = Math.round(8 * BAR * SR), x = new Float64Array(n);
+  sing([0], 2, (i, v) => { if (i < n) x[i] += v; });
+  wav(asked.you, [x], 0.5 / x.reduce((m, v) => Math.max(m, Math.abs(v)), 1e-9));
+  console.log(`wrote ${asked.you}: a voice of its own`);
+}

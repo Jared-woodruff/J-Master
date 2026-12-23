@@ -1,24 +1,26 @@
 // Records the README's animated GIFs by driving the built app with real
 // input (see scripts/lib/drive-app.mjs): a file dropped in from outside the
 // window, clicks, a knob drag, typing, and a cover image dropped on EXPORT.
-// Nothing is ever rendered or saved; the export scene stops at hovering the
-// RENDER button.
+// No master is ever rendered or saved; the export scene stops at hovering
+// the RENDER button. SIT IN records from a microphone Chromium makes up,
+// which plays a voice from a file, and its take goes to a temporary folder:
+// your own microphone and your Music folder are never touched.
 //
 // Prereqs: `npm run build`, and ffmpeg on PATH.
 // Usage:   node scripts/capture-media.mjs [scene ...]
-//          scenes: drop split monitor presets palette trim auto export repair
-//          (default: all)
+//          scenes: drop split monitor presets palette trim auto export ride
+//          sitin repair (default: all)
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
+import { demoSong } from './lib/demo-songs.mjs';
 import { launchApp, settle, sleep, waitForAnalysis } from './lib/drive-app.mjs';
 
 const OUT = 'docs/media';
 mkdirSync(OUT, { recursive: true });
 const work = mkdtempSync(join(tmpdir(), 'jmaster-capture-'));
-const song = join(work, 'midnight-static.wav');
-execFileSync(process.execPath, ['scripts/make-demo-song.mjs', song], { stdio: 'inherit' });
+const song = await demoSong(join(work, 'midnight-static.wav'));
 const wanted = new Set(process.argv.slice(2));
 const want = (name) => wanted.size === 0 || wanted.has(name);
 
@@ -54,7 +56,35 @@ const pad = (b, m = 10, app) => {
   return { x, y, width: Math.min(app.width - x, b.width + 2 * m), height: Math.min(app.height - y, b.height + 2 * m) };
 };
 
-const app = await launchApp({ width: 1440, height: 900 });
+const you = join(work, 'you.wav');
+process.env.JMASTER_MUSIC = work;
+const app = await launchApp({
+  width: 1440, height: 900,
+  args: ['--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${you}`],
+});
+/** Waits until something is so in the page (`st()` is the store, `eng` the engine). */
+const until = (test, what) => app.eval(`(async () => { const st = () => window.__jmaster.store.getState(), eng = window.__jmaster.engine;
+  for (let i = 0; i < 1200; i++) { if (${test}) return; await new Promise((r) => setTimeout(r, 50)); }
+  throw new Error(${JSON.stringify(`never: ${what}`)}); })()`);
+/** No focus ring around what was clicked last: a mouse leaves none, and keys pressed after it would. */
+const unfocus = () => app.eval('(document.activeElement?.blur(), 1)');
+/** Opens another song in place of the one that's there, with nothing on top of it. */
+const open = async (path) => {
+  const wave = await app.box('.waveframe');
+  await app.store('((window.__before = st().source), 1)');
+  await app.dropFiles([path], wave.x, wave.y, { ms: 200 });
+  await until('st().source && st().source !== window.__before && st().tempo', basename(path));
+  await app.store(`(st().openDiag(false), st().toasts.forEach((t) => st().dismissToast(t.id)), 1)`);
+};
+/** Several recordings as one, what was waited for between them left out. */
+const joined = (...takes) => {
+  const all = [];
+  for (const frames of takes) {
+    const shift = all.length ? all.at(-1).t + 0.35 - frames[0].t : 0;
+    all.push(...frames.map((f) => ({ ...f, t: f.t + shift })));
+  }
+  return all;
+};
 try {
   // Artwork for the export scene, drawn in the page with the app's own fonts.
   const cover = join(work, 'midnight-static-cover.png');
@@ -110,7 +140,7 @@ try {
     await sleep(250);
     await app.clickOn('Play', '.transport', { ms: 650 });
     await sleep(200);
-    await app.move(wf.left + wf.width * 0.62, wf.top + wf.height + 60, 900);
+    await app.move(wf.left + wf.width * 0.62, wf.top + wf.height * 0.3, 900);
     await sleep(3000);
     encodeGif(await stop(), 'drop', { crop: { x: 0, y: 0, width: app.width, height: app.height }, fps: 10, maxWidth: 1000, hold: 0.1 });
   } else {
@@ -148,6 +178,9 @@ try {
 
   // ── 3. monitor: vectorscope, mono fold-down, platform loudness ─────
   if (want('monitor')) {
+    // At -11 LUFS: a master at -14 gives NORM nothing to turn down.
+    await app.store(`(st().applyPreset('synthwave'), 1)`);
+    await masterReady();
     await app.store(`(st().seekSec(36.2), st().togglePlay(), 1)`);
     await sleep(600);
     const panel = await app.box('.panel-meters');
@@ -160,7 +193,8 @@ try {
     await app.clickOn('ST', '.panel-meters');
     await sleep(900);
     await app.clickOn('SPOTIFY', '.panel-meters');
-    await app.move(panel.left + panel.width * 0.8, panel.top + panel.height * 0.46, 600);
+    // (Out of the picture: over the meters it would open one of their tooltips.)
+    await app.move(panel.left - 120, panel.top + panel.height * 0.3, 600);
     await sleep(1900);
     encodeGif(await stop(), 'monitor', { crop: pad(panel, 8, app), fps: 15, hold: 0.1 });
     await app.store(`(st().togglePlay(), st().setNormPreview(null), 1)`);
@@ -186,7 +220,7 @@ try {
     await app.type('MIDNIGHT MASTER');
     await sleep(300);
     await app.key('Enter');
-    await app.move(desk.left + desk.width * 0.5, desk.top + desk.height * 0.6, 700);
+    await app.move(desk.left + desk.width * 0.5, desk.top - 80, 700);
     await sleep(1600);
     const x = rack.left - 8, y = Math.min(rack.top, desk.top) - 8;
     const crop = { x, y, width: desk.left + desk.width - x + 8, height: Math.max(rack.top + rack.height, desk.top + desk.height) - y + 8 };
@@ -215,7 +249,7 @@ try {
     await app.type('club', 75);
     await sleep(700);
     await app.key('Enter', 'Enter');
-    await app.move(app.width * 0.62, app.height * 0.86, 600);
+    await app.move(app.width * 0.6, 8, 600);
     await masterReady();
     await sleep(1500);
     const deck = await app.box('.panel-console');
@@ -304,11 +338,110 @@ try {
     await app.store(`(st().openExport(false), 1)`);
   }
 
+  // The scenes from here on load songs of their own.
+
+  // ── ride: a pass written by hand, then played back by the fader ────
+  if (want('ride')) {
+    mkdirSync(join(work, 'ride'));
+    await open(await demoSong(join(work, 'ride', 'midnight-static.wav'), '--dull'));
+    await app.store(`(st().applyPreset('synthwave'), st().setProcessedView(true), st().setOutSplit(true), st().openRide(true), st().setRideLane('level'), 1)`);
+    await masterReady();
+    // Closer in, around the way into the last peak.
+    const wave = await app.box('.waveframe canvas');
+    await app.wheel(wave.left + wave.width * 0.72, wave.y, -100, 3);
+    await settle(app, 800);
+    await app.hideCursor();
+    const at = async (sec) => app.store(`(st().seekSec(${sec}), 1)`);
+    await at(47);
+    await sleep(500);
+    const fader = await app.box('.ridefader .rtrack');
+    const hand = async (type, y, buttons) => app.send('Input.dispatchMouseEvent', { type, x: fader.x, y, button: 'left', buttons, clickCount: 1 });
+    const zero = fader.top + fader.height * 0.5, dB = fader.height / 12;
+    const stop = await app.record();
+    await sleep(700);
+    await app.clickOn('REC', '.ridefader', { ms: 800 });
+    await unfocus();
+    await sleep(250);
+    await app.key(' ', 'Space');
+    await app.move(fader.x, zero, 500);
+    await hand('mousePressed', zero, 1);
+    await app.move(fader.x, zero + 3 * dB, 1100, 1);
+    // Up again for the drop at 52.4 s.
+    await until('eng.heardSec(true) > 51.7', 'the drop');
+    await app.move(fader.x, zero - 1.5 * dB, 650, 1);
+    await until('eng.heardSec(true) > 55.2', 'the pass');
+    await hand('mouseReleased', zero - 1.5 * dB, 0);
+    await app.key(' ', 'Space');
+    // What was written, played back: the fader moves by itself.
+    await app.clickOn('REC', '.ridefader', { ms: 300 });
+    await unfocus();
+    await at(47.6);
+    await app.key(' ', 'Space');
+    await app.move(fader.left - 160, fader.top + fader.height + 90, 700);
+    await until('eng.heardSec(true) > 54', 'the playback');
+    // And what the song itself suggests, laid with a click.
+    await app.clickOn('LAST PEAK DULL*', '.ridetips', { ms: 700 });
+    await unfocus();
+    await app.move(fader.left - 200, fader.top + fader.height + 90, 800);
+    await sleep(2000);
+    const top = await app.box('.wave-controls'), desk = await app.box('.ridefader');
+    encodeGif(await stop(), 'ride', { crop: { x: 0, y: top.top - 8, width: desk.left + desk.width + 16, height: desk.top + desk.height + 16 - top.top }, fps: 15, maxWidth: 1000, hold: 0.1 });
+    await app.store(`(st().togglePlay(), st().openRide(false), 1)`);
+  }
+
+  // ── sitin: its stems get faders, the singer goes, and you come in ──
+  if (want('sitin')) {
+    mkdirSync(join(work, 'sung'));
+    const sung = await demoSong(join(work, 'sung', 'midnight-static.wav'), '--voice', '--stems', join(work, 'sung', 'stems'), '--you', you);
+    const stems = ['Vocals', 'Drums', 'Bass', 'Synth'].map((n) => join(work, 'sung', 'stems', `${n}.wav`));
+    await open(sung);
+    // Room for every lane.
+    await app.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1040, deviceScaleFactor: app.scale, mobile: false });
+    await app.store(`(st().applyPreset('synthwave'), st().setProcessedView(true), st().setOutSplit(true), st().openDesk(true), 1)`);
+    await app.store('st().openMic()');
+    // Chromium calls what it makes up by a name of its own.
+    await until('st().deskInput && st().deskInputs.length > 0', 'the microphone');
+    await app.store(`(window.__jmaster.store.setState({ deskInput: { ...st().deskInput, label: 'Microphone' }, deskInputs: st().deskInputs.map((x) => ({ ...x, label: 'Microphone' })) }), 1)`);
+    await masterReady();
+    const wave = await app.box('.waveframe canvas');
+    await app.wheel(wave.left + wave.width * 0.2, wave.y, -100, 3);
+    await settle(app, 800);
+    await app.store(`(st().seekSec(17.5), 1)`);
+    const crop = async () => {
+      const top = await app.box('.wave-controls'), desk = await app.box('.desk');
+      return { x: 0, y: top.top - 8, width: desk.left + desk.width + 16, height: desk.top + desk.height + 10 - top.top + 8 };
+    };
+    const first = await app.record();
+    await sleep(400);
+    await app.dropFiles(stems, wave.left + wave.width * 0.42, wave.top + wave.height * 0.8, { card: '<span class="ic">WAV</span>4 stems<span class="badge">+ COPY</span>', ms: 1500 });
+    await sleep(500);
+    const dropped = await first();
+    await until('!st().deskReading && st().deskStems.length === 4 && !!st().deskWaves.rest', 'the stems');
+    await app.store(`(st().toasts.forEach((t) => st().dismissToast(t.id)), 1)`);
+    await masterReady();
+    await sleep(400);
+    const second = await app.record();
+    await sleep(900);
+    await app.clickOn('INSTRUMENTAL', '.desk', { ms: 800 });
+    await sleep(700);
+    await app.clickOn('REC', '.deskrec', { ms: 700 });
+    await unfocus();
+    await app.move(wave.left + wave.width * 0.9, 1000, 900);
+    await until('st().deskRolling && eng.heardSec(true) > 24.4', 'the take');
+    await app.key(' ', 'Space');
+    await until(`st().deskTakes.length > 0 && st().deskTakes.every((t) => t.status === 'ready')`, 'the take, worked in');
+    await sleep(900);
+    // And there it is, in the song.
+    await app.key(' ', 'Space');
+    await until('eng.heardSec(true) > 21.4', 'the take, played back');
+    encodeGif(joined(dropped, await second()), 'sit-in', { crop: await crop(), fps: 15, maxWidth: 1000, hold: 0.1 });
+    await app.store(`(st().togglePlay(), st().closeMic(), st().openDesk(false), 1)`);
+    await app.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: app.scale, mobile: false });
+  }
+
   // ── 7. repair: an extended take that drifts, stretched steady ──────
-  // Last, since it loads a track of its own.
   if (want('repair')) {
-    const extended = join(work, 'midnight-static (extended).wav');
-    execFileSync(process.execPath, ['scripts/make-demo-song.mjs', extended, '--drift'], { stdio: 'inherit' });
+    const extended = await demoSong(join(work, 'midnight-static (extended).wav'), '--drift');
     const wave = await app.box('.waveframe');
     await app.dropFiles([extended], wave.x, wave.y, { ms: 200 });
     await app.eval(`(async () => { const st = () => window.__jmaster.store.getState();

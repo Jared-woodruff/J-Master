@@ -20,8 +20,14 @@ import { renderMaster, keptAudio } from './master';
 import { fft } from '../dsp/fft';
 import { resample } from '../dsp/resample';
 import { analyzeTempo, type TempoCurve } from '../analysis/tempo';
+import { measureTrack } from '../analysis/measures';
 import { analyzeSource, countClippedRuns, monoSign } from '../analysis/source-checks';
 import { repairDrift } from '../analysis/repair';
+import { findShimmer, measureShimmer } from '../analysis/shimmer';
+import { heardByShimmer, mixdown, mixFor, packLayer, SHIMMER, type Layer } from '../layers';
+import { fitStems, laneWave, layAs, restWave, type Laid, type LaneWave, type StemFit } from '../analysis/stem-fit';
+import { sitIn, type SitOptions } from '../dsp/sit';
+import { STEM } from '../../lib/desk';
 
 const BLOCK = 4096;
 
@@ -63,6 +69,8 @@ interface CalibrateMsg {
   fs: number;
   params: ChainParams;
   sourceLufs: number;
+  /** Where in the song the excerpt was taken from, in samples: its rides are read from there. */
+  at?: number;
 }
 
 interface SpectrogramMsg {
@@ -74,6 +82,8 @@ interface SpectrogramMsg {
 
 interface TempoMsg {
   type: 'tempo';
+  /** A song that isn't the loaded one: its answer carries the request's number. */
+  reqId?: number;
   l: ArrayBuffer;
   r: ArrayBuffer;
   fs: number;
@@ -104,6 +114,7 @@ let primedFs = 48000;
 let primedLufs = -18;
 
 function prime(msg: PrimeMsg): void {
+  unprime();
   primedL = new Float32Array(msg.l);
   primedR = new Float32Array(msg.r);
   primedFs = msg.fs;
@@ -113,6 +124,123 @@ function prime(msg: PrimeMsg): void {
 function unprime(): void {
   primedL = null;
   primedR = null;
+  layers.clear();
+  found = null;
+  made = null;
+}
+
+// ── what goes into the chain: the primed song with what is laid over it ──
+/** Stems and takes, by name (audio/layers.ts). */
+const layers = new Map<string, Layer>();
+/** What DE-SHIMMER takes, and from what: found once for the stems as they are set. */
+let found: { from: string; layer: Layer } | null = null;
+/** The last mix, and how loud it is: turning a knob of the chain changes neither. */
+let made: { of: string; l: Float32Array; r: Float32Array; lufs: number } | null = null;
+
+type OnProgress = (phase: string, pct: number) => void;
+
+function layerChanged(id: string): void {
+  made = null;
+  if (JSON.parse(found?.from || 'null')?.gains?.[id] !== undefined) found = null;
+}
+
+function takenFrom(L: Float32Array, R: Float32Array, fs: number, onProgress?: OnProgress): Layer {
+  const s = findShimmer(L, R, fs, onProgress && ((part) => onProgress('TAKING OUT THE FLICKER', part)));
+  return packLayer(SHIMMER, s.l, s.r);
+}
+
+/** DE-SHIMMER's find in the primed song. */
+function shimmerFor(p: ChainParams, onProgress?: OnProgress): Layer {
+  const under = heardByShimmer(p);
+  const from = under ? JSON.stringify(under) : '';
+  if (!found || found.from !== from) {
+    const src = under ? mixdown(primedL!, primedR!, layers, under) : { l: primedL!, r: primedR! };
+    found = { from, layer: takenFrom(src.l, src.r, primedFs, onProgress) };
+  }
+  return found.layer;
+}
+
+/** The primed song as these settings send it into the chain, and its loudness there. */
+function input(p: ChainParams, onProgress?: OnProgress): { l: Float32Array; r: Float32Array; lufs: number } {
+  const mix = mixFor(p);
+  if (!mix) return { l: primedL!, r: primedR!, lufs: primedLufs };
+  const of = JSON.stringify(mix);
+  if (!made || made.of !== of) {
+    const lay = new Map(layers);
+    if (SHIMMER in mix.gains) lay.set(SHIMMER, shimmerFor(p, onProgress));
+    const m = mixdown(primedL!, primedR!, lay, mix);
+    made = { of, ...m, lufs: measureIntegratedLufs(m.l, m.r, primedFs) };
+  }
+  return made;
+}
+
+/** The find on its own, for the live preview to take away. */
+interface ShimmerMsg { type: 'shimmer'; reqId: number; params: ChainParams }
+/** The song as it goes into the chain (or a part of it), for a render somewhere else. */
+interface MixdownMsg { type: 'mixdown'; reqId: number; params: ChainParams; from?: number; length?: number }
+
+function answerShimmer(msg: ShimmerMsg): void {
+  if (!primedL) throw new Error('no song to listen to');
+  post({ type: 'shimmer', reqId: msg.reqId, layer: shimmerFor(msg.params, (phase, pct) => post({ type: 'progress', reqId: msg.reqId, phase, pct })) });
+}
+
+function answerMixdown(msg: MixdownMsg): void {
+  if (!primedL) throw new Error('no song to mix');
+  const m = input(msg.params, (phase, pct) => post({ type: 'progress', reqId: msg.reqId, phase, pct }));
+  const from = msg.from ?? 0, to = msg.length === undefined ? m.l.length : from + msg.length;
+  const l = m.l.slice(from, to), r = m.r.slice(from, to);
+  post({ type: 'mixed', reqId: msg.reqId, l: l.buffer, r: r.buffer, lufs: m.lufs }, [l.buffer, r.buffer]);
+}
+
+/** Lays a song's stems over it, beside the ones that lie there already. */
+interface FitMsg {
+  type: 'fit-stems'; reqId: number; stems: Layer[];
+  /** How each is known to lie (a project's stems): nothing is measured again. */
+  as?: Laid[];
+}
+/** What the stems leave of the song, to draw. */
+interface RestMsg { type: 'rest-wave'; reqId: number }
+/** Makes a recording sit in the song. Needs nothing of the song but how loud it is. */
+interface SitMsg { type: 'sit'; reqId: number; take: Layer; fs: number; options: SitOptions }
+
+const placedStems = (): Layer[] => [...layers.values()].filter((l) => l.id.startsWith(STEM));
+const waveBuffers = (w: LaneWave) => [w.mins.buffer, w.maxs.buffer] as ArrayBuffer[];
+
+function answerFit(msg: FitMsg): void {
+  if (!primedL || !primedR) throw new Error('no song to lay them over');
+  const { as } = msg;
+  const fit: StemFit = as
+    ? { layers: msg.stems.map((s, i) => layAs(s, as[i])), laid: as, inSong: as.map(() => true), whole: as.map(() => false), lag: 0, alike: 1, restDb: 0 }
+    : fitStems(primedL, primedR, msg.stems, placedStems(), primedFs);
+  const waves = fit.layers.map((l) => laneWave(l));
+  post({ type: 'stems-fitted', reqId: msg.reqId, fit, waves }, waves.flatMap(waveBuffers));
+}
+
+function answerRest(msg: RestMsg): void {
+  if (!primedL || !primedR) throw new Error('no song to draw');
+  const wave = restWave(primedL, primedR, placedStems());
+  post({ type: 'rest-wave', reqId: msg.reqId, wave }, waveBuffers(wave));
+}
+
+function answerSit(msg: SitMsg): void {
+  const { take } = msg;
+  const side = (x: Int16Array): Float32Array => {
+    const out = new Float32Array(x.length);
+    for (let i = 0; i < x.length; i++) out[i] = x[i] * take.scale;
+    return out;
+  };
+  const l = side(take.l), r = take.r === take.l ? l : side(take.r);
+  const sat = sitIn(l, r, msg.fs, msg.options);
+  const layer = packLayer(take.id, sat.l, sat.r, take.at);
+  const wave = laneWave(layer);
+  post({ type: 'sat', reqId: msg.reqId, layer, wave, gainDb: sat.gainDb }, waveBuffers(wave));
+}
+
+/** Every request gets exactly one answer, or the engine waits for good. */
+function answering(reqId: number | undefined, work: () => void): void {
+  try { work(); } catch (err) {
+    post({ type: 'render-error', reqId, message: String((err as Error)?.message ?? err) });
+  }
 }
 
 interface PreviewMsg {
@@ -159,7 +287,8 @@ function preview(msg: PreviewMsg): void {
   // Exactly the export's master (same stages, same loudness solve), so
   // what OUT shows is what RENDER writes.
   const fs = primedFs;
-  const m = renderMaster(primedL, primedR, fs, msg.params, primedLufs);
+  const src = input(msg.params);
+  const m = renderMaster(src.l, src.r, fs, msg.params, src.lufs);
   const SPB = 512;
   const { mins, maxs, rms } = peaksOf(m.L, m.R, SPB);
   const outHops = computeLoudnessHops(m.L, m.R, fs);
@@ -177,6 +306,7 @@ function preview(msg: PreviewMsg): void {
       clipMaxGrDb: m.clipMaxGrDb,
       reached: m.reached,
       measured: m.measured,
+      inputLufs: src.lufs,
     },
     [mins.buffer, maxs.buffer, rms.buffer, stSeries.buffer],
   );
@@ -184,7 +314,8 @@ function preview(msg: PreviewMsg): void {
 
 self.onmessage = (e: MessageEvent) => {
   const msg = e.data as AnalyzeMsg | RenderMsg | CalibrateMsg | SpectrogramMsg | TempoMsg | PreviewMsg
-    | ProfileMsg | PrimeMsg | RepairMsg | ResampleMsg | { type: 'unprime' };
+    | ProfileMsg | PrimeMsg | RepairMsg | ResampleMsg | ShimmerMsg | MixdownMsg | FitMsg | RestMsg | SitMsg
+    | { type: 'unprime' } | { type: 'layer'; layer: Layer } | { type: 'drop-layer'; id: string };
   if (msg.type === 'analyze') analyze(msg);
   else if (msg.type === 'render') {
     void render(msg).catch((err) => {
@@ -196,12 +327,14 @@ self.onmessage = (e: MessageEvent) => {
   else if (msg.type === 'tempo') tempo(msg);
   else if (msg.type === 'prime') prime(msg);
   else if (msg.type === 'unprime') unprime();
-  else if (msg.type === 'preview') {
-    // Every request gets exactly one answer, or the engine waits for good.
-    try { preview(msg); } catch (err) {
-      post({ type: 'render-error', reqId: msg.reqId, message: String((err as Error)?.message ?? err) });
-    }
-  }
+  else if (msg.type === 'layer') { layers.set(msg.layer.id, msg.layer); layerChanged(msg.layer.id); }
+  else if (msg.type === 'drop-layer') { layers.delete(msg.id); layerChanged(msg.id); }
+  else if (msg.type === 'preview') answering(msg.reqId, () => preview(msg));
+  else if (msg.type === 'shimmer') answering(msg.reqId, () => answerShimmer(msg));
+  else if (msg.type === 'mixdown') answering(msg.reqId, () => answerMixdown(msg));
+  else if (msg.type === 'fit-stems') answering(msg.reqId, () => answerFit(msg));
+  else if (msg.type === 'rest-wave') answering(msg.reqId, () => answerRest(msg));
+  else if (msg.type === 'sit') answering(msg.reqId, () => answerSit(msg));
   else if (msg.type === 'profile') profile(msg);
   else if (msg.type === 'repair') repair(msg);
   else if (msg.type === 'resample') resampleChannel(msg);
@@ -328,9 +461,9 @@ function tempo(msg: TempoMsg): void {
   // Every request gets exactly one answer: the engine pairs answers with
   // requests in order, so a missing one would hand the next track this one.
   try {
-    post({ type: 'tempo', ...analyzeTempo(L, R, msg.fs) });
+    post({ type: 'tempo', reqId: msg.reqId, ...analyzeTempo(L, R, msg.fs), measures: measureTrack(L, R, msg.fs) });
   } catch {
-    post({ type: 'tempo', failed: true, bpm: 0, firstBeatSec: 0, firstBarSec: 0, confidence: 0, sections: [], curve: null, beats: [], downbeat: 0, drift: null });
+    post({ type: 'tempo', reqId: msg.reqId, failed: true, bpm: 0, firstBeatSec: 0, firstBarSec: 0, confidence: 0, sections: [], curve: null, beats: [], downbeat: 0, drift: null, measures: null });
   }
 }
 
@@ -420,6 +553,9 @@ function calibrate(msg: CalibrateMsg): void {
   params.trimEndSec = 0;
   params.limiterDelta = false;
   params.bypass = false; // measures the chain, whatever the monitor is on
+  // A LEVEL ride moves this excerpt against the rest of the song: how loud
+  // the whole comes out is for the full solve to say.
+  if (params.rides?.level) params.rides = { ...params.rides, level: undefined };
 
   const chain = new MasterChain(fs, BLOCK, { limiter: false, clipper: false });
   chain.setParams(params);
@@ -428,7 +564,7 @@ function calibrate(msg: CalibrateMsg): void {
   const wl = new Float32Array(n + lat), wr = new Float32Array(n + lat);
   wl.set(L); wr.set(R);
   for (let s = 0; s < n + lat; s += BLOCK) {
-    chain.processBlock(wl, wr, s, Math.min(BLOCK, n + lat - s), s);
+    chain.processBlock(wl, wr, s, Math.min(BLOCK, n + lat - s), (msg.at ?? 0) + s);
   }
   const processedLufs = measureIntegratedLufs(wl.subarray(lat), wr.subarray(lat), fs);
   // How the chain changed the excerpt's loudness beyond the staging gain
@@ -528,7 +664,7 @@ function analysisOf(
   corrMean = corrEnergyTotal > 0 ? corrMean / corrEnergyTotal : 1;
   const corrWorst = corrSorted.length > 0 ? corrSorted[Math.floor(corrSorted.length * 0.05)] : 1;
   const diagnostics = { sideBassRelDb, harshRelDb, corrMean, corrWorst, deadChannel };
-  const checks = analyzeSource(L, R, fs, clippedRuns);
+  const checks = { ...analyzeSource(L, R, fs, clippedRuns), flicker: measureShimmer(L, R, fs) };
 
   // Peak pyramid. Base level: min/max of both channels and their RMS per
   // BASE_SPB samples (of the channels themselves, not their sum: a source
@@ -588,12 +724,17 @@ async function render(msg: RenderMsg): Promise<void> {
   if (!Number.isFinite(msg.params.targetLufs) || !Number.isFinite(msg.params.ceilingDb)) {
     throw new Error('the loudness target is not a number');
   }
+  const onProgress: OnProgress = (phase, pct) => post({ type: 'progress', reqId: msg.reqId, phase, pct });
+  let l: Float32Array = new Float32Array(msg.l), r: Float32Array = new Float32Array(msg.r), lufs = msg.sourceLufs;
+  // A song that isn't the loaded one brings no layers: only its flicker is taken out here.
+  const mix = mixFor({ deshimmer: msg.params.deshimmer, mix: null });
+  if (mix) {
+    ({ l, r } = mixdown(l, r, new Map([[SHIMMER, takenFrom(l, r, fs, onProgress)]]), mix));
+    lufs = measureIntegratedLufs(l, r, fs);
+  }
   // The master is solved at the rate it is delivered at.
   const outRate = effectiveRate(msg.encode, fs);
-  const master = renderMaster(
-    new Float32Array(msg.l), new Float32Array(msg.r), fs, msg.params, msg.sourceLufs,
-    { outRate, onProgress: (phase, pct) => post({ type: 'progress', reqId: msg.reqId, phase, pct }) },
-  );
+  const master = renderMaster(l, r, fs, msg.params, lufs, { outRate, onProgress });
   // A trim's kept part is what gets written.
   const { L: outL, R: outR } = keptAudio(master);
   if (outL.length === 0) throw new Error('the trim leaves nothing to export');

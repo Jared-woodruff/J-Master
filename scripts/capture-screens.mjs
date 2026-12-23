@@ -5,29 +5,31 @@
 // Prereq: `npm run build`.
 // Usage:  node scripts/capture-screens.mjs [shot ...]
 //         shots: 01-console 02-spectrogram 03-adv-eq 05-paper 07-palette
-//         08-trim-loop 09-export 10-report 06-drop 04-diagnosis (default:
-//         all; the others still run, unsaved, since each scene sets up the
-//         next). 10-report needs Microsoft Edge (it renders the saved page).
+//         08-trim-loop 09-export 10-report 06-drop 04-diagnosis (each of
+//         these scenes sets up the next: asking for one runs them all, the
+//         others unsaved), 11-takes 12-house-sound 13-album (each by itself).
+//         Default: all. 10-report needs Microsoft Edge (it renders the saved
+//         page), 11 to 13 need ffmpeg (it makes more songs out of the demo).
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { demoAlbum, demoReleases, demoSong, demoTakes } from './lib/demo-songs.mjs';
 import { launchApp, settle, sleep, waitForAnalysis } from './lib/drive-app.mjs';
 
 const OUT = 'docs/screenshots';
 mkdirSync(OUT, { recursive: true });
 const work = mkdtempSync(join(tmpdir(), 'jmaster-screens-'));
-const song = join(work, 'midnight-static.wav');
-execFileSync(process.execPath, ['scripts/make-demo-song.mjs', song], { stdio: 'inherit' });
 const wanted = new Set(process.argv.slice(2));
+const want = (...names) => wanted.size === 0 || names.some((n) => wanted.has(n));
 
 const app = await launchApp({ width: 1440, height: 900 });
-const shoot = async (name, { cursor = false } = {}) => {
-  if (wanted.size > 0 && !wanted.has(name)) return;
+const shoot = async (name, { cursor = false, clip } = {}) => {
+  if (!want(name)) return;
   if (!cursor) await app.hideCursor();
   await sleep(450);
-  writeFileSync(join(OUT, `${name}.png`), await app.screenshot());
+  writeFileSync(join(OUT, `${name}.png`), await app.screenshot(clip));
   console.log(`captured ${name}`);
 };
 const ctrl = async (key) => {
@@ -37,8 +39,19 @@ const ctrl = async (key) => {
 };
 const waitPreview = () => app.eval(`(async () => { const eng = window.__jmaster.engine;
   for (let i = 0; i < 300; i++) { if (eng.processedPreview && !eng.previewPending) return; await new Promise(r => setTimeout(r, 100)); } })()`);
+/** Waits until something is so in the page (`st()` is the store). */
+const until = (test, what) => app.eval(`(async () => { const st = () => window.__jmaster.store.getState();
+  for (let i = 0; i < 900; i++) { if (${test}) return; await new Promise(r => setTimeout(r, 100)); }
+  throw new Error(${JSON.stringify(`never: ${what}`)}); })()`);
+/** A sheet by itself, with a little of the room around it. */
+const around = async (selector, m = 20) => {
+  const b = await app.box(selector);
+  return { x: b.left - m, y: b.top - m, width: b.width + 2 * m, height: b.height + 2 * m };
+};
 
-try {
+/** The console, scene by scene: each one starts from what the last one left. */
+async function theConsole() {
+  const song = await demoSong(join(work, 'midnight-static.wav'));
   const dz = await app.box('.dropzone');
   await app.dropFiles([song], dz.x, dz.y, { ms: 150 });
   await waitForAnalysis(app);
@@ -145,8 +158,7 @@ try {
   await cancel();
 
   // The diagnosis sheet, on an extended take whose tempo runs away.
-  const extended = join(work, 'midnight-static (extended).wav');
-  execFileSync(process.execPath, ['scripts/make-demo-song.mjs', extended, '--drift'], { stdio: 'inherit' });
+  const extended = await demoSong(join(work, 'midnight-static (extended).wav'), '--drift');
   const wave = await app.box('.waveframe');
   await app.dropFiles([extended], wave.x, wave.y, { ms: 150 });
   await app.eval(`(async () => { const st = () => window.__jmaster.store.getState();
@@ -154,7 +166,74 @@ try {
   await app.store(`(st().openDiag(true), 1)`);
   await settle(app, 800);
   await shoot('04-diagnosis');
+  await app.store(`(st().openDiag(false), 1)`);
+}
 
+/** TAKES: six versions of one song judged, one kept, one killed, and the one that stops dead playing. */
+async function takes(sung) {
+  const files = await demoTakes(sung, join(work, 'takes'));
+  await app.store(`(st().openTakes(true), 1)`);
+  await sleep(300);
+  const box = await app.box('.dialog.takes');
+  await app.dropFiles(files, box.x, box.y, { ms: 150 });
+  await until(`document.querySelectorAll('.take').length === ${files.length} && !document.querySelector('.take .stamp.wait')`, 'the takes');
+  await settle(app, 600);
+  // (Which letter a take has is up to chance: that is the point of it.)
+  const letterOf = (what) => app.eval(`[...document.querySelectorAll('.take')].find((r) => r.textContent.includes(${JSON.stringify(what)}))?.querySelector('.tk-letter').textContent`);
+  const press = async (letter) => { await app.key(letter.toLowerCase(), `Key${letter}`); await sleep(120); };
+  await press(await letterOf('ALL 12 CHECKS')); await press('K');
+  await press(await letterOf('FLAT TOPS')); await press('X');
+  await press(await letterOf('STOPS DEAD'));
+  await app.key(' ', 'Space');
+  await sleep(4200);
+  await shoot('11-takes', { clip: await around('.dialog.takes') });
+  await app.key(' ', 'Space');
+  await app.store(`(st().openTakes(false), 1)`);
+}
+
+/** HOUSE SOUND: six releases, how far they differ, and what would bring this song to them. */
+async function house(sung) {
+  const files = await demoReleases(sung, join(work, 'house'));
+  const at = await app.box((await app.eval(`!!document.querySelector('.dropzone')`)) ? '.dropzone' : '.waveframe');
+  await app.dropFiles([sung], at.x, at.y, { ms: 150 });
+  await until(`st().source?.name === ${JSON.stringify(basename(sung))} && st().tempo`, 'the song');
+  await app.store(`(st().openDiag(false), st().openMatch(true), st().setMatchMode('house'), 1)`);
+  await sleep(300);
+  const box = await app.box('.dialog');
+  await app.dropFiles(files, box.x, box.y, { ms: 150 });
+  await until(`st().houseSound.songs.length === ${files.length} && !st().houseReading`, 'the releases');
+  await app.store(`(st().nameHouse('Neon Circuit'), 1)`);
+  await settle(app, 600);
+  await shoot('12-house-sound', { clip: await around('.dialog') });
+  await app.store(`(st().openMatch(false), 1)`);
+}
+
+/** ALBUM: eight songs at the record's own levels, crossfaded, and the order it would put them in. */
+async function album(sung) {
+  const files = await demoAlbum(sung, join(work, 'album'));
+  await app.store(`(st().openBatch(true), st().setMeta('album', 'Midnight Static'), st().setMeta('artist', 'Neon Circuit'),
+    window.__jmaster.store.setState({ batchDir: 'D:\\\\Masters\\\\Midnight Static' }), 1)`);
+  await sleep(300);
+  const box = await app.box('.dialog');
+  await app.dropFiles(files, box.x, box.y, { ms: 150 });
+  await until(`st().batchItems.length === ${files.length} && st().batchItems.every((i) => i.scanned)`, 'the album');
+  await app.store(`(st().openBatch(false), st().openAlbum(true), 1)`);
+  await settle(app, 600);
+  await app.clickOn('KEEP THE RECORD’S LEVELS', '.dialog', { ms: 150 });
+  await app.clickOn('CROSSFADE', '.dialog', { ms: 150 });
+  await app.clickOn('SUGGEST AN ORDER', '.dialog', { ms: 150 });
+  await shoot('13-album', { clip: await around('.dialog') });
+  await app.store(`(st().openAlbum(false), 1)`);
+}
+
+try {
+  if (want('01-console', '02-spectrogram', '03-adv-eq', '04-diagnosis', '05-paper', '06-drop', '07-palette', '08-trim-loop', '09-export', '10-report')) await theConsole();
+  if (want('11-takes', '12-house-sound', '13-album')) {
+    const sung = await demoSong(join(work, 'Midnight Static.wav'), '--voice');
+    if (want('11-takes')) await takes(sung);
+    if (want('12-house-sound')) await house(sung);
+    if (want('13-album')) await album(sung);
+  }
   if (app.problems.length) console.log('page problems:\n  ' + app.problems.join('\n  '));
 } finally {
   await app.close();

@@ -6,13 +6,18 @@
 // under them and on the switch above; whichever you are hearing is lit.
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, FocusEvent as ReactFocusEvent } from 'react';
-import { useStore } from '../state/store';
+import { deskPlays, useStore } from '../state/store';
 import { engine } from '../audio/engine';
 import type { TempoCurve } from '../audio/engine';
 import { fadeGainAt } from '../audio/dsp/fades';
 import { keptRange } from '../audio/dsp/params';
 import { palette } from '../lib/palette';
+import { riddenKeys, rideMoves } from '../audio/dsp/ride';
 import { CompareSwitch } from './CompareSwitch';
+import { RideBar, RideFader } from './RideBar';
+import { RideStrip } from './RideStrip';
+import { DeskStrip } from './DeskStrip';
+import { DeskRecorder } from './DeskRecorder';
 import {
   lowerBound, timecode, spanText, rulerStep, rulerTicks, rulerLabel, barBeatAt, nearestBeat, snapTo,
   clampRange, followStart, revealStart, specFreqAt, freqText,
@@ -113,6 +118,7 @@ function buildSpecCanvas(sg: { cols: number; bands: number; data: Uint8Array }):
 export function Waveform() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const sectionRef = useRef<HTMLElement>(null);
   const gripStartRef = useRef<HTMLDivElement>(null);
   const gripEndRef = useRef<HTMLDivElement>(null);
   const dragMode = useRef<DragMode>(null);
@@ -157,6 +163,16 @@ export function Waveform() {
   const trimEndSec = useStore((s) => s.trimEndSec);
   const clearTrim = useStore((s) => s.clearTrim);
   const previewPending = useStore((s) => s.previewPending);
+  const rideOpen = useStore((s) => s.rideOpen);
+  const openRide = useStore((s) => s.openRide);
+  const riding = useStore((s) => riddenKeys(s.rides).some((k) => rideMoves(s.rides[k])));
+  const deskOpen = useStore((s) => s.deskOpen);
+  // A small window scrolls as one page: opened by its key from further down, it comes into view.
+  useEffect(() => {
+    if (rideOpen || deskOpen) sectionRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [rideOpen, deskOpen]);
+  const openDesk = useStore((s) => s.openDesk);
+  const sitting = useStore(deskPlays);
   const loading = useStore((s) => s.loading);
   const loadingName = useStore((s) => s.loadingName);
   const loadPhase = useStore((s) => s.loadPhase);
@@ -357,7 +373,7 @@ export function Waveform() {
       const hv = hover.current;
       const curSig: unknown[] = [
         st.playheadSec, st.playing, v0.start, v0.end, hv?.x, hv?.y, dragMode.current, trimHot.current,
-        st.waveView, st.gridEnabled, st.loudnessLane, st.tempoLane, st.processedView, st.outSplit,
+        st.waveView, st.gridEnabled, st.loudnessLane, st.tempoLane, st.rideOpen, st.processedView, st.outSplit,
         st.loopStartSec, st.loopEndSec, st.fadeInSec, st.fadeOutSec, st.trimStartSec, st.trimEndSec,
         st.fadeInCurve, st.fadeOutCurve, st.targetLufs, st.tempo,
         engine.processedPreview, engine.loudnessLane, specCanvas.current, st.bypass, apart, risen, ahead,
@@ -391,9 +407,10 @@ export function Waveform() {
       const topY = bandY + sectH;
       const waveH = h - RULER_H - topY;
       // The lanes have a strip of their own under the waves.
-      const lane = st.loudnessLane ? engine.loudnessLane : null;
+      // (RIDE's own strip stands there instead when it is open.)
+      const lane = st.loudnessLane && !st.rideOpen ? engine.loudnessLane : null;
       const lufsH = lane && lane.values.length > 1 && waveH >= 72 ? Math.round(Math.min(36, waveH * 0.2)) : 0;
-      const bpmH = st.tempoLane && tp?.drift && tp.curve ? Math.round(Math.min(40, waveH * 0.24)) : 0;
+      const bpmH = st.tempoLane && !st.rideOpen && tp?.drift && tp.curve ? Math.round(Math.min(40, waveH * 0.24)) : 0;
       const bodyH = waveH - lufsH - bpmH;
       const midY = topY + bodyH / 2;
       const rulerY = h - RULER_H;
@@ -940,7 +957,7 @@ export function Waveform() {
       // the playhead: a paper hairline through everything, under an orange flag
       if (playX >= 0 && playX <= w) {
         ctx.fillStyle = pal.text;
-        ctx.fillRect(Math.round(playX) - 0.5, bandY, 1, topY + waveH - bandY);
+        ctx.fillRect(Math.round(playX * dpr) / dpr, bandY, Math.max(1, Math.round(dpr)) / dpr, topY + waveH - bandY);
         ctx.fillStyle = colSignal;
         ctx.fillRect(Math.round(playX) - 4.5, bandY, 9, 9);
       }
@@ -1031,7 +1048,8 @@ export function Waveform() {
   useEffect(() => {
     const canvas = canvasRef.current;
     const wrap = wrapRef.current;
-    if (!canvas || !wrap || !source) return;
+    const section = sectionRef.current;
+    if (!canvas || !wrap || !section || !source) return;
 
     const st = () => useStore.getState();
     const rect = () => wrap.getBoundingClientRect();
@@ -1266,7 +1284,10 @@ export function Waveform() {
       const zoomKey = e.ctrlKey || e.metaKey;
       // Where the page scrolls, a plain wheel is the page's: zooming the
       // plate there takes Ctrl (a trackpad pinch arrives as exactly that).
-      if (!pan && !zoomKey && pageScrolls()) return;
+      // Over SIT IN's lanes it is theirs when there are more than fit.
+      const lanes = (e.target as Element).closest('.desklist');
+      if (lanes ? !(e.target as Element).closest('.lanewave') : !(e.target as Element).closest('.wavecol')) return;
+      if (!pan && !zoomKey && (pageScrolls() || (lanes && lanes.scrollHeight > lanes.clientHeight + 1))) return;
       const before = view.current;
       const r = rect();
       // A wheel notch is ~100 px of delta; a trackpad sends many small ones,
@@ -1294,8 +1315,8 @@ export function Waveform() {
     canvas.addEventListener('lostpointercapture', onLostCapture);
     canvas.addEventListener('pointerleave', onLeave);
     canvas.addEventListener('dblclick', onDbl);
-    // On the frame, so the wheel works over a trim bracket as well.
-    wrap.addEventListener('wheel', onWheel, { passive: false });
+    // On the panel, so the wheel works over a trim bracket, RIDE's strip and SIT IN's lanes as well.
+    section.addEventListener('wheel', onWheel, { passive: false });
     return () => {
       canvas.removeEventListener('pointerdown', onDown);
       canvas.removeEventListener('pointermove', onMove);
@@ -1304,7 +1325,7 @@ export function Waveform() {
       canvas.removeEventListener('lostpointercapture', onLostCapture);
       canvas.removeEventListener('pointerleave', onLeave);
       canvas.removeEventListener('dblclick', onDbl);
-      wrap.removeEventListener('wheel', onWheel);
+      section.removeEventListener('wheel', onWheel);
       endDrag();
     };
   }, [source]);
@@ -1405,7 +1426,7 @@ export function Waveform() {
   // The controls live in a header row above the canvas, never on it: over
   // the canvas they hid the fade-out handle and collided with the labels.
   return (
-    <section className="wavesection">
+    <section className="wavesection" ref={sectionRef}>
       <div className="wavehead">
         <CompareSwitch />
         <span className={`spec wavehead-status ${busyLine ? 'busy' : 'keeps'}`} role="status">
@@ -1427,12 +1448,12 @@ export function Waveform() {
                 : drifting ? 'Metronome on the tracked beats, following the drift · never exported'
                 : `Metronome at ${bpm.toFixed(1)} BPM · never exported`}
               onClick={() => setMetronome(!metronome)}>CLICK</button>
-            <button className={loudnessLane ? 'on' : ''} aria-pressed={loudnessLane}
-              title="Short-term loudness lane"
+            <button className={loudnessLane && !rideOpen ? 'on' : ''} aria-pressed={loudnessLane && !rideOpen} disabled={rideOpen}
+              title={rideOpen ? 'Short-term loudness lane · RIDE’s strip has its place: pick LEVEL there to see it' : 'Short-term loudness lane'}
               onClick={() => setLoudnessLane(!loudnessLane)}>LUFS</button>
             {drifting && (
-              <button className={tempoLane ? 'on' : ''} aria-pressed={tempoLane}
-                title="Tempo lane: where the tempo drifts from the tempo the track set out at"
+              <button className={tempoLane && !rideOpen ? 'on' : ''} aria-pressed={tempoLane && !rideOpen} disabled={rideOpen}
+                title={rideOpen ? 'Tempo lane · RIDE’s strip has its place while it is open' : 'Tempo lane: where the tempo drifts from the tempo the track set out at'}
                 onClick={() => setTempoLane(!tempoLane)}>BPM</button>
             )}
           </span>
@@ -1445,6 +1466,14 @@ export function Waveform() {
                 title="Split compare: source above, master below"
                 onClick={() => setOutSplit(!outSplit)}>SPLIT</button>
             )}
+          </span>
+          <span className="wseg">
+            <button className={rideOpen ? 'on' : riding ? 'inplay' : ''} aria-pressed={rideOpen}
+              title={`Ride: knobs that move with the song. Press REC, play it and turn them; or drag a part up or down · W${riding ? ' · rides in play' : ''}`}
+              onClick={() => openRide(!rideOpen)}>RIDE</button>
+            <button className={deskOpen ? 'on' : sitting ? 'inplay' : ''} aria-pressed={deskOpen}
+              title={`Sit in: a fader for each of the song’s stems, and your own voice or guitar recorded over it · S${sitting ? ' · it is in the master' : ''}`}
+              onClick={() => openDesk(!deskOpen)}>SIT IN</button>
           </span>
           <span className="wseg">
             <button className={loopOn ? 'on' : ''} aria-pressed={loopOn}
@@ -1471,6 +1500,9 @@ export function Waveform() {
           </span>
         </div>
       </div>
+      {rideOpen && <RideBar />}
+      <div className="waverow">
+      <div className="wavecol">
       <div className="waveframe frame" ref={wrapRef}>
         <span className="xh tl">+</span><span className="xh tr">+</span>
         <span className="xh bl">+</span><span className="xh br">+</span>
@@ -1512,6 +1544,12 @@ export function Waveform() {
           </div>
         )}
       </div>
+      {rideOpen && <RideStrip view={view} />}
+      </div>
+      {rideOpen && <RideFader />}
+      {deskOpen && <DeskRecorder />}
+      </div>
+      {deskOpen && <DeskStrip view={view} />}
     </section>
   );
 }

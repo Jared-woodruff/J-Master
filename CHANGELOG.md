@@ -1,5 +1,81 @@
 # Changelog
 
+## Unreleased
+Six new tools for the parts of a generated song that a generator leaves to
+you: which take to keep, how it moves, who sings on it, what it sounds like
+beside your other songs, and how a record of them hangs together.
+
+### New
+- **RIDE (W).** Press REC, play the song and move the knobs, and the master
+  plays your moves back, in the preview and the export alike. LEVEL and all
+  eight macros ride. The strip under the waveform draws the song's own line
+  in grey and where the ride takes it in orange: drag a part of the song up
+  or down, drag a point, or double-click for a new one. A ride is an offset
+  on its knob, so the knob can still be turned afterwards. SUGGESTED
+  compares the parts of the song and offers moves for what it measures: a
+  peak that lost its top end or turned harsh, a last peak quieter than an
+  earlier one, quiet parts nearly as loud as the peaks, peaks no wider than
+  the rest. Nothing is ridden until you press it.
+- **SIT IN (S).** Drop in the song's stems, as files or as the ZIP they came
+  in, and each gets a fader, up to twelve. They are laid over the song to a
+  fraction of a sample and at the level they have in it, so with every fader
+  at 0 you hear the file itself, and REST is whatever they leave out. Stems
+  of another render play in the song's place. FULL, INSTRUMENTAL and
+  ACAPELLA are a click each, and a master is named after the one you're on.
+- **Record over the song.** SIT IN's REC counts you in on the bar and records
+  a microphone or an instrument on the song's grid. A loop gives a take for
+  every lap. Each take is saved at once as its own 32-bit WAV in
+  `Music\J-Master Takes`, with its place in the song, then worked in: rumble
+  cut, hiss turned down between phrases, words evened out, set a little
+  under the song, with some ROOM. RAW gives back what was recorded, NUDGE
+  moves it by hand, and TIMING measures a microphone's delay once, so takes
+  land where they were sung. The microphone is opened only when you ask for
+  it in SIT IN.
+- **TAKES (T).** Up to six versions of a song, compared blind: letters
+  instead of names, one loudness, the same spot. Switch with a key at the
+  same time of the song, round each one's hook, or over its ending. Every
+  take is checked and stamped MASTER IT, FIX IT or SEND IT BACK, with a note
+  to paste into the generator for what has to be made again. Keep or kill
+  each, then master the best or queue the ones you kept.
+- **HOUSE SOUND.** MATCH has a second side. Show it up to 24 of your releases
+  and a song is matched to what they have in common: fully where they agree,
+  less where they differ, ±6 dB at most. EVERY NEW TRACK gives each song you
+  load, and every song in BATCH and ALBUM, its own curve by itself. Only the
+  releases' numbers and names are kept, on your machine.
+- **DE-SHIMMER.** Takes the metallic flicker out of generated voices and
+  cymbals. It finds the narrow stripes of the top end that jump by
+  themselves and evens them out, where SMOOTH turns the whole harsh band
+  down. HEAR IT plays only what is being taken away. It sits with AIR RESTORE
+  in LANES, whose own faders are now called LANE TRIMS. AUTO sets it where
+  the check sheet finds shimmer.
+- **ALBUM makes a record.** KEEP THE RECORD'S LEVELS puts the loudest song on
+  the target and leaves the others as far under it as they were, up to 6 dB,
+  and each song has a trim. Songs can cross over instead of waiting for a
+  gap, for up to twelve seconds, set for the whole record or join by join.
+  SUGGEST AN ORDER works out a running order from each song's pace, level,
+  tone and ends, with a reason for every song. A strip shows the record to
+  scale. BATCH can keep the record's levels too.
+- **Two new rows on the check sheet:** SHIMMER, and PART TO PART, which says
+  when one peak came out duller, harsher or quieter than the others.
+- Stems dropped on a song open SIT IN by themselves. With SIT IN open, the
+  left half of the window lays a file over the song and the right half opens
+  it in its place.
+- Projects keep the rides, the stems and takes with their faders, and the
+  album's levels, joins and order. A stem or take that was moved goes back to
+  its lane when you add it again, whatever its file is called now.
+
+### Under the hood
+- With the new tools off, masters are the same as 3.2.0's: 92 compared, every
+  preset and stage among them, all sample for sample.
+- The song, its stems and its takes are mixed by the same code in the preview
+  and the export, ahead of the chain, and shared between the two without a
+  copy.
+- J-Master may ask the system for the microphone, and to put a note on the
+  clipboard, from its own window only. Everything else a page can ask for
+  (the camera, the screen, your location, notifications) is refused.
+- 499 tests, 273 of them new. The recorder is tested with a microphone that
+  Chromium makes up.
+
 ## 3.2.0
 A new look and a new layout, built around one question: what did mastering
 do to this track? And a full review of the code, with everything it found

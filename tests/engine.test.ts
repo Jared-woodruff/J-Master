@@ -143,3 +143,65 @@ test('meter frames from before the last transport move are marked', () => {
   assert.deepEqual(posted.map((m) => m.type), ['play'], 'a seek to nowhere is not sent');
   assert.deepEqual(seen.map((m) => m.stale), [true, false]);
 });
+
+test('while a ride is recorded the level stays put, whatever the knobs say', () => {
+  loaded('ride');
+  const sent: any[] = [];
+  engine.node = { port: { postMessage: (m: any) => { if (m.type === 'params') sent.push(m.params); } } };
+  engine.excerptL = null;
+  const base = { ...defaultParams(), targetLufs: -10 };
+  engine.updateParams(base);
+  // What a solve found: 1.7 dB beyond the quick estimate.
+  engine.solved = { key: '', estimate: { measured: true, appliedGainDb: engine.quickGainDb(base) + 1.7 }, quickGainDb: engine.quickGainDb(base) };
+  engine.updateParams(base);
+  const level = sent.at(-1).outputGainDb;
+  engine.updateParams({ ...base, air: 0.8, levelDb: -5 }, true);
+  assert.equal(sent.at(-1).outputGainDb, level);
+  // A solve that was still out for the console before the pass changes nothing under the hand.
+  engine.solved = { key: '', estimate: { measured: true, appliedGainDb: 30 }, quickGainDb: 0 };
+  engine.updateParams({ ...base, air: 0.9 }, true);
+  assert.equal(sent.at(-1).outputGainDb, level);
+  // A new target still counts.
+  engine.updateParams({ ...base, air: 0.9, targetLufs: -12 }, true);
+  assert.ok(Math.abs(sent.at(-1).outputGainDb - (level - 2)) < 1e-9);
+  assert.equal(engine.previewTimer, null, 'and nothing is due to be worked out');
+  engine.updateParams({ ...base, air: 0.9 });
+  assert.notEqual(engine.previewTimer, null, 'until the pass has landed');
+  engine.clearProcessedPreview();
+  engine.node = null;
+});
+
+test('what is heard: behind the playhead by the chain and the speakers, round a loop too', () => {
+  loaded('heard');
+  engine.node = { port: { postMessage: () => undefined } };
+  engine.ctx = { currentTime: 100, outputLatency: 0.05 };
+  const at = (sec: number, clock: number, playing = true) =>
+    engine.heard({ type: 'meters', acks: engine.transportSent, playhead: sec * 48000, playing, clock, latencySec: 0.01 });
+  const near = (v: number | null, want: number, what: string) =>
+    assert.ok(v !== null && Math.abs(v - want) < 1e-6, `${what}: ${v}, wanted ${want}`);
+  at(20, 100);
+  near(engine.heardSec(), 19.94, 'the chain and the output are behind the playhead');
+  engine.ctx.currentTime = 100.015;
+  near(engine.heardSec(), 19.955, 'and it moves on between frames');
+  engine.ctx.currentTime = 107;
+  near(engine.heardSec(), 20.19, 'but never far past the last one');
+  // A loop: just after it comes round, the end of the last lap is still sounding.
+  engine.ctx.currentTime = 200;
+  engine.setLoop(30, 40);
+  at(39.99, 200);
+  near(engine.heardSec(), 39.93, 'before the lap');
+  at(30.02, 200);
+  near(engine.heardSec(), 39.96, 'the last lap still sounding');
+  at(30.5, 200);
+  near(engine.heardSec(), 30.44, 'the new one');
+  // A seek: nothing is known until the audio says so.
+  engine.seekSec(5);
+  assert.equal(engine.heardSec(), null);
+  at(5, 200);
+  near(engine.heardSec(), 4.94, 'after it');
+  at(6, 200, false);
+  near(engine.heardSec(), 6, 'stopped, it is where it is');
+  engine.setLoop(null, null);
+  engine.node = null;
+  engine.ctx = null;
+});

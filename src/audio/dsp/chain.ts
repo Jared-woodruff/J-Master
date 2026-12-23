@@ -7,6 +7,9 @@
 //   → balance → WIDTH (M/S) → trim + fades → output gain → CLIP → limiter
 //
 // Continuous params are slewed per block (~15 ms) for a zipperless console.
+// A RIDE (a knob that moves with the song) is read at fixed places in the
+// song instead: while one is on, a block is taken in pieces that end where
+// those places fall, so block size never decides where a knob turns.
 //
 // Three stages run 4x oversampled (AIR RESTORE, CHARACTER, CLIP) and each
 // costs the oversampler's delay. They keep that delay whether they are
@@ -26,11 +29,17 @@ import { PositionDelay } from './delay';
 import { fadeGainAt } from './fades';
 import {
   ChainParams, defaultParams, dbToLin, defaultAdvEq, eqBandActive, keptRange, MATCH_EQ_CENTERS,
-  type AdvEqBand, type EqChannel,
+  type AdvEqBand, type EqChannel, type MacroValues,
 } from './params';
+import { RideReader, rideClamp, sameLane, RIDE_GRID, RIDE_KEYS, RIDE_KNOBS, type RideKey } from './ride';
 import { MATCH_MIN_DB, tuneAir, tuneBand, tuneMatch, tuneShape, tuneTone } from './eqband';
 
 const SLEW_MS = 15;
+/** The knobs that are filters, and the ones that are not: each group is set together. */
+const EQ_KNOBS = ['tone', 'shape', 'air'] as const;
+const DYN_KNOBS = ['smooth', 'character', 'density', 'impact', 'width'] as const;
+/** A LEVEL ride's gain is worked out this often (samples of the song), and runs straight between. */
+const LEVEL_GRID = 64;
 /** A trimmed edge with no fade of its own gets this ramp, so a cut mid-sound can't click. */
 export const TRIM_EDGE_SEC = 0.003;
 
@@ -119,19 +128,28 @@ export class MasterChain {
   /** Each sample's song position, delayed as the audio is by the time it fades. */
   private posDelay = new PositionDelay(AirRestore.latency + Saturator.latency);
 
-  private tone: Slewed;
-  private shape: Slewed;
-  private air: Slewed;
-  private smooth: Slewed;
-  private character: Slewed;
-  private density: Slewed;
-  private impact: Slewed;
-  private width: Slewed;
+  /** Where each knob is gliding to, and how far it has got. */
+  private knobs: Record<keyof MacroValues, Slewed>;
   private restore: Slewed;
   private balance: Slewed;       // dB, -3..+3
   private stagingGain: Slewed;   // linear
   private outputGain: Slewed;    // linear
   private refGain: Slewed;       // linear, REF (bypass) output gain
+  private level: Slewed;         // dB, the LEVEL fader while a pass holds it
+
+  /** What each knob stands at for the stretch being worked on: its own place plus its ride. */
+  private at: MacroValues = { tone: 0, shape: 0, air: 0, smooth: 0, character: 0, density: 0, impact: 0, width: 1 };
+  private rides: Partial<Record<RideKey, RideReader>> = {};
+  /** At least one knob rides. */
+  private riding = false;
+  /** The rides changed: `at` is worked out afresh. */
+  private restale = false;
+  /** The song position the next sample in is expected at. */
+  private nextPos = 0;
+  /** The LEVEL ride's gain across the grid cell last asked for. */
+  private levelCell = -1;
+  private levelFrom = 1;
+  private levelTo = 1;
 
   /** Samples from input to output: the same at every setting. */
   readonly latency: number;
@@ -165,19 +183,17 @@ export class MasterChain {
     this.hpfL.setHighpass(fs, 18, 0.707);
     this.hpfR.setHighpass(fs, 18, 0.707);
 
-    this.tone = new Slewed(0, slewCoef);
-    this.shape = new Slewed(0, slewCoef);
-    this.air = new Slewed(0, slewCoef);
-    this.smooth = new Slewed(0, slewCoef);
-    this.character = new Slewed(0, slewCoef);
-    this.density = new Slewed(0, slewCoef);
-    this.impact = new Slewed(0, slewCoef);
-    this.width = new Slewed(1, slewCoef);
+    this.knobs = {
+      tone: new Slewed(0, slewCoef), shape: new Slewed(0, slewCoef), air: new Slewed(0, slewCoef),
+      smooth: new Slewed(0, slewCoef), character: new Slewed(0, slewCoef), density: new Slewed(0, slewCoef),
+      impact: new Slewed(0, slewCoef), width: new Slewed(1, slewCoef),
+    };
     this.restore = new Slewed(0, slewCoef);
     this.balance = new Slewed(0, slewCoef);
     this.stagingGain = new Slewed(1, slewCoef);
     this.outputGain = new Slewed(1, slewCoef);
     this.refGain = new Slewed(1, slewCoef);
+    this.level = new Slewed(0, slewCoef);
     this.applyEq();
     this.limiter.setCeiling(this.p.ceilingDb);
     this.clip.setCeiling(this.p.ceilingDb);
@@ -187,14 +203,9 @@ export class MasterChain {
     // REF passes these by: whatever they still hold is from when it went on.
     if (this.p.bypass && !p.bypass) this.resetSkippedByRef();
     this.p = { ...p };
-    this.tone.set(p.tone);
-    this.shape.set(p.shape);
-    this.air.set(p.air);
-    this.smooth.set(p.smooth);
-    this.character.set(p.character);
-    this.density.set(p.density);
-    this.impact.set(p.impact);
-    this.width.set(p.width);
+    for (const k of RIDE_KNOBS) this.knobs[k].set(p[k]);
+    this.level.set(p.levelDb ?? 0);
+    this.takeRides(p);
     this.restore.set(p.airRestore ?? 0);
     this.balance.set(p.balanceDb);
     this.stagingGain.set(dbToLin(p.stagingGainDb));
@@ -210,14 +221,38 @@ export class MasterChain {
     this.rebuildStaticEq(p);
   }
 
+  /**
+   * The rides as they now stand. Changed while the song plays (a pass just
+   * landed, a point was moved), a knob carries on from where it is: what
+   * its ride gave it a moment ago goes into its own glide, and wears off
+   * from there onto the new line.
+   */
+  private takeRides(p: ChainParams): void {
+    const next = p.rides ?? {};
+    const sec = this.nextPos / this.fs;
+    for (const k of RIDE_KEYS) {
+      const had = this.rides[k];
+      const lane = next[k];
+      if (sameLane(had?.lane, lane)) continue;
+      const now = lane && lane.length >= 2 ? new RideReader(lane) : undefined;
+      const s = k === 'level' ? this.level : this.knobs[k];
+      s.current = rideClamp(k, s.current + (had ? had.at(sec) : 0)) - (now ? now.at(sec) : 0);
+      this.rides[k] = now;
+      this.restale = true;
+    }
+    this.riding = RIDE_KNOBS.some((k) => this.rides[k] !== undefined);
+    if (this.restale) this.levelCell = -1;
+  }
+
   private slewed(): Slewed[] {
-    return [this.tone, this.shape, this.air, this.smooth, this.character, this.density, this.impact,
-      this.width, this.restore, this.balance, this.stagingGain, this.outputGain, this.refGain];
+    return [...RIDE_KNOBS.map((k) => this.knobs[k]), this.restore, this.balance,
+      this.stagingGain, this.outputGain, this.refGain, this.level];
   }
 
   /** Jump all slewed params straight to target (offline render start). */
   snapParams(): void {
     for (const s of this.slewed()) s.current = s.target;
+    for (const k of RIDE_KNOBS) this.at[k] = this.knobs[k].current;
     this.applyEq();
     this.applyDynamics();
   }
@@ -295,25 +330,43 @@ export class MasterChain {
 
   private applyEq(): void {
     const fs = this.fs;
-    tuneTone(this.tiltLoL, this.tiltHiL, fs, this.tone.current);
+    tuneTone(this.tiltLoL, this.tiltHiL, fs, this.at.tone);
     this.tiltLoR.copyCoefficientsFrom(this.tiltLoL);
     this.tiltHiR.copyCoefficientsFrom(this.tiltHiL);
 
-    tuneShape(this.shapeAL, this.shapeBL, fs, this.shape.current);
+    tuneShape(this.shapeAL, this.shapeBL, fs, this.at.shape);
     this.shapeAR.copyCoefficientsFrom(this.shapeAL);
     this.shapeBR.copyCoefficientsFrom(this.shapeBL);
 
-    tuneAir(this.airL, fs, this.air.current);
+    tuneAir(this.airL, fs, this.at.air);
     this.airR.copyCoefficientsFrom(this.airL);
   }
 
   private applyDynamics(): void {
-    this.sat.setDrive(this.character.current);
-    this.comp.setAmount(this.density.current);
-    this.trans.setAmount(this.impact.current);
-    this.widthProc.setWidth(this.width.current);
-    this.deharsh.setAmount(this.smooth.current);
+    this.sat.setDrive(this.at.character);
+    this.comp.setAmount(this.at.density);
+    this.trans.setAmount(this.at.impact);
+    this.widthProc.setWidth(this.at.width);
+    this.deharsh.setAmount(this.at.smooth);
     this.restoreProc.setAmount(this.restore.current);
+  }
+
+  /** Turns every knob to where it stands at `sec` of the song: its own place, plus its ride. */
+  private turnTo(sec: number): void {
+    const { at, knobs, rides } = this;
+    let eq = false, dyn = false;
+    for (const k of EQ_KNOBS) {
+      const r = rides[k];
+      const v = r ? rideClamp(k, knobs[k].current + r.at(sec)) : knobs[k].current;
+      if (v !== at[k]) { at[k] = v; eq = true; }
+    }
+    for (const k of DYN_KNOBS) {
+      const r = rides[k];
+      const v = r ? rideClamp(k, knobs[k].current + r.at(sec)) : knobs[k].current;
+      if (v !== at[k]) { at[k] = v; dyn = true; }
+    }
+    if (eq) this.applyEq();
+    if (dyn) this.applyDynamics();
   }
 
   /**
@@ -329,20 +382,20 @@ export class MasterChain {
   ): void {
     const p = this.p;
 
-    let eqDirty = false;
-    eqDirty = this.tone.tick() || eqDirty;
-    eqDirty = this.shape.tick() || eqDirty;
-    eqDirty = this.air.tick() || eqDirty;
-    if (eqDirty) this.applyEq();
-
-    let dynDirty = false;
-    dynDirty = this.character.tick() || dynDirty;
-    dynDirty = this.density.tick() || dynDirty;
-    dynDirty = this.impact.tick() || dynDirty;
-    dynDirty = this.width.tick() || dynDirty;
-    dynDirty = this.smooth.tick() || dynDirty;
+    let eqDirty = this.restale;
+    for (const k of EQ_KNOBS) eqDirty = this.knobs[k].tick() || eqDirty;
+    let dynDirty = this.restale;
+    for (const k of DYN_KNOBS) dynDirty = this.knobs[k].tick() || dynDirty;
     dynDirty = this.restore.tick() || dynDirty;
-    if (dynDirty) this.applyDynamics();
+    this.restale = false;
+    if (this.riding) {
+      // The knobs are turned stretch by stretch, below; AIR RESTORE doesn't ride.
+      this.restoreProc.setAmount(this.restore.current);
+    } else {
+      if (eqDirty) { for (const k of EQ_KNOBS) this.at[k] = this.knobs[k].current; this.applyEq(); }
+      if (dynDirty) { for (const k of DYN_KNOBS) this.at[k] = this.knobs[k].current; this.applyDynamics(); }
+    }
+    this.level.tick();
     this.balance.tick();
     this.stagingGain.tick();
     this.outputGain.tick();
@@ -366,7 +419,8 @@ export class MasterChain {
       for (let i = start; i < start + len; i++) { L[i] *= g; R[i] *= g; }
       this.restoreProc.processBlock(L, R, start, len, false);
       this.sat.processBlock(L, R, start, len, false);
-      this.applyTrimFades(L, R, start, len, positionSamples, spans, spanCount);
+      // (REF is the source as it came: no ride moves its level.)
+      this.applyTrimFades(L, R, start, len, positionSamples, spans, spanCount, false);
       if (this.useClipper) this.clip.processBlock(L, R, start, len, false);
       if (this.useLimiter) this.limiter.processBlock(L, R, start, len);
       return;
@@ -374,6 +428,51 @@ export class MasterChain {
 
     for (let i = start; i < start + len; i++) { L[i] *= staging; R[i] *= staging; }
 
+    if (this.riding) this.eachRun(start, len, positionSamples, spans, spanCount, this.rideRun, L, R);
+    else this.stages(L, R, start, len);
+
+    this.applyTrimFades(L, R, start, len, positionSamples, spans, spanCount, true);
+
+    for (let i = start; i < start + len; i++) { L[i] *= output; R[i] *= output; }
+
+    if (this.useClipper) this.clip.processBlock(L, R, start, len);
+    if (this.useLimiter) this.limiter.processBlock(L, R, start, len);
+  }
+
+  /**
+   * Calls `run` for every stretch of the block that follows on in the song,
+   * with its place there: one stretch as a rule, several when a loop wraps.
+   */
+  private eachRun(
+    start: number, len: number, positionSamples: number, spans: ArrayLike<number> | undefined, spanCount: number,
+    run: (off: number, n: number, pos: number, L: Float32Array, R: Float32Array) => void, L: Float32Array, R: Float32Array,
+  ): void {
+    if (!spans || spanCount <= 1) { run(start, len, positionSamples, L, R); return; }
+    let done = 0;
+    for (let k = 0; k < spanCount; k++) {
+      const n = spans[3 * k + 2];
+      run(start + spans[3 * k], n, spans[3 * k + 1], L, R);
+      done += n;
+    }
+    // Past the last run (the end of the song): positions carry on.
+    if (done < len) run(start + done, len - done, positionSamples + done, L, R);
+  }
+
+  /** One stretch of a ridden song: the knobs turn at every RIDE_GRID samples of it, wherever the blocks fall. */
+  private rideRun = (off: number, n: number, pos: number, L: Float32Array, R: Float32Array): void => {
+    const end = off + n;
+    while (off < end) {
+      const cell = Math.floor(pos / RIDE_GRID);
+      const take = Math.min(end - off, (cell + 1) * RIDE_GRID - pos);
+      this.turnTo(((cell + 0.5) * RIDE_GRID) / this.fs);
+      this.stages(L, R, off, take);
+      off += take;
+      pos += take;
+    }
+  };
+
+  /** Everything the knobs work on, from the high-pass to WIDTH, as they now stand. */
+  private stages(L: Float32Array, R: Float32Array, start: number, len: number): void {
     this.hpfL.processBlock(L, start, len);
     this.hpfR.processBlock(R, start, len);
     this.restoreProc.processBlock(L, R, start, len);
@@ -430,48 +529,52 @@ export class MasterChain {
       for (let i = start; i < start + len; i++) { L[i] *= gL; R[i] *= gR; }
     }
     this.widthProc.processBlock(L, R, start, len);
-
-    this.applyTrimFades(L, R, start, len, positionSamples, spans, spanCount);
-
-    for (let i = start; i < start + len; i++) { L[i] *= output; R[i] *= output; }
-
-    if (this.useClipper) this.clip.processBlock(L, R, start, len);
-    if (this.useLimiter) this.limiter.processBlock(L, R, start, len);
   }
 
   /**
-   * The trim and the fades. Every input sample's song position goes into a
-   * delay as long as the stages before this one; what comes out is the
-   * position of the sample now at hand. Positions come run by run when a
-   * loop wraps in the block, so the loop fades exactly where the song does.
+   * The trim, the fades and the LEVEL ride. Every input sample's song
+   * position goes into a delay as long as the stages before this one; what
+   * comes out is the position of the sample now at hand. Positions come run
+   * by run when a loop wraps in the block, so the loop fades (and rides)
+   * exactly where the song does.
    */
   private applyTrimFades(
     L: Float32Array, R: Float32Array, start: number, len: number, positionSamples: number,
-    spans: ArrayLike<number> | undefined, spanCount: number,
+    spans: ArrayLike<number> | undefined, spanCount: number, levelled: boolean,
   ): void {
     const p = this.p;
     const shaped = p.fadeInSec > 0 || p.fadeOutSec > 0 || p.trimStartSec > 0 || p.trimEndSec > 0;
+    const ride = levelled ? this.rides.level : undefined;
+    const held = levelled ? this.level.current : 0;
+    const heldGain = held === 0 ? 1 : dbToLin(held);
     const fs = this.fs;
     const delay = this.posDelay;
     const run = (off: number, n: number, pos: number) => {
-      if (!shaped) {
+      this.nextPos = pos + n;
+      if (!shaped && !ride && heldGain === 1) {
         for (let i = 0; i < n; i++) delay.push(pos + i);
         return;
       }
       for (let i = 0; i < n; i++) {
-        const g = trimFadeGain(delay.push(pos + i) / fs, p);
+        const at = delay.push(pos + i);
+        let g = shaped ? trimFadeGain(at / fs, p) : 1;
+        if (ride) g *= this.rideGain(ride, at);
+        if (heldGain !== 1) g *= heldGain;
         L[off + i] *= g;
         R[off + i] *= g;
       }
     };
-    if (!spans || spanCount <= 1) { run(start, len, positionSamples); return; }
-    let done = 0;
-    for (let k = 0; k < spanCount; k++) {
-      const n = spans[3 * k + 2];
-      run(start + spans[3 * k], n, spans[3 * k + 1]);
-      done += n;
+    this.eachRun(start, len, positionSamples, spans, spanCount, run, L, R);
+  }
+
+  /** The LEVEL ride's gain at a song position: exact on its grid, a straight line between. */
+  private rideGain(ride: RideReader, pos: number): number {
+    const cell = Math.floor(pos / LEVEL_GRID);
+    if (cell !== this.levelCell) {
+      this.levelCell = cell;
+      this.levelFrom = dbToLin(ride.at((cell * LEVEL_GRID) / this.fs));
+      this.levelTo = dbToLin(ride.at(((cell + 1) * LEVEL_GRID) / this.fs));
     }
-    // Past the last run (the end of the song): positions carry on.
-    if (done < len) run(start + done, len - done, positionSamples + done);
+    return this.levelFrom + (this.levelTo - this.levelFrom) * (pos / LEVEL_GRID - cell);
   }
 }

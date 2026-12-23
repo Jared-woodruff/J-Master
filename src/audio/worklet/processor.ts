@@ -6,8 +6,12 @@ import { LoudnessMeter } from '../dsp/loudness';
 import { TruePeakDetector } from '../dsp/limiter';
 import { Biquad } from '../dsp/biquad';
 import { ChainParams, defaultParams, dbToLin, keptRange } from '../dsp/params';
+import { makeClick } from '../dsp/click';
+import { mixFor, mixInto, SHIMMER, SHIMMER_SOLO, type Layer, type Mix, type Part } from '../layers';
 
 declare const sampleRate: number;
+/** The audio clock at the head of the block being processed (s). */
+declare const currentTime: number;
 declare function registerProcessor(name: string, ctor: unknown): void;
 declare class AudioWorkletProcessor {
   readonly port: MessagePort;
@@ -17,7 +21,30 @@ const METER_INTERVAL = 1024; // samples between meter frames (~21 ms @ 48k)
 const MAX_SPANS = 8;
 /** Every stop, start, jump and switch goes through silence: down over this many samples, and up again. */
 const DECLICK = 240;
+/** A fader glides to where it was put over this many samples (20 ms). */
+const GLIDE = 960;
+/** What is recorded leaves the audio thread in pieces of this many samples. */
+const TAPE_PIECE = 1024;
 const smooth = (t: number) => t * t * (3 - 2 * t);
+
+/** Something in the mix, on its way to where its fader was put. */
+interface Moving extends Part { target: number; left: number }
+
+/** A recording under way (SIT IN). */
+interface Tape {
+  /** Samples recorded so far. */
+  n: number;
+  /** What of the song went in when, as [recorded sample, song position] pairs: a new one at every jump. */
+  runs: number[];
+  /** The song position that would carry on the last of them. */
+  next: number;
+  /** The recorded sample at which the last of the song went in. */
+  stop: number;
+  /** Samples still to come in once the song has stopped: what was sung to its last ones is on its way. */
+  tail: number;
+  /** Only the count is heard, not the song. */
+  quiet: boolean;
+}
 
 class JMasterProcessor extends AudioWorkletProcessor {
   private chain = new MasterChain(sampleRate, 128);
@@ -30,6 +57,12 @@ class JMasterProcessor extends AudioWorkletProcessor {
   private playhead = 0;
   private loopStart = -1;
   private loopEnd = -1;   // loop active when loopEnd > loopStart >= 0
+  // What is laid over the song (audio/layers.ts): the source's own gain, the
+  // layers by name, and the ones on their way out (dropped, or replaced).
+  private base: Omit<Moving, 'layer'> = { gain: 1, step: 0, target: 1, left: 0 };
+  private layers = new Map<string, Moving>();
+  private leaving: Moving[] = [];
+  private inMix: Part[] = [];
   private normGain = 1;   // current platform-preview gain (linear, ramped)
   private params: ChainParams = defaultParams();
   private meterCountdown = METER_INTERVAL;
@@ -86,21 +119,108 @@ class JMasterProcessor extends AudioWorkletProcessor {
   private spans = new Int32Array(3 * MAX_SPANS);
   private spanCount = 0;
 
+  private tape: Tape | null = null;
+  private tapeL = new Float32Array(TAPE_PIECE);
+  private tapeR = new Float32Array(TAPE_PIECE);
+  private tapeFill = 0;
+  /** The piece being filled: where in the song it starts, and whether its two sides differ. */
+  private tapeAt = 0;
+  private tapeTwo = false;
+  /** The beats counted before a recording (song positions, also before 0), and where the CLICK takes over from them. */
+  private counts: ArrayLike<number> = [];
+  private countTo = -Infinity;
+
   constructor() {
     super();
     this.port.onmessage = (e: MessageEvent) => this.onMessage(e.data);
-    const mkClick = (freq: number): Float32Array => {
-      const len = Math.round(sampleRate * 0.02);
-      const buf = new Float32Array(len);
-      for (let i = 0; i < len; i++) {
-        buf[i] = Math.sin((2 * Math.PI * freq * i) / sampleRate) * Math.exp(-i / (len * 0.28)) * 0.24;
-      }
-      return buf;
-    };
-    this.clickBeat = mkClick(1047);
-    this.clickAccent = mkClick(1568);
+    this.clickBeat = makeClick(sampleRate, false);
+    this.clickAccent = makeClick(sampleRate, true);
     this.lowL.setLowpass(sampleRate, 150, 0.707);
     this.lowR.setLowpass(sampleRate, 150, 0.707);
+  }
+
+  /** What goes into the chain for the settings as they are: REF hears the source as it came. */
+  private wanted(): Mix | null {
+    const p = this.params;
+    if (this.tape?.quiet) return { base: 0, gains: {} };
+    if (p.shimmerSolo) return { base: 0, gains: { [SHIMMER]: SHIMMER_SOLO } };
+    if (p.bypass) return null;
+    return mixFor(p.soloMix ? { deshimmer: 0, mix: p.soloMix } : p);
+  }
+
+  /** Every fader sets off for where it belongs; with nothing sounding it is there at once. */
+  private aim(): void {
+    const mix = this.wanted();
+    const to = (m: Omit<Moving, 'layer'>, target: number) => {
+      if (m.target === target && (m.left > 0 || m.gain === target)) return;
+      m.target = target;
+      m.left = GLIDE;
+      m.step = (target - m.gain) / GLIDE;
+    };
+    to(this.base, mix ? mix.base : 1);
+    for (const [id, m] of this.layers) to(m, mix?.gains[id] ?? 0);
+    if (!this.playing) this.settleMix();
+  }
+
+  private settleMix(): void {
+    for (const m of [this.base, ...this.layers.values()]) { m.gain = m.target; m.step = 0; m.left = 0; }
+    this.leaving = [];
+  }
+
+  /** A layer arrives, or takes the place of an older one of its name: the two cross over. */
+  private lay(layer: Layer): void {
+    this.dropLayer(layer.id);
+    this.layers.set(layer.id, { layer, gain: 0, step: 0, target: 0, left: 0 });
+    this.aim();
+  }
+
+  private dropLayer(id: string): void {
+    const old = this.layers.get(id);
+    if (!old) return;
+    this.layers.delete(id);
+    if (this.playing && old.gain !== 0) this.leaving.push({ ...old, target: 0, left: GLIDE, step: -old.gain / GLIDE });
+  }
+
+  /** The song from `pos` on, with what is laid over it. */
+  private mixRun(outL: Float32Array, outR: Float32Array, off: number, n: number, pos: number): void {
+    const { base, inMix, leaving } = this;
+    const srcL = this.srcL!, srcR = this.srcR!;
+    while (n > 0) {
+      // Up to the next fader that arrives.
+      let run = base.left > 0 ? Math.min(n, base.left) : n;
+      inMix.length = 0;
+      const add = (m: Moving) => {
+        if (m.gain === 0 && m.left === 0) return;
+        inMix.push(m);
+        if (m.left > 0 && m.left < run) run = m.left;
+      };
+      // In the order the mix names them, as the export adds them up.
+      const mix = this.mixOrder;
+      for (let i = 0; i < mix.length; i++) { const m = this.layers.get(mix[i]); if (m) add(m); }
+      for (const [id, m] of this.layers) if (!mix.includes(id)) add(m);
+      for (const m of leaving) add(m);
+      if (inMix.length === 0 && base.gain === 1 && base.left === 0 && pos >= 0) {
+        for (let i = 0; i < run; i++) { outL[off + i] = srcL[pos + i]; outR[off + i] = srcR[pos + i]; }
+      } else {
+        mixInto(outL, outR, off, run, srcL, srcR, pos, base, inMix);
+        this.arrive(base, run);
+        for (const m of inMix) this.arrive(m as Moving, run);
+        if (leaving.length > 0) this.leaving = leaving.filter((m) => m.left > 0);
+      }
+      off += run;
+      pos += run;
+      n -= run;
+    }
+  }
+  private mixOrder: string[] = [];
+
+  private arrive(m: Omit<Moving, 'layer'>, n: number): void {
+    if (m.left === 0) return;
+    m.left -= n;
+    if (m.left > 0) { m.gain += m.step * n; return; }
+    m.left = 0;
+    m.step = 0;
+    m.gain = m.target;
   }
 
   /** Where playback starts and ends: the trim's range, or the whole song. */
@@ -122,6 +242,7 @@ class JMasterProcessor extends AudioWorkletProcessor {
     this.tpL.reset();
     this.tpR.reset();
     this.riseFromSilence();
+    this.settleMix();
     this.drain = -1;
     this.clickActive = null;
   }
@@ -136,7 +257,7 @@ class JMasterProcessor extends AudioWorkletProcessor {
   private cuts(msg: any): boolean {
     if (!this.playing || !this.srcL) return false;
     switch (msg.type) {
-      case 'load': case 'pause': case 'stop': case 'seek': return true;
+      case 'load': case 'pause': case 'stop': case 'seek': case 'record': return true;
       case 'params': return this.switchesChain(msg.params) || (msg.params.monitor ?? 'stereo') !== (this.params.monitor ?? 'stereo');
       default: return false;
     }
@@ -145,7 +266,7 @@ class JMasterProcessor extends AudioWorkletProcessor {
   /** A setting that swaps what the chain puts out, rather than moving it: these never glide. */
   private switchesChain(p: ChainParams): boolean {
     const q = this.params;
-    return !!p.bypass !== !!q.bypass || !!p.limiterDelta !== !!q.limiterDelta
+    return !!p.bypass !== !!q.bypass || !!p.limiterDelta !== !!q.limiterDelta || !!p.shimmerSolo !== !!q.shimmerSolo
       || !!p.bassMono !== !!q.bassMono || (p.sourceFix ?? 'none') !== (q.sourceFix ?? 'none');
   }
 
@@ -153,7 +274,7 @@ class JMasterProcessor extends AudioWorkletProcessor {
     // Once something waits, everything after it does: order is kept.
     if (this.queue.length === 0 && !this.cuts(msg)) { this.apply(msg); return; }
     if (this.queue.length === 0) this.duckClick = false;
-    if (msg.type !== 'params' && msg.type !== 'beats' && msg.type !== 'loop') this.duckClick = true;
+    if (msg.type !== 'params' && msg.type !== 'beats' && msg.type !== 'loop' && msg.type !== 'layer' && msg.type !== 'drop-layer') this.duckClick = true;
     this.queue.push(msg);
   }
 
@@ -165,7 +286,7 @@ class JMasterProcessor extends AudioWorkletProcessor {
   }
 
   private apply(msg: any): void {
-    if (msg.type === 'load' || msg.type === 'play' || msg.type === 'pause' || msg.type === 'seek' || msg.type === 'stop') this.acks++;
+    if (msg.type === 'load' || msg.type === 'play' || msg.type === 'pause' || msg.type === 'seek' || msg.type === 'stop' || msg.type === 'record') this.acks++;
     switch (msg.type) {
       case 'load':
         this.srcL = new Float32Array(msg.l);
@@ -175,8 +296,16 @@ class JMasterProcessor extends AudioWorkletProcessor {
         this.loopStart = -1;
         this.loopEnd = -1;
         this.clickBeats = null;
+        // What was laid over the last song went with it.
+        this.layers.clear();
         this.clean();
         this.setRange();
+        break;
+      case 'layer':
+        this.lay(msg.layer);
+        break;
+      case 'drop-layer':
+        this.dropLayer(msg.id);
         break;
       case 'beats':
         this.clickBeats = msg.beats && msg.beats.length > 0
@@ -199,7 +328,12 @@ class JMasterProcessor extends AudioWorkletProcessor {
         // What is still in the chain's delay belongs to the old path.
         if (this.switchesChain(msg.params)) this.riseFromSilence();
         this.params = msg.params;
-        this.chain.setParams(this.params);
+        // What DE-SHIMMER takes is heard as REF hears the source: past the chain.
+        this.chain.setParams(this.params.shimmerSolo ? { ...this.params, bypass: true } : this.params);
+        this.mixOrder = Object.keys(this.wanted()?.gains ?? {});
+        // Behind the gate a switch is complete: nothing of it glides.
+        this.aim();
+        if (this.sinceClean === 0) this.settleMix();
         // Nothing is sounding: a setting made while stopped is simply in
         // place when play starts (it used to glide in over the first 40 ms).
         if (!this.playing) this.chain.snapParams();
@@ -229,10 +363,75 @@ class JMasterProcessor extends AudioWorkletProcessor {
         this.playhead = this.keepStart;
         this.clean();
         break;
+      case 'record': {
+        // The song rolls from a bar before you come in, which may be before
+        // it begins. Any stop, or its end, ends the recording.
+        this.endTape();
+        const counts: number[] = msg.counts ?? [];
+        this.tape = { n: 0, runs: [], next: NaN, stop: 0, tail: msg.tail ?? 0, quiet: !!msg.quiet };
+        this.counts = counts;
+        // (The CLICK has the bar line after the last count, not a beat that falls beside one.)
+        this.countTo = counts.length > 1 ? 1.5 * counts[counts.length - 1] - 0.5 * counts[counts.length - 2] : -Infinity;
+        this.playhead = Math.round(msg.roll);
+        this.aim();
+        this.clean();
+        this.playing = true;
+        break;
+      }
     }
   }
 
-  process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
+  /** What comes in at the microphone during a block, and what of the song went out with it. */
+  private record(input: Float32Array[] | undefined, n: number, rolling: boolean): void {
+    const t = this.tape;
+    if (!t) return;
+    let gone = 0;
+    if (rolling) {
+      for (let s = 0; s < this.spanCount; s++) {
+        const pos = this.spans[3 * s + 1];
+        if (pos !== t.next) t.runs.push(t.n + this.spans[3 * s], pos);
+        gone = this.spans[3 * s] + this.spans[3 * s + 2];
+        t.next = pos + this.spans[3 * s + 2];
+      }
+      if (gone > 0) t.stop = t.n + gone;
+    }
+    // Past the song's end the time runs on, for whoever draws it.
+    t.next += n - gone;
+    const l = input?.[0], r = input && input.length > 1 ? input[1] : l;
+    if (r !== l) this.tapeTwo = true;
+    for (let i = 0; i < n; i++) {
+      if (this.tapeFill === 0) this.tapeAt = t.next - n + i;
+      this.tapeL[this.tapeFill] = l ? l[i] : 0;
+      this.tapeR[this.tapeFill] = r ? r[i] : 0;
+      if (++this.tapeFill === TAPE_PIECE) this.sendTape();
+    }
+    t.n += n;
+    if (!rolling) {
+      t.tail -= n;
+      if (t.tail <= 0) this.endTape();
+    }
+  }
+
+  private sendTape(): void {
+    if (this.tapeFill === 0) return;
+    const l = this.tapeL.slice(0, this.tapeFill), r = this.tapeTwo ? this.tapeR.slice(0, this.tapeFill) : null;
+    this.port.postMessage({ type: 'taped', l, r, pos: this.tapeAt }, r ? [l.buffer, r.buffer] : [l.buffer]);
+    this.tapeFill = 0;
+    this.tapeTwo = false;
+  }
+
+  private endTape(): void {
+    const t = this.tape;
+    if (!t) return;
+    this.sendTape();
+    this.tape = null;
+    this.counts = [];
+    this.countTo = -Infinity;
+    this.port.postMessage({ type: 'tape-end', total: t.n, runs: t.runs, stop: t.stop });
+    this.aim();
+  }
+
+  process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
     const out = outputs[0];
     const outL = out[0];
     const outR = out.length > 1 ? out[1] : out[0];
@@ -250,6 +449,7 @@ class JMasterProcessor extends AudioWorkletProcessor {
       outR.fill(0);
       if (preL) preL.fill(0);
       if (preR) preR.fill(0);
+      this.record(inputs[0], n, false);
       this.tickMeterClock(n, true);
       return true;
     }
@@ -267,10 +467,9 @@ class JMasterProcessor extends AudioWorkletProcessor {
       const limit = loopOn && pos < this.loopEnd ? this.loopEnd : total;
       const chunk = Math.min(n - written, limit - pos);
       if (chunk <= 0) break; // end of track
-      for (let i = 0; i < chunk; i++) {
-        outL[written + i] = srcL[pos + i];
-        outR[written + i] = srcR[pos + i];
-      }
+      this.mixRun(outL, outR, written, chunk, pos);
+      // (Before the song's start there is nothing: a recording is counted in from there.)
+      if (preL && preR) for (let i = 0; i < chunk; i++) { const at = pos + i; preL[written + i] = at < 0 ? 0 : srcL[at]; preR[written + i] = at < 0 ? 0 : srcR[at]; }
       if (this.spanCount < MAX_SPANS) {
         const s = 3 * this.spanCount++;
         this.spans[s] = written;
@@ -282,13 +481,12 @@ class JMasterProcessor extends AudioWorkletProcessor {
       if (loopOn && pos >= this.loopEnd) pos = this.loopStart;
     }
     for (let i = written; i < n; i++) { outL[i] = 0; outR[i] = 0; }
+    this.record(inputs[0], n, true);
 
     if (preL && preR) {
       const g = dbToLin(this.params.stagingGainDb + this.params.refOutputGainDb);
-      for (let i = 0; i < n; i++) {
-        preL[i] = outL[i] * g;
-        preR[i] = outR[i] * g;
-      }
+      for (let i = 0; i < written; i++) { preL[i] *= g; if (preR !== preL) preR[i] *= g; }
+      for (let i = written; i < n; i++) { preL[i] = 0; preR[i] = 0; }
     }
 
     // Fades follow the source positions run by run, so a loop that wraps
@@ -419,10 +617,12 @@ class JMasterProcessor extends AudioWorkletProcessor {
    * mid-block the loop's first beat still clicks, with its own accent. A
    * drifting track clicks on its tracked beats; others on the fixed grid.
    * Each click waits out the chain's delay, to land with the beat it marks.
+   * A recording's count-in clicks whether CLICK is on or not.
    */
   private mixClick(outL: Float32Array, outR: Float32Array, n: number, lat: number): void {
-    const p = this.params;
-    if (!p.metronome || !p.gridBpm || p.gridBpm <= 0) {
+    const p = this.params, counts = this.counts;
+    const clicks = !!p.metronome && p.gridBpm > 0 && !this.tape?.quiet;
+    if (!clicks && counts.length === 0) {
       this.clickActive = null;
       return;
     }
@@ -438,19 +638,29 @@ class JMasterProcessor extends AudioWorkletProcessor {
       // The first beat after the sample before this run. (At or after this
       // run's first sample would skip a beat that falls in the fraction of
       // a sample between two runs: one click every 15 s at 128 BPM.)
-      let k: number;
-      if (beats) {
-        let lo = 0, hi = beats.length;
-        while (lo < hi) {
-          const mid = (lo + hi) >> 1;
-          if (beats[mid] <= src - 1) lo = mid + 1; else hi = mid;
+      const after = Math.max(src - 1, this.countTo);
+      let k = 0, next = Infinity;
+      if (clicks) {
+        if (beats) {
+          let lo = 0, hi = beats.length;
+          while (lo < hi) {
+            const mid = (lo + hi) >> 1;
+            if (beats[mid] <= after) lo = mid + 1; else hi = mid;
+          }
+          k = lo;
+        } else {
+          k = Math.max(0, Math.floor((after - firstBeat) / period) + 1);
         }
-        k = lo;
-      } else {
-        k = Math.max(0, Math.floor((src - 1 - firstBeat) / period) + 1);
+        next = beats ? (k < beats.length ? beats[k] : Infinity) : firstBeat + k * period;
       }
-      let next = beats ? (k < beats.length ? beats[k] : Infinity) : firstBeat + k * period;
+      let c = 0;
+      while (c < counts.length && counts[c] <= src - 1) c++;
       for (; i < end; i++) {
+        if (c < counts.length && src + (i - off) >= counts[c]) {
+          this.clickActive = c % 4 === 0 ? this.clickAccent : this.clickBeat;
+          this.clickIdx = 0;
+          c++;
+        }
         if (src + (i - off) >= next) {
           const bar = beats ? k - this.clickDownbeat : k;
           this.clickActive = ((bar % 4) + 4) % 4 === 0 ? this.clickAccent : this.clickBeat;
@@ -484,6 +694,9 @@ class JMasterProcessor extends AudioWorkletProcessor {
       type: 'meters',
       acks: this.acks,
       playhead: this.playhead,
+      // The clock at the end of this block, where the playhead now stands.
+      clock: currentTime + n / sampleRate,
+      latencySec: this.chain.latency / sampleRate,
       playing: this.playing,
       idle,
       momentary: this.meter.momentary,

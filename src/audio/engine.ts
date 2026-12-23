@@ -5,20 +5,33 @@ import { averageSpectrumDb } from './analysis/average-spectrum';
 import { ChainParams, NOMINAL_LUFS, stagingGainDbFor } from './dsp/params';
 import type { EncodeOptions } from './encode';
 import type { SongSection, TempoCurve, TempoDrift } from './analysis/tempo';
+import type { Measures } from './analysis/measures';
+import { RIDE_LEVEL_DB } from './dsp/ride';
 import { planRepair, REPAIR_MAX_STRETCH, type RepairPlan } from './analysis/repair';
 import type { SourceChecks } from './analysis/source-checks';
 import { encodeWavFloat } from './wav';
 import { scaleTempo } from '../lib/tempo-scale';
 import { decodeAiff, aiffFormat } from './aiff';
+import { heardByShimmer, mixFor, packLayer, SHIMMER, TAKE, type Layer } from './layers';
+import type { Laid, LaneWave, StemFit } from './analysis/stem-fit';
+import type { SitOptions } from './dsp/sit';
+import { makeClick } from './dsp/click';
+import { clickLag } from './analysis/click-lag';
+import { Recorder, type OpenInput, type Recording, type Roll } from './recorder';
 
 export type { SourceChecks } from './analysis/source-checks';
 
 export type { SongSection, TempoCurve, TempoDrift, DriftRegion } from './analysis/tempo';
+export type { Measures } from './analysis/measures';
 
 export interface MeterFrame {
   /** Measured before the last play, pause, stop or seek was carried out: `playing` and `playhead` are the old ones. */
   stale?: boolean;
+  /** The next sample of the song to go into the chain. */
   playhead: number;
+  /** The audio clock when this was measured (s), and how long the chain holds a sample (s): see heardSec. */
+  clock?: number;
+  latencySec?: number;
   playing: boolean;
   idle: boolean;
   momentary: number;
@@ -132,7 +145,12 @@ export interface TempoInfo {
   downbeat: number;
   /** Set when the tempo drifts; the grid and CLICK then follow `beats`. */
   drift: TempoDrift | null;
+  /** What the song does along the way (top end, width and so on, every half second), for RIDE. */
+  measures?: Measures | null;
 }
+
+/** A song that isn't loaded, read as a whole. */
+export interface SongRead extends Pick<TempoInfo, 'bpm' | 'firstBarSec' | 'confidence' | 'sections' | 'drift' | 'measures'> {}
 
 export interface WaveformLevel {
   /** Samples per bucket at this pyramid level. */
@@ -225,10 +243,10 @@ export const AUTO_SOLVE_MAX_SEC = 20 * 60;
  * the click) and the gains the engine fills in are left out.
  */
 function soundKey(p: ChainParams): string {
-  const { bypass, limiterDelta, monitor, monitorGainDb, metronome, gridBpm, gridFirstBeatSec,
-    stagingGainDb, outputGainDb, refOutputGainDb, ...sound } = p;
-  void bypass; void limiterDelta; void monitor; void monitorGainDb; void metronome; void gridBpm;
-  void gridFirstBeatSec; void stagingGainDb; void outputGainDb; void refOutputGainDb;
+  const { bypass, limiterDelta, shimmerSolo, soloMix, monitor, monitorGainDb, metronome, gridBpm, gridFirstBeatSec,
+    stagingGainDb, outputGainDb, refOutputGainDb, levelDb, ...sound } = p;
+  void bypass; void limiterDelta; void shimmerSolo; void soloMix; void monitor; void monitorGainDb; void metronome; void gridBpm;
+  void gridFirstBeatSec; void stagingGainDb; void outputGainDb; void refOutputGainDb; void levelDb;
   return JSON.stringify(sound);
 }
 
@@ -266,6 +284,8 @@ export class AudioEngine {
   // Preview-gain calibration state.
   private excerptL: Float32Array | null = null;
   private excerptR: Float32Array | null = null;
+  /** Where in the song the excerpt was taken from, in samples. */
+  private excerptAt = 0;
   private chainDeltaDb = 0;
   private calibSeq = 0;
   private calibTimer: ReturnType<typeof setTimeout> | null = null;
@@ -314,7 +334,8 @@ export class AudioEngine {
     const ctx = new AudioContext({ sampleRate: TARGET_RATE, latencyHint: 'interactive' });
     await ctx.audioWorklet.addModule('./audio/jmaster-processor.js');
     const node = new AudioWorkletNode(ctx, 'jmaster-processor', {
-      numberOfInputs: 0,
+      // (The microphone, for SIT IN: recorded in step with the song, never played.)
+      numberOfInputs: 1,
       numberOfOutputs: 2,
       outputChannelCount: [2, 2],
     });
@@ -602,11 +623,20 @@ export class AudioEngine {
     this.solved = null;
     this.srcL = l;
     this.srcR = r;
+    this.layers.clear();
+    this.layGen++;
+    this.inputLufs = null;
+    this.forgetShimmer();
 
     // Worklet gets its own copy (transferred).
     const wl = new Float32Array(l);
     const wr = new Float32Array(r);
     this.transportSent++;
+    this.frame = null;
+    this.loop = null;
+    this.lapped = false;
+    this.held = false;
+    this.sentGain = null;
     this.node!.port.postMessage({ type: 'load', l: wl.buffer, r: wr.buffer }, [wl.buffer, wr.buffer]);
 
     this.waveform = {
@@ -640,6 +670,7 @@ export class AudioEngine {
       const startSample = Math.min(total - excerptLen, Math.floor((best / rms.length) * total));
       this.excerptL = this.srcL.slice(startSample, startSample + excerptLen);
       this.excerptR = this.srcR.slice(startSample, startSample + excerptLen);
+      this.excerptAt = startSample;
       this.chainDeltaDb = 0;
       // A calibration still out for the previous track must not land here.
       this.calibSeq++;
@@ -669,14 +700,270 @@ export class AudioEngine {
     return this.source;
   }
 
-  /** Computes staging/output gains and pushes the full param set down. */
-  updateParams(p: ChainParams): void {
+  // ── what is laid over the song (audio/layers.ts) ────────────────────
+  /** Stems and takes of the loaded song, by name. How loud each plays is in the params' `mix`. */
+  private layers = new Map<string, Layer>();
+  /** Bumped when one of them changes: a master solved before is of other sound. */
+  private layGen = 0;
+  /** How loud the song goes into the chain with its layers, as last measured (null: as the source). */
+  inputLufs: number | null = null;
+
+  /** Lays a sound over the loaded song, or puts a new one in the place of the one of its name. */
+  setLayer(layer: Layer): void {
+    this.layers.set(layer.id, layer);
+    this.layGen++;
+    this.node?.port.postMessage({ type: 'layer', layer });
+    if (this.primedSource) this.batchWorker?.postMessage({ type: 'layer', layer });
+  }
+
+  dropLayer(id: string): void {
+    if (!this.layers.delete(id)) return;
+    this.layGen++;
+    this.node?.port.postMessage({ type: 'drop-layer', id });
+    if (this.primedSource) this.batchWorker?.postMessage({ type: 'drop-layer', id });
+  }
+
+  layer(id: string): Layer | null {
+    return this.layers.get(id) ?? null;
+  }
+
+  // ── SIT IN: the generator's stems, and what is recorded on top ──────
+  /** A sound the size a layer is kept in: every thread reads the same copy. */
+  pack(id: string, l: Float32Array, r: Float32Array, at = 0): Layer {
+    return packLayer(id, l, r, at);
+  }
+
+  /**
+   * Where these stems lie in the loaded song and at what level (measured, or
+   * `as` it was found before), and how each is drawn. Nothing is laid yet.
+   */
+  async fitStems(stems: Layer[], as?: Laid[]): Promise<{ fit: StemFit; waves: LaneWave[] }> {
+    const d = await this.askWorker(this.primeWorker(), { type: 'fit-stems', stems, as });
+    if (d.type !== 'stems-fitted') throw new Error(String(d.message ?? 'the stems could not be laid over the song'));
+    return { fit: d.fit, waves: d.waves };
+  }
+
+  /** What the stems laid over the song leave of it, as it is drawn. */
+  async restWave(): Promise<LaneWave> {
+    const d = await this.askWorker(this.primeWorker(), { type: 'rest-wave' });
+    if (d.type !== 'rest-wave') throw new Error(String(d.message ?? 'the rest could not be drawn'));
+    return d.wave;
+  }
+
+  /** A recording made to sit in the song (in the worker that is free while a master is being solved). */
+  async sitTake(take: Layer, options: SitOptions): Promise<{ layer: Layer; wave: LaneWave; gainDb: number }> {
+    const reqId = ++this.batchReqSeq;
+    const worker = this.ensureWorker();
+    const d: any = await new Promise((resolve) => {
+      this.mainPending.set(reqId, resolve);
+      worker.postMessage({ type: 'sit', reqId, take, fs: TARGET_RATE, options });
+    });
+    if (d.type !== 'sat') throw new Error(String(d.message ?? 'the recording could not be worked in'));
+    return { layer: d.layer, wave: d.wave, gainDb: d.gainDb };
+  }
+
+  /** How loud the song is between two moments of it, LUFS (never far under the song as a whole). */
+  loudAround(fromSec: number, toSec: number): number {
+    const whole = this.source?.lufs ?? -18, lane = this.loudnessLane;
+    if (!lane || whole <= -70) return whole <= -70 ? -18 : whole;
+    let e = 0, n = 0;
+    for (let i = Math.max(0, Math.floor(fromSec / lane.stepSec)); i < lane.values.length && i * lane.stepSec <= toSec; i++) {
+      if (lane.values[i] > -60) { e += Math.pow(10, lane.values[i] / 10); n++; }
+    }
+    return Math.max(whole - 8, n > 0 ? 10 * Math.log10(e / n) : whole - 8);
+  }
+
+  private recorder: Recorder | null = null;
+  private chainSec = 0;
+
+  /** The microphones of this machine. */
+  inputs = () => Recorder.devices();
+
+  /** Opens a microphone and keeps it open until closeInput: its level shows, nothing is recorded. */
+  async openInput(id: string | null, onLost: () => void): Promise<OpenInput | null> {
+    const ctx = await this.ensureContext();
+    this.recorder ??= new Recorder(ctx, this.node!);
+    this.recorder.onLost = onLost;
+    return this.recorder.open(id);
+  }
+
+  closeInput(): void { this.recorder?.close(); }
+  get input(): OpenInput | null { return this.recorder?.input ?? null; }
+  inputPeakDb(): number { return this.recorder?.peakDb() ?? -Infinity; }
+  /** The recording under way, as it is drawn. */
+  get liveWave() { return this.recorder?.live ?? null; }
+
+  /**
+   * Rolls the song and records what comes in. `offsetSec` is what the
+   * TIMING check found the drivers to be wrong by. Resolves when the song
+   * has stopped, whoever stopped it.
+   */
+  async record(roll: Roll, offsetSec: number): Promise<Recording | null> {
+    const { recorder, ctx } = this;
+    if (!recorder?.input || !ctx) return null;
+    if (ctx.state !== 'running') await ctx.resume();
+    this.transportSent++;
+    this.frame = null;
+    this.lapped = false;
+    return recorder.record(roll, () => recorder.late(this.chainSec, offsetSec));
+  }
+
+  /**
+   * The TIMING check: six clicks out through the headphones and back in at
+   * the microphone. Returns by how much the drivers' own figures are off,
+   * s; null when the clicks weren't heard.
+   */
+  async checkTiming(): Promise<number | null> {
+    // All of it before the song begins, so no song is too short for it.
+    const roll = -4 * TARGET_RATE;
+    const at = [0, 1, 2, 3, 4, 5].map((k) => Math.round(roll + (0.3 + 0.45 * k) * TARGET_RATE));
+    const done = this.record({ roll, counts: at, quiet: true }, 0);
+    const began = performance.now();
+    const watch = setInterval(() => {
+      if ((this.frame?.playhead ?? roll) > at[at.length - 1] + 0.6 * TARGET_RATE || performance.now() - began > 8000) this.pause();
+    }, 50);
+    const tape = await done;
+    clearInterval(watch);
+    const run = tape?.runs[0];
+    if (!tape || !run) return null;
+    // The accent is another note, and only opens the bar.
+    const due = at.filter((_, k) => k % 4 !== 0).map((p) => run.index + p - run.pos);
+    if (tape.stop < due[due.length - 1]) return null;
+    const click = makeClick(TARGET_RATE, false);
+    const lag = clickLag(tape.l, due, click, TARGET_RATE) ?? clickLag(tape.r, due, click, TARGET_RATE);
+    return lag === null ? null : (lag - tape.late) / TARGET_RATE;
+  }
+
+  /** What decides how a master of these settings sounds: they themselves, and what is laid over the song. */
+  private soundOf(p: ChainParams): string {
+    return `${soundKey(p)}#${this.layGen}`;
+  }
+
+  /** Gives the background worker the loaded song and its layers, if it hasn't got them. */
+  private primeWorker(): Worker {
+    const worker = this.ensureBatchWorker();
+    const source = this.source;
+    if (this.primedSource !== source && source && this.srcL && this.srcR) {
+      const pl = new Float32Array(this.srcL);
+      const pr = new Float32Array(this.srcR);
+      worker.postMessage(
+        { type: 'prime', l: pl.buffer, r: pr.buffer, fs: TARGET_RATE, sourceLufs: source.lufs },
+        [pl.buffer, pr.buffer],
+      );
+      for (const layer of this.layers.values()) worker.postMessage({ type: 'layer', layer });
+      this.primedSource = source;
+    }
+    return worker;
+  }
+
+  /** A request to the background worker, and its one answer. */
+  private askWorker(worker: Worker, msg: Record<string, unknown>, onProgress?: (p: ExportProgress) => void): Promise<any> {
+    const reqId = ++this.batchReqSeq;
+    return new Promise((resolve) => {
+      this.batchPending.set(reqId, { resolve, onProgress });
+      worker.postMessage({ ...msg, reqId });
+    });
+  }
+
+  /**
+   * The loaded song as these settings send it into the chain (or `length`
+   * samples of it from `from` on), how loud the whole of it is there, and
+   * the settings left to master it with.
+   */
+  async inputFor(p: ChainParams, from = 0, length?: number, onProgress?: (p: ExportProgress) => void): Promise<{
+    l: Float32Array; r: Float32Array; lufs: number; params: ChainParams;
+  } | null> {
+    if (!this.srcL || !this.srcR || !this.source) return null;
+    const params: ChainParams = { ...p, deshimmer: 0, mix: null };
+    if (!mixFor(p)) {
+      const to = length === undefined ? this.srcL.length : from + length;
+      return { l: this.srcL.slice(from, to), r: this.srcR.slice(from, to), lufs: this.source.lufs, params };
+    }
+    const d = await this.askWorker(this.primeWorker(), { type: 'mixdown', params: p, from, length }, onProgress);
+    if (d.type !== 'mixed') throw new Error(String(d.message ?? 'the song could not be mixed'));
+    return { l: new Float32Array(d.l), r: new Float32Array(d.r), lufs: d.lufs, params };
+  }
+
+  // ── DE-SHIMMER: what it takes is found once, in the background ───────
+  /** Where the find stands: the knob does nothing to what is heard until it is 'ready'. */
+  shimmer: 'none' | 'finding' | 'ready' | 'failed' = 'none';
+  /** How far along the finding is, 0..1. */
+  shimmerPct = 0;
+  /** The song (its stems as they were set) the find in place, or on its way, is for. */
+  private shimmerFor: string | null = null;
+  private shimmerTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private forgetShimmer(): void {
+    if (this.shimmerTimer) { clearTimeout(this.shimmerTimer); this.shimmerTimer = null; }
+    this.shimmerFor = null;
+    this.shimmer = 'none';
+    this.shimmerPct = 0;
+  }
+
+  /** The knob is up: makes sure there is something for it to take away. */
+  private wantShimmer(p: ChainParams): void {
+    if (!(p.deshimmer > 0) || !this.source) return;
+    const under = heardByShimmer(p);
+    const stems = [...this.layers.keys()].filter((id) => !id.startsWith(TAKE)).join();
+    const want = under ? `${JSON.stringify(under)}${stems}` : '';
+    if (want === this.shimmerFor) return;
+    // Stem faders on the move: the last find serves until they rest.
+    const first = this.shimmerFor === null;
+    this.shimmerFor = want;
+    if (this.shimmerTimer) clearTimeout(this.shimmerTimer);
+    this.shimmerTimer = setTimeout(() => { this.shimmerTimer = null; void this.findShimmer(p, want); }, first ? 0 : 500);
+  }
+
+  private async findShimmer(p: ChainParams, want: string): Promise<void> {
+    const gen = this.gen;
+    const current = () => gen === this.gen && want === this.shimmerFor;
+    if (this.shimmer !== 'ready') this.shimmer = 'finding';
+    this.shimmerPct = 0;
+    this.onPreviewUpdate?.();
+    const d = await this.askWorker(this.primeWorker(), { type: 'shimmer', params: p }, ({ pct }) => {
+      if (!current()) return;
+      this.shimmerPct = pct;
+      this.onPreviewUpdate?.();
+    });
+    if (!current()) return;
+    if (d.type === 'shimmer') {
+      this.shimmer = 'ready';
+      this.node?.port.postMessage({ type: 'layer', layer: d.layer as Layer });
+    } else {
+      // The next turn of the knob tries again.
+      this.shimmer = 'failed';
+      this.shimmerFor = null;
+    }
+    this.onPreviewUpdate?.();
+  }
+
+  /**
+   * Computes staging/output gains and pushes the full param set down. With a
+   * knob `held` (a ride being recorded) nothing is worked out again: the
+   * level stays as it is, so what you hear move is the knob, and the master
+   * is solved once the pass has landed.
+   */
+  updateParams(p: ChainParams, held = false): void {
     if (!this.node) return;
     this.lastParams = p;
+    this.held = held;
     this.pushParams(p);
+    if (held) {
+      // Whatever was about to be measured is out of date, and the machine
+      // is better left to the hand on the knob.
+      if (this.calibTimer) { clearTimeout(this.calibTimer); this.calibTimer = null; }
+      this.calibSeq++;
+      if (this.previewTimer) { clearTimeout(this.previewTimer); this.previewTimer = null; }
+      this.solveQueued = null;
+      return;
+    }
+    this.wantShimmer(p);
     this.scheduleCalibration(p);
     this.scheduleSolve(p);
   }
+  private held = false;
+  /** The last gain sent, and the quick estimate of the time: a held knob keeps the one, but for a new target. */
+  private sentGain: { gain: number; quick: number } | null = null;
 
   /**
    * What the last full solve found, and for which settings. While the
@@ -698,18 +985,24 @@ export class AudioEngine {
     if (!this.node) return;
     const src = this.source;
     const unmeasured = !!src && src.lufs <= -70;
-    let outputGainDb = this.quickGainDb(p);
+    const quick = this.quickGainDb(p);
+    let outputGainDb = quick;
     const sv = this.solved;
-    if (sv && sv.estimate.measured) {
-      outputGainDb = sv.key === soundKey(p)
+    if (this.held && this.sentGain) {
+      outputGainDb = this.sentGain.gain + quick - this.sentGain.quick;
+    } else if (sv && sv.estimate.measured) {
+      outputGainDb = sv.key === this.soundOf(p)
         ? sv.estimate.appliedGainDb
         // What the limiter cost in loudness last time carries over as the
         // best guess, so the level doesn't lurch between solves.
-        : outputGainDb + Math.max(0, Math.min(12, sv.estimate.appliedGainDb - sv.quickGainDb));
+        // (A LEVEL ride moves it either way; without one it only ever costs.)
+        : quick + Math.max(p.rides?.level ? -RIDE_LEVEL_DB : 0, Math.min(12, sv.estimate.appliedGainDb - sv.quickGainDb));
     }
+    this.sentGain = { gain: outputGainDb, quick };
     const params: ChainParams = {
       ...p,
-      stagingGainDb: src ? stagingGainDbFor(src.lufs) : 0,
+      // (With layers, how loud the mix is: known once it has been solved.)
+      stagingGainDb: src ? stagingGainDbFor(mixFor(p) ? this.inputLufs ?? src.lufs : src.lufs) : 0,
       // A source with no measurable loudness plays at unity, as it exports.
       outputGainDb: unmeasured ? 0 : outputGainDb,
       refOutputGainDb: unmeasured ? 0 : p.targetLufs - NOMINAL_LUFS,
@@ -729,7 +1022,7 @@ export class AudioEngine {
       const l = new Float32Array(this.excerptL);
       const r = new Float32Array(this.excerptR);
       worker.postMessage(
-        { type: 'calibrate', seq, l: l.buffer, r: r.buffer, fs: TARGET_RATE, params: p, sourceLufs: this.source.lufs },
+        { type: 'calibrate', seq, l: l.buffer, r: r.buffer, fs: TARGET_RATE, params: p, sourceLufs: this.source.lufs, at: this.excerptAt },
         [l.buffer, r.buffer],
       );
     }, 350);
@@ -748,15 +1041,57 @@ export class AudioEngine {
   private heard(d: any): void {
     // At the end of the track the worklet posts 'ended' and, in the same
     // breath, a meter frame that says it stopped and where.
+    if (d.type === 'taped' || d.type === 'tape-end') { this.recorder?.take(d); return; }
     if (d.type !== 'meters') return;
     const m = d as MeterFrame & { acks: number };
+    this.chainSec = m.latencySec ?? this.chainSec;
     m.stale = m.acks < this.transportSent;
+    if (!m.stale) {
+      if (this.frame?.playing && m.playing && m.playhead < this.frame.playhead) this.lapped = true;
+      this.frame = m;
+    }
     for (const fn of this.meterListeners) fn(m);
   }
+
+  /** The last frame that knows where the transport is. */
+  private frame: MeterFrame | null = null;
+  /** The loop as last asked for (s). */
+  private loop: [number, number] | null = null;
+
+  /**
+   * The moment of the song coming out of the speakers right now; null while
+   * that isn't known (a seek on its way to the audio). The playhead is where
+   * the song goes INTO the chain; what you hear, and move a knob to, went in
+   * a chain's and an output buffer's length before. (`counting`: before the
+   * song begins, a recording's count-in, the time is less than 0.)
+   */
+  heardSec(counting = false): number | null {
+    const f = this.frame, ctx = this.ctx;
+    if (!f || !ctx) return null;
+    const head = f.playhead / TARGET_RATE;
+    if (!f.playing) return counting ? head : Math.max(0, head);
+    const late = (f.latencySec ?? 0) + (Number.isFinite(ctx.outputLatency) ? ctx.outputLatency : 0);
+    // Never further on than two frames could be: a clock that ran on while
+    // the page was busy must not run past the song.
+    const since = f.clock === undefined ? 0 : Math.max(0, Math.min(0.25, ctx.currentTime - f.clock));
+    let at = head + since - late;
+    const lp = this.loop;
+    if (lp && head >= lp[0] && head <= lp[1]) {
+      const len = lp[1] - lp[0];
+      if (at >= lp[1]) at -= len;
+      else if (at < lp[0] && this.lapped) at += len;
+    }
+    return Math.max(counting ? -Infinity : 0, Math.min(this.source?.durationSec ?? at, at));
+  }
+
+  /** The loop has come round since the last seek: what is heard just after a lap starts is the end of the one before. */
+  private lapped = false;
 
   private transport(msg: { type: 'pause' | 'stop' } | { type: 'seek'; sample: number }): void {
     if (!this.node) return;
     this.transportSent++;
+    // Where the last frame said the song was no longer holds.
+    if (msg.type !== 'pause') this.frame = null;
     this.node.port.postMessage(msg);
   }
 
@@ -765,7 +1100,9 @@ export class AudioEngine {
 
   seekSec(sec: number): void {
     // There is nowhere to go for a time that isn't one.
-    if (Number.isFinite(sec)) this.transport({ type: 'seek', sample: sec * TARGET_RATE });
+    if (!Number.isFinite(sec)) return;
+    this.lapped = false;
+    this.transport({ type: 'seek', sample: sec * TARGET_RATE });
   }
 
   /**
@@ -778,6 +1115,8 @@ export class AudioEngine {
 
   /** Loops playback over [startSec, endSec); null clears the loop. */
   setLoop(startSec: number | null, endSec: number | null): void {
+    this.loop = startSec === null || endSec === null ? null : [startSec, endSec];
+    this.lapped = false;
     this.node?.port.postMessage(
       startSec === null || endSec === null
         ? { type: 'loop', start: null, end: null }
@@ -903,6 +1242,7 @@ export class AudioEngine {
           beats: d.beats ?? [],
           downbeat: d.downbeat ?? 0,
           drift: d.drift ?? null,
+          measures: d.measures ?? null,
         };
         if (gen !== this.gen) { resolve(null); return; }
         this.tempoRaw = t;
@@ -1127,27 +1467,37 @@ export class AudioEngine {
     // A second render would take over the first one's answer.
     if (this.renderHandlers) { onError('A RENDER IS ALREADY RUNNING'); return; }
     const worker = this.ensureWorker();
-    this.renderHandlers = { onProgress, onDone, onError };
+    const handlers = { onProgress, onDone, onError };
+    this.renderHandlers = handlers;
     this.rendering = true;
-    const l = new Float32Array(this.srcL);
-    const r = new Float32Array(this.srcR);
-    const fullParams: ChainParams = {
-      ...params,
-      songLengthSec: this.source.durationSec,
-    };
-    worker.postMessage(
+    const songLengthSec = this.source.durationSec;
+    const render = (l: Float32Array, r: Float32Array, sourceLufs: number, p: ChainParams) => worker.postMessage(
       {
         type: 'render',
         l: l.buffer,
         r: r.buffer,
         fs: TARGET_RATE,
-        params: fullParams,
-        sourceLufs: this.source.lufs,
+        params: { ...p, songLengthSec },
+        sourceLufs,
         encode,
         extras,
       },
       [l.buffer, r.buffer],
     );
+    if (!mixFor(params)) {
+      render(new Float32Array(this.srcL), new Float32Array(this.srcR), this.source.lufs, params);
+      return;
+    }
+    // What is laid over the song goes in first, mixed where the solve mixes it.
+    onProgress({ phase: 'MIXING', pct: 0 });
+    void this.inputFor(params, 0, undefined, ({ phase }) => onProgress({ phase, pct: 0 })).then((x) => {
+      if (this.renderHandlers === handlers && x) render(x.l, x.r, x.lufs, x.params);
+    }).catch((err) => {
+      if (this.renderHandlers !== handlers) return;
+      this.renderHandlers = null;
+      this.rendering = false;
+      onError(String((err as Error)?.message ?? err));
+    });
   }
 
   // ── batch processing ────────────────────────────────────────────────
@@ -1181,7 +1531,7 @@ export class AudioEngine {
       if (!entry) return;
       if (d.type === 'progress') {
         entry.onProgress?.({ phase: d.phase, pct: d.pct });
-      } else if (d.type === 'analyzed' || d.type === 'done' || d.type === 'previewed' || d.type === 'render-error' || d.type === 'profiled' || d.type === 'resampled') {
+      } else {
         this.batchPending.delete(d.reqId);
         entry.resolve(d);
       }
@@ -1195,13 +1545,43 @@ export class AudioEngine {
     return { l: d.l, r: d.r, durationSec: d.durationSec, clippedRuns: d.clippedRuns };
   }
 
-  /** Full analysis (LUFS, diagnostics, balance, the source checks) of buffers via the batch worker. */
-  async analyzeBuffers(l: Float32Array, r: Float32Array, clippedRuns?: number): Promise<{
+  /**
+   * The song read as a whole, for audio that isn't loaded (a queued track, a
+   * take): its tempo, its parts, and what it measures along the way.
+   */
+  async songOf(l: Float32Array, r: Float32Array): Promise<SongRead> {
+    const worker = this.ensureBatchWorker();
+    const reqId = ++this.batchReqSeq;
+    const cl = new Float32Array(l), cr = new Float32Array(r);
+    const d: any = await new Promise((resolve) => {
+      this.batchPending.set(reqId, { resolve });
+      worker.postMessage({ type: 'tempo', reqId, l: cl.buffer, r: cr.buffer, fs: TARGET_RATE }, [cl.buffer, cr.buffer]);
+    });
+    if (d.type === 'render-error' || d.failed) throw new Error(d.message ?? 'the song could not be read');
+    return {
+      bpm: d.bpm > 0 ? d.bpm : 0, firstBarSec: d.firstBarSec ?? d.firstBeatSec ?? 0, confidence: d.bpm > 0 ? d.confidence : 0,
+      sections: d.sections ?? [], drift: d.drift ?? null, measures: d.measures ?? null,
+    };
+  }
+
+  /** The audio output, for playing something that isn't the loaded track. */
+  output(): Promise<AudioContext> {
+    return this.ensureContext();
+  }
+
+  /**
+   * Full analysis (LUFS, diagnostics, balance, the source checks) of buffers
+   * via the batch worker, and a waveform `buckets` wide.
+   */
+  async analyzeBuffers(l: Float32Array, r: Float32Array, clippedRuns?: number, buckets = 64): Promise<{
     lufs: number;
     truePeakDb: number;
     balanceOffsetDb: number;
     diagnostics: SourceDiagnostics;
     checks: SourceChecks;
+    wave: { mins: Float32Array; maxs: Float32Array };
+    /** Short-term loudness along it: a point's value is centred on its time. */
+    loudness: { stepSec: number; values: Float32Array };
   }> {
     const worker = this.ensureBatchWorker();
     const reqId = ++this.batchReqSeq;
@@ -1210,12 +1590,15 @@ export class AudioEngine {
     const res: any = await new Promise((resolve) => {
       this.batchPending.set(reqId, { resolve });
       worker.postMessage(
-        { type: 'analyze', reqId, l: cl.buffer, r: cr.buffer, fs: TARGET_RATE, buckets: 64, clippedRuns },
+        { type: 'analyze', reqId, l: cl.buffer, r: cr.buffer, fs: TARGET_RATE, buckets, clippedRuns },
         [cl.buffer, cr.buffer],
       );
     });
     if (res.type === 'render-error' || res.failed) throw new Error(res.message ?? 'analysis failed');
+    const coarse = res.levels?.[res.levels.length - 1];
     return {
+      wave: { mins: new Float32Array(coarse?.mins ?? 0), maxs: new Float32Array(coarse?.maxs ?? 0) },
+      loudness: { stepSec: res.stStepSec ?? 0.5, values: new Float32Array(res.stSeries ?? 0) },
       lufs: res.lufs,
       truePeakDb: res.truePeakDb,
       balanceOffsetDb: res.balanceOffsetDb ?? 0,
@@ -1277,7 +1660,7 @@ export class AudioEngine {
   private scheduleSolve(params: ChainParams, delayMs = 600): void {
     if (!this.srcL || !this.srcR || !this.source || !this.solveEnabled()) return;
     // Already solved for exactly these settings (a monitor switch, say).
-    if (this.solved?.key === soundKey(params) && this.processedPreview && !this.previewPending) return;
+    if (this.solved?.key === this.soundOf(params) && this.processedPreview && !this.previewPending) return;
     if (this.previewTimer) clearTimeout(this.previewTimer);
     // The seq moves now, at the request: a reply for older settings that
     // lands meanwhile is stale from this moment, not from when this one
@@ -1300,24 +1683,13 @@ export class AudioEngine {
   private async runSolve(params: ChainParams, seq: number): Promise<void> {
     if (!this.srcL || !this.srcR || !this.source) return;
     const source = this.source;
-    const worker = this.ensureBatchWorker();
+    const worker = this.primeWorker();
     this.solveInFlight = true;
-    if (this.primedSource !== source) {
-      const pl = new Float32Array(this.srcL);
-      const pr = new Float32Array(this.srcR);
-      worker.postMessage(
-        { type: 'prime', l: pl.buffer, r: pr.buffer, fs: TARGET_RATE, sourceLufs: source.lufs },
-        [pl.buffer, pr.buffer],
-      );
-      this.primedSource = source;
-    }
-    const reqId = ++this.batchReqSeq;
     const fullParams: ChainParams = { ...params, songLengthSec: source.durationSec };
     const quick = this.quickGainDb(params);
-    const d: any = await new Promise((resolve) => {
-      this.batchPending.set(reqId, { resolve });
-      worker.postMessage({ type: 'preview', reqId, params: fullParams });
-    });
+    // (Asked for now: a layer that changes while it renders makes this an older sound's.)
+    const key = this.soundOf(params);
+    const d = await this.askWorker(worker, { type: 'preview', params: fullParams });
     this.solveInFlight = false;
     // Settings changed while it rendered: theirs is the solve that counts.
     const queued = this.solveQueued;
@@ -1344,8 +1716,9 @@ export class AudioEngine {
         appliedGainDb: d.appliedGainDb ?? 0, limiterMaxGrDb: d.limiterMaxGrDb ?? 0, clipMaxGrDb: d.clipMaxGrDb ?? 0,
         truePeakDb: d.truePeakDb ?? -70, lra: d.lra ?? 0,
       };
-      this.solved = { key: soundKey(params), estimate, quickGainDb: quick };
+      this.solved = { key, estimate, quickGainDb: quick };
       this.masterEstimate = estimate;
+      this.inputLufs = d.inputLufs ?? source.lufs;
       // Playback takes the solved gain (when the console still matches).
       if (this.lastParams) this.pushParams(this.lastParams);
     } else {
@@ -1395,10 +1768,14 @@ export class AudioEngine {
     gainA: GainNode; gainB: GainNode;
   } | null = null;
 
-  /** The loudest-section excerpt used for calibration (copies). */
-  getExcerpt(): { l: Float32Array; r: Float32Array } | null {
-    if (!this.excerptL || !this.excerptR) return null;
-    return { l: new Float32Array(this.excerptL), r: new Float32Array(this.excerptR) };
+  /**
+   * The song's loudest stretch as these settings send it into the chain,
+   * the settings left to master it with, and where in the song it starts (s).
+   */
+  async excerptFor(p: ChainParams): Promise<{ l: Float32Array; r: Float32Array; lufs: number; params: ChainParams; startSec: number } | null> {
+    if (!this.excerptL) return null;
+    const x = await this.inputFor(p, this.excerptAt, this.excerptL.length);
+    return x && { ...x, startSec: this.excerptAt / TARGET_RATE };
   }
 
   async auditionStart(master: AudioBuffer, codec: AudioBuffer): Promise<void> {

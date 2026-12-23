@@ -11,7 +11,12 @@ interface KnobProps {
   /** Value arc grows from 12 o'clock instead of the left stop. */
   bipolarFrom?: number;
   format: (v: number) => string;
-  onChange: (v: number) => void;
+  /** `from`: what the knob stood at under the hand before this move (a ridden knob moves by itself, too). */
+  onChange: (v: number, from: number) => void;
+  /** Double-click and Home, where going back to rest is more than turning the knob there. */
+  onReset?: () => void;
+  /** Its ride is turning it: the dial keeps up instead of sweeping. */
+  riding?: boolean;
   /** Display units per raw unit for typed entry (100 when shown as %). */
   entryScale?: number;
   /**
@@ -58,11 +63,11 @@ const LIVE = (() => {
 })();
 
 export function Knob({
-  label, value, min, max, defaultValue, bipolarFrom, format, onChange, entryScale = 1, step, liveRef,
+  label, value, min, max, defaultValue, bipolarFrom, format, onChange, onReset, riding = false, entryScale = 1, step, liveRef,
 }: KnobProps) {
   // A drag adds up the movement of each event, so changing to fine (Shift)
   // half-way carries on from where the knob is instead of jumping.
-  const drag = useRef<{ lastY: number; startVal: number; travel: number } | null>(null);
+  const drag = useRef<{ lastY: number; startVal: number; travel: number; sent: number } | null>(null);
   const [editing, setEditing] = useState(false);
   const cancelled = useRef(false);
   // Lit while held, like a console control under your hand.
@@ -78,15 +83,15 @@ export function Knob({
     if (cancelled.current) { cancelled.current = false; return; }
     const parsed = parseEntry(text);
     if (!Number.isFinite(parsed)) return;
-    onChange(snap(parsed / entryScale));
-  }, [entryScale, snap, onChange]);
+    onChange(snap(parsed / entryScale), value);
+  }, [entryScale, snap, onChange, value]);
 
   const onPointerDown = useCallback((e: React.PointerEvent<SVGSVGElement>) => {
     if (e.button !== 0) return;
     // On the knob itself, never on whichever arc was under the pointer:
     // an arc can leave the tree mid-drag and take the capture with it.
     e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { lastY: e.clientY, startVal: value, travel: 0 };
+    drag.current = { lastY: e.clientY, startVal: value, travel: 0, sent: value };
     setGrabbed(true);
   }, [value]);
 
@@ -100,7 +105,9 @@ export function Knob({
     d.lastY = e.clientY;
     // Past a stop the knob holds there, and comes back as soon as the hand does.
     d.travel = clamp(d.startVal + d.travel, min, max) - d.startVal;
-    onChange(snap(d.startVal + d.travel));
+    const next = snap(d.startVal + d.travel);
+    onChange(next, d.sent);
+    d.sent = next;
   }, [max, min, onChange, snap]);
 
   const onPointerUp = useCallback(() => { drag.current = null; setGrabbed(false); }, []);
@@ -126,11 +133,13 @@ export function Knob({
       if (document.activeElement !== el && pageScrollsUnder(el)) return;
       e.preventDefault();
       const k = latest.current;
-      k.onChange(k.nudge(d < 0 ? 1 : -1, e.shiftKey, k.value));
+      k.onChange(k.nudge(d < 0 ? 1 : -1, e.shiftKey, k.value), k.value);
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
   }, []);
+
+  const reset = () => { if (onReset) onReset(); else onChange(defaultValue, value); };
 
   const angle = angleFor(value, min, max);
   const zeroAngle = bipolarFrom !== undefined ? angleFor(bipolarFrom, min, max) : -135;
@@ -142,7 +151,7 @@ export function Knob({
       <span className="spec klabel">{label}</span>
       <svg
         ref={svgRef}
-        className={`knob-svg ${grabbed ? 'grabbed' : ''} ${engaged ? 'engaged' : ''}`}
+        className={`knob-svg ${grabbed ? 'grabbed' : ''} ${engaged ? 'engaged' : ''} ${riding ? 'riding' : ''}`}
         viewBox="0 0 100 100"
         role="slider"
         tabIndex={0}
@@ -156,11 +165,11 @@ export function Knob({
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
         onLostPointerCapture={onPointerUp}
-        onDoubleClick={() => onChange(defaultValue)}
+        onDoubleClick={reset}
         onKeyDown={(e) => {
-          if (e.key === 'ArrowUp' || e.key === 'ArrowRight') onChange(nudge(1, e.shiftKey, value));
-          else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') onChange(nudge(-1, e.shiftKey, value));
-          else if (e.key === 'Home') onChange(defaultValue);
+          if (e.key === 'ArrowUp' || e.key === 'ArrowRight') onChange(nudge(1, e.shiftKey, value), value);
+          else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') onChange(nudge(-1, e.shiftKey, value), value);
+          else if (e.key === 'Home') reset();
           else return;
           e.preventDefault(); // the key is the knob's, not the panel's scroll
         }}

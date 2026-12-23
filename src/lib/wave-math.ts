@@ -102,6 +102,19 @@ export function barBeatAt(sec: number, t: GridTempo): { bar: number; beat: numbe
   return { bar: Math.floor(n / 4) + 1, beat: (n % 4) + 1 };
 }
 
+/** The bar lines in [from, to], s, on that grid. */
+export function barLines(t: GridTempo, from: number, to: number): number[] {
+  const out: number[] = [];
+  if (!(t.bpm > 0)) return out;
+  if (gridFollowsBeats(t)) {
+    for (let i = lowerBound(t.beats, from); i < t.beats.length && t.beats[i] <= to; i++) if ((i - t.downbeat) % 4 === 0) out.push(t.beats[i]);
+    return out;
+  }
+  const bar = 240 / t.bpm, first = t.firstBarSec ?? t.firstBeatSec;
+  for (let k = Math.max(0, Math.ceil((from - first) / bar - 1e-9)); first + k * bar <= to; k++) out.push(first + k * bar);
+  return out;
+}
+
 /** The beat nearest `sec` on that grid; null without a pulse. */
 export function nearestBeat(sec: number, t: GridTempo): number | null {
   if (!(t.bpm > 0)) return null;

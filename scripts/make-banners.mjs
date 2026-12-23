@@ -288,6 +288,65 @@ ${type('mono', k.label, cx, cy + r + 13, 7, { anchor: 'middle', fill: C.g400, tr
   return { caption: 'EIGHT MACROS · YOUR PRESETS', svg, css };
 }
 
+// FIG: a hand rides the fader and its line is written into the song; under
+// it lie the stems, and the take you sing over them.
+function motifYours(x, y, w, h) {
+  const names = x + 10, L = x + 46, R = x + w - 44, span = R - L;
+  const fx = x + w - 21, mid = y + 20, reach = 11;
+  const PASS = 74; // % of the loop the pass takes
+  // Down for the way in, up for the peak, and back.
+  const moves = [[0, 0], [0.1, 0], [0.22, -0.95], [0.46, -0.95], [0.56, 0.85], [0.8, 0.85], [0.92, 0], [1, 0]];
+  const ride = (p) => {
+    const k = Math.max(1, moves.findIndex(([q]) => q >= p));
+    const [[a, from], [b, to]] = [moves[k - 1], moves[k]];
+    const t = (p - a) / (b - a);
+    return from + (to - from) * t * t * (3 - 2 * t);
+  };
+  const steps = 48;
+  const line = Array.from({ length: steps + 1 }, (_, i) => `${i ? 'L' : 'M'}${f1(L + (i / steps) * span)} ${f1(mid - reach * ride(i / steps))}`).join('');
+  const lane = (cy, amp, on) => {
+    let bars = '';
+    for (let i = 0; i < span / 3; i++) {
+      const a = on(i / (span / 3), i);
+      if (a > 0) bars += `<rect x="${f1(L + i * 3)}" y="${f1(cy - amp * a)}" width="1.8" height="${f1(2 * amp * a)}"/>`;
+    }
+    return bars;
+  };
+  const drums = lane(y + 39, 4, (_p, i) => (i % 4 === 0 ? 1 : i % 4 === 1 ? 0.45 : 0.15));
+  const bass = lane(y + 48, 3, (_p, i) => 0.6 + 0.3 * rnd(i + 3));
+  // Four phrases, with a breath between them.
+  const you = lane(y + 61.5, 6.5, (p, i) => {
+    const q = (p * 4) % 1;
+    return q > 0.8 ? 0 : (0.45 + 0.55 * rnd(i + 57)) * Math.sin(Math.PI * Math.min(1, q / 0.8)) ** 0.6;
+  });
+  const name = (label, cy, fill) => type('mono', label, names, cy + 2.3, 6.5, { fill, tracking: 0.1 }).svg;
+  const cap = Array.from({ length: 25 }, (_, i) => `${f1((i / 24) * PASS)}%{transform:translateY(${f1(-reach * ride(i / 24))}px)}`).join('');
+  // The whole pass long, however little of it there is to see: what uncovers a group goes by its width.
+  const wide = (top, tall) => `<rect x="${L}" y="${top}" width="${span}" height="${tall}" fill="none"/>`;
+  return {
+    caption: 'RIDE · STEMS · YOUR TAKE',
+    svg: `${name('LEVEL', mid, C.g400)}${name('DRUMS', y + 39, C.g500)}${name('BASS', y + 48, C.g500)}${name('YOU', y + 61.5, C.paper)}
+<rect x="${L}" y="${mid - 0.5}" width="${span}" height="1" fill="${C.g600}"/>
+<g fill="${C.bar}">${drums}${bass}</g>
+<rect x="${x}" y="${y + 53}" width="${R - x}" height="1" fill="${C.g500}"/>
+<g class="pass">${wide(y + 4, 30)}<path d="${line}V${mid}H${L}z" fill="${C.signal}" fill-opacity=".18"/><path d="${line}" fill="none" stroke="${C.signal}" stroke-width="1.8" stroke-linejoin="round"/></g>
+<g class="pass" fill="${C.paper}">${wide(y + 54, 17)}${you}</g>
+<rect class="now" x="${L}" y="${y + 3}" width="1.2" height="${h - 5}" fill="${C.paper}"/>
+<rect x="${R + 1}" y="${y}" width="1" height="${h}" fill="${C.hair}"/>
+<path d="M${fx} ${mid - 13}V${mid + 13}M${fx - 5} ${mid - reach}h10M${fx - 7} ${mid}h14M${fx - 5} ${mid + reach}h10" stroke="${C.g600}"/>
+<g class="cap"><rect x="${fx - 9}" y="${mid - 3.5}" width="18" height="7" fill="${C.paper}"/><rect x="${fx - 9}" y="${mid - 0.6}" width="18" height="1.2" fill="${C.signal}"/></g>
+<g class="lamp"><rect x="${fx - 13}" y="${y + 58.6}" width="5" height="5" fill="${C.signal}"/>${type('monoMedium', 'REC', fx - 5, y + 63.8, 7, { fill: C.signal, tracking: 0.1 }).svg}</g>`,
+    css: `.pass{animation:pass 8s linear infinite}
+@keyframes pass{0%{opacity:1;clip-path:inset(0 100% 0 0)}${PASS}%{clip-path:inset(0 0 0 0)}95%{opacity:1;clip-path:inset(0 0 0 0)}100%{opacity:0;clip-path:inset(0 0 0 0)}}
+.now{opacity:0;animation:now 8s linear infinite}
+@keyframes now{0%{opacity:1;transform:translateX(0)}${PASS}%{opacity:1;transform:translateX(${f1(span)}px)}${PASS + 2}%,100%{opacity:0;transform:translateX(${f1(span)}px)}}
+.cap{animation:cap 8s linear infinite}
+@keyframes cap{${cap}100%{transform:translateY(0)}}
+.lamp{animation:lamp 8s infinite}
+@keyframes lamp{0%,${PASS}%{opacity:1}${PASS + 2}%,97%{opacity:.35}100%{opacity:1}}`,
+  };
+}
+
 // FIG: the stereo image, collapsing to a line when the monitor goes MONO.
 function motifListen(x, y, w, h) {
   const cx = x + 52, cy = y + h / 2, s = 27;
@@ -512,15 +571,16 @@ ${type('mono', '© JAMWARE RECORDS', x + 90, y + 56, 7.5, { fill: C.g400, tracki
 
 writeFileSync(`${OUT}/banner-hero.svg`, hero());
 const SECTIONS = [
-  { id: 'drop', n: '01', kicker: 'WORKFLOW', title: 'Drop it in.', spec: 'ANY WAV · FLAC · MP3 · DROP ANYWHERE · WHOLE ALBUMS QUEUE IN BATCH', motif: motifDrop },
-  { id: 'console', n: '02', kicker: 'THE CONSOLE', title: 'Shape it.', spec: 'EIGHT MACROS · YOUR PRESETS · 6-BAND EQ · STEM LANES · A/B · UNDO', motif: motifKnobs },
-  { id: 'listen', n: '03', kicker: 'MONITORING', title: 'Hear it honestly.', spec: 'SPLIT COMPARE · LOOP · REF · MON MATRIX · NORM · VECTORSCOPE', motif: motifListen },
-  { id: 'intelligence', n: '04', kicker: 'ANALYSIS', title: 'Let it listen.', spec: 'TEMPO · SECTIONS · DIAGNOSIS · AUTO-MASTER · REFERENCE MATCH', motif: motifAnalysis },
-  { id: 'formats', n: '05', kicker: 'DELIVERY', title: 'Ship it.', spec: 'WAV · FLAC · MP3 · OPUS · ALSO SAVE · COVER ART · CD IMAGE', motif: motifFormats },
-  { id: 'architecture', n: '06', kicker: 'ENGINE', title: 'Under the hood.', spec: 'ONE DSP CORE · PREVIEW = EXPORT · BS.1770-4 METERING', motif: motifEngine },
-  { id: 'verification', n: '07', kicker: 'PROOF', title: 'Measured, not claimed.', spec: 'EVERY NUMBER BELOW CAME FROM THE RUNNING APP', motif: motifProof },
-  { id: 'start', n: '08', kicker: 'INSTALL', title: 'Get it.', spec: 'WINDOWS INSTALLER + PORTABLE · OR BUILD FROM SOURCE', motif: motifInstall },
-  { id: 'license', n: '09', kicker: 'OPEN SOURCE', title: 'License.', spec: `GPL-3.0 · © JMW SOFTWARE · JAMWARE RECORDS`, motif: motifLicense },
+  { id: 'drop', n: '01', kicker: 'WORKFLOW', title: 'Drop it in.', spec: 'ANY WAV · FLAC · MP3 · DROP ANYWHERE · TAKES COMPARED BLIND', motif: motifDrop },
+  { id: 'console', n: '02', kicker: 'THE CONSOLE', title: 'Shape it.', spec: 'EIGHT MACROS · YOUR PRESETS · 6-BAND EQ · DE-SHIMMER · A/B · UNDO', motif: motifKnobs },
+  { id: 'yours', n: '03', kicker: 'HANDS ON', title: 'Make it yours.', spec: 'RIDE THE KNOBS · STEMS ON FADERS · RECORD OVER THE TOP', motif: motifYours },
+  { id: 'listen', n: '04', kicker: 'MONITORING', title: 'Hear it honestly.', spec: 'SPLIT COMPARE · LOOP · REF · MON MATRIX · NORM · VECTORSCOPE', motif: motifListen },
+  { id: 'intelligence', n: '05', kicker: 'ANALYSIS', title: 'Let it listen.', spec: 'TEMPO · SECTIONS · DIAGNOSIS · AUTO-MASTER · HOUSE SOUND', motif: motifAnalysis },
+  { id: 'formats', n: '06', kicker: 'DELIVERY', title: 'Ship it.', spec: 'WAV · FLAC · MP3 · OPUS · COVER ART · CROSSFADES · CD IMAGE', motif: motifFormats },
+  { id: 'architecture', n: '07', kicker: 'ENGINE', title: 'Under the hood.', spec: 'ONE DSP CORE · PREVIEW = EXPORT · BS.1770-4 METERING', motif: motifEngine },
+  { id: 'verification', n: '08', kicker: 'PROOF', title: 'Measured, not claimed.', spec: 'EVERY NUMBER BELOW CAME FROM THE RUNNING APP', motif: motifProof },
+  { id: 'start', n: '09', kicker: 'INSTALL', title: 'Get it.', spec: 'WINDOWS INSTALLER + PORTABLE · OR BUILD FROM SOURCE', motif: motifInstall },
+  { id: 'license', n: '10', kicker: 'OPEN SOURCE', title: 'License.', spec: `GPL-3.0 · © JMW SOFTWARE · JAMWARE RECORDS`, motif: motifLicense },
 ];
 for (const s of SECTIONS) section(s);
 console.log(`banners written to ${OUT}/: hero + ${SECTIONS.length} sections`);

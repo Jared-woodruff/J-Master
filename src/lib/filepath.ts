@@ -10,6 +10,8 @@ export function filePathOf(file: File): string | null {
 
 const AUDIO_EXT = /\.(wav|wave|flac|mp3|ogg|oga|opus|m4a|aac|aif|aiff)$/i;
 
+export const isAudioName = (name: string): boolean => AUDIO_EXT.test(name);
+
 /** Audio the decoder can take, or a .jmaster project. */
 export function isLoadableFile(file: File): boolean {
   return AUDIO_EXT.test(file.name) || /\.jmaster$/i.test(file.name) || file.type.startsWith('audio/');

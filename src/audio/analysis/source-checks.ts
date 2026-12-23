@@ -31,6 +31,11 @@ export interface SourceChecks {
   clippedRuns: number;
   /** Mean of the samples as a share of full scale (DC offset), per channel. */
   dcOffset: number;
+  /**
+   * How much of the top end's movement is stripes jumping by themselves,
+   * 0..1 (analysis/shimmer.ts). Null when there is no top end to judge.
+   */
+  flicker?: number | null;
 }
 
 /** Quieter than this is silence. */

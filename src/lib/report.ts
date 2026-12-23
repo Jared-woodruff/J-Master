@@ -3,6 +3,8 @@
 // to get there, how each platform will play it, and the waveform and
 // loudness lane of the file itself. Pure: a LastExport in, a string out.
 import { PLATFORMS, eqBandActive, type AdvEqBand, type MacroValues } from '../audio/dsp/params';
+import { riddenKeys, rideMoves, type RideKey, type RideLane } from '../audio/dsp/ride';
+import { RIDE_NAME, rideText } from './ride-view';
 import type { LastExport } from '../state/store';
 
 declare const __APP_VERSION__: string | undefined;
@@ -111,6 +113,20 @@ function bandText(b: AdvEqBand): string {
   return `${type} ${hz(b.freq)}${gain}${q}${where}`;
 }
 
+/** A knob's ride in a line: how far it moves, and from when to when. */
+function rideLineText(key: RideKey, lane: RideLane): string {
+  let lo = 0, hi = 0, from = Infinity, to = 0;
+  for (let i = 0; i < lane.length; i += 2) {
+    lo = Math.min(lo, lane[i + 1]);
+    hi = Math.max(hi, lane[i + 1]);
+    if (Math.abs(lane[i + 1]) < 0.0005) continue;
+    from = Math.min(from, lane[i]);
+    to = Math.max(to, lane[i]);
+  }
+  const range = lo < 0 && hi > 0 ? `${rideText(key, lo)} TO ${rideText(key, hi)}` : rideText(key, hi > 0 ? hi : lo);
+  return `${range} · ${clock(from)} TO ${clock(to)}`;
+}
+
 export function buildReport(x: LastExport): string {
   const s = x.stats;
   const c = x.console;
@@ -181,9 +197,14 @@ export function buildReport(x: LastExport): string {
   for (const b of bands) chain.push(row('', bandText(b)));
   const stems = (['bass', 'drums', 'vocal', 'air'] as const).filter((k) => Math.abs(c.stems[k]) >= 0.05);
   chain.push(row('LANES', stems.length === 0 ? 'ALL AT 0 dB' : stems.map((k) => `${k.toUpperCase()} ${signed(c.stems[k])}`).join(' · ')));
-  if (c.matchEqGains.some((g) => Math.abs(g) >= 0.05)) chain.push(row('MATCH EQ', 'FITTED TO A REFERENCE'));
+  if (c.matchEqGains.some((g) => Math.abs(g) >= 0.05)) {
+    chain.push(row('MATCH EQ', x.house ? `FITTED TO THE HOUSE SOUND · ${x.house}` : 'FITTED TO A REFERENCE'));
+  }
+
+  for (const k of riddenKeys(c.rides).filter((r) => rideMoves(c.rides[r]))) chain.push(row(`RIDE · ${RIDE_NAME[k]}`, rideLineText(k, c.rides[k]!)));
 
   const fixes: string[] = [];
+  if (x.desk?.length) fixes.push(row('MIX', x.desk.join(' · ')));
   if (x.repaired) fixes.push(row('TEMPO', `DRIFT REPAIRED · STEADY ${x.tempoBpm.toFixed(1)} BPM`));
   else if (x.tempoBpm > 0) fixes.push(row('TEMPO', `${x.tempoBpm.toFixed(1)} BPM`));
   if (c.sourceFix !== 'none') {
@@ -191,6 +212,7 @@ export function buildReport(x: LastExport): string {
   }
   if (c.bassMono) fixes.push(row('BASS', 'MONO BELOW 140 Hz'));
   if (Math.abs(c.balanceDb) >= 0.05) fixes.push(row('BALANCE', `${signed(c.balanceDb)} dB TOWARD ${c.balanceDb > 0 ? 'RIGHT' : 'LEFT'}`));
+  if (c.deshimmer > 0.005) fixes.push(row('DE-SHIMMER', `${Math.round(c.deshimmer * 100)}% OF THE TOP END’S FLICKER TAKEN OUT`));
   if (c.airRestore > 0.005) fixes.push(row('AIR RESTORE', `${Math.round(c.airRestore * 100)}% ABOVE ${hz(c.airRestoreHz)}`));
   if (c.trimStartSec > 0 || c.trimEndSec > 0) {
     fixes.push(row('TOP & TAIL', `${clock(c.trimStartSec)} TO ${c.trimEndSec > 0 ? clock(c.trimEndSec) : 'THE END'} OF ${clock(x.source.durationSec)}`));

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useStore, masterFileName, encodeOptionsFrom, withFormatExt } from '../state/store';
+import { useStore, masterFileName, masterSourceName, encodeOptionsFrom, withFormatExt } from '../state/store';
 import { effectiveBitDepth, effectiveRate, type ExportFormat } from '../audio/encode';
 import type { ExportStats } from '../audio/engine';
 import { MetaFields } from './MetaFields';
@@ -59,6 +59,7 @@ export function ExportDialog() {
   const toggleExportExtra = useStore((s) => s.toggleExportExtra);
 
   const trackPath = useStore((s) => s.trackPath);
+  const songName = useStore(masterSourceName);
   const [fileName, setFileName] = useState('');
   // A name the user typed survives format changes (only its extension follows).
   const [nameTyped, setNameTyped] = useState(false);
@@ -82,16 +83,16 @@ export function ExportDialog() {
   useEffect(() => {
     if (!open || !source) return;
     setNameTyped(false);
-    setFileName(masterFileName(source.name, encodeOptionsFrom(useStore.getState())));
-    setTitle(source.name.replace(/\.[^.]+$/, ''));
+    setFileName(masterFileName(songName, encodeOptionsFrom(useStore.getState())));
+    setTitle(songName.replace(/\.[^.]+$/, ''));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, source?.name, trackPath]);
+  }, [open, songName, trackPath]);
 
   useEffect(() => {
     if (!open || !source) return;
     setFileName((n) => (nameTyped
       ? (n.trim() ? withFormatExt(n, format) : n)
-      : masterFileName(source.name, encodeOptionsFrom(useStore.getState()))));
+      : masterFileName(songName, encodeOptionsFrom(useStore.getState()))));
     // `nameTyped` is read, not watched: typing must not rename.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [format, bitDepth, rate, mp3Kbps, opusKbps]);

@@ -39,6 +39,8 @@ export function TitleBar({ sheetOpen = false }: { sheetOpen?: boolean }) {
               title="Master a whole album with this console · B">BATCH</button>
           </>
         )}
+        <button onClick={() => useStore.getState().openTakes(true)}
+          title="Compare up to six versions of a song, names hidden · T">TAKES</button>
         <button className="cmd" onClick={() => useStore.getState().openPalette(true)}
           title="Every action, by name · Ctrl+K">
           COMMANDS <kbd>CTRL K</kbd>

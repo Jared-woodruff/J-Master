@@ -76,7 +76,7 @@ export function EmptyState() {
                 </div>
               ) : (
                 <dl className="startspec">
-                  <div><dt>TAKES</dt><i className="leader" /><dd>ANY TRACK, ANY GENERATOR, ANY DAW</dd></div>
+                  <div><dt>OPENS</dt><i className="leader" /><dd>ANY TRACK, ANY GENERATOR, ANY DAW</dd></div>
                   <div><dt>MAKES</dt><i className="leader" /><dd>WAV · FLAC · MP3 · OPUS</dd></div>
                   <div><dt>LOUDNESS</dt><i className="leader" /><dd>SOLVED TO YOUR TARGET</dd></div>
                   <div><dt>RUNS</dt><i className="leader" /><dd>ON THIS MACHINE, NOTHING UPLOADED</dd></div>
@@ -86,6 +86,7 @@ export function EmptyState() {
                 <span className="nw"><kbd>CTRL K</kbd> EVERY ACTION</span>
                 <span className="nw"><kbd>?</kbd> KEYS</span>
                 <span className="nw"><kbd>B</kbd> BATCH AN ALBUM</span>
+                <span className="nw"><kbd>T</kbd> COMPARE TAKES</span>
               </div>
             </>
           )}

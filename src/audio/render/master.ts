@@ -87,6 +87,8 @@ export function renderMaster(
     bypass: false,
     monitor: 'stereo',
     monitorGainDb: 0,
+    // A fader being held belongs to a pass that isn't finished.
+    levelDb: 0,
   });
   chain.snapParams();
   // Padded by the chain's latency so its tail flushes out; the output is

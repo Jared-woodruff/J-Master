@@ -5,6 +5,7 @@
 // reverted, and can be saved as a WAV of its own.
 import { useEffect, useMemo, useState } from 'react';
 import { useStore } from '../state/store';
+import { deskInUse } from '../state/desk';
 import { engine } from '../audio/engine';
 import { planRepair, REPAIR_MAX_STRETCH } from '../audio/analysis/repair';
 import { bpmText, mmss } from '../lib/tempo-text';
@@ -32,6 +33,7 @@ export function RepairDialog() {
   const repair = useStore((s) => s.driftRepair);
   const repairing = useStore((s) => s.repairing);
   const loading = useStore((s) => s.loading);
+  const inUse = useStore(deskInUse);
   const openRepair = useStore((s) => s.openRepair);
   const repairDrift = useStore((s) => s.repairDrift);
   const cancelRepair = useStore((s) => s.cancelRepair);
@@ -146,8 +148,9 @@ export function RepairDialog() {
               </div>
             </div>
 
-            <div className="spec" style={{ lineHeight: 1.5, whiteSpace: 'normal' }}>
-              {!inRange ? 'PICK A TEMPO FROM 40 TO 300 BPM.'
+            <div className="spec" style={{ lineHeight: 1.5, whiteSpace: 'normal', ...(inUse ? { color: 'var(--text-warn)' } : {}) }}>
+              {inUse ? 'STEMS OR TAKES LIE OVER THIS SONG, AND A REPAIR WOULD MOVE IT FROM UNDER THEM. OPEN SIT IN (S) AND TAKE THEM OFF FIRST.'
+                : !inRange ? 'PICK A TEMPO FROM 40 TO 300 BPM.'
                 : tooFar ? `THAT TEMPO IS MORE THAN ${pct(REPAIR_MAX_STRETCH)} FROM THE SONG'S. PICK ONE CLOSER.`
                 : worst > WARN_STRETCH ? 'A LARGE STRETCH: LISTEN CLOSELY TO THE ATTACKS AND THE BASS AFTERWARDS.'
                 : 'THE REPAIR PLAYS, MASTERS AND EXPORTS IN PLACE OF THE FILE. THE FILE ON DISK IS NOT TOUCHED: REVERT, OR SAVE THE REPAIR AS A WAV, FROM DIAG.'}
@@ -173,7 +176,7 @@ export function RepairDialog() {
           ) : (
             <>
               <button className="btn btn-secondary" onClick={() => openRepair(false)}>CANCEL</button>
-              <button className="btn btn-accent" disabled={!plan || tooFar || same || loading}
+              <button className="btn btn-accent" disabled={!plan || tooFar || same || loading || inUse}
                 onClick={() => void repairDrift(target)}>
                 {same ? 'REPAIRED AT THIS TEMPO' : repair ? 'REPAIR AGAIN →' : 'REPAIR →'}
               </button>
