@@ -591,7 +591,7 @@ Jamware Records, and its certificate's thumbprint is the one above. Or in
 PowerShell:
 
 ```powershell
-(Get-AuthenticodeSignature .\J-Master-Setup-3.2.0-x64.exe).SignerCertificate.Thumbprint
+(Get-AuthenticodeSignature .\J-Master-Setup-3.3.0-x64.exe).SignerCertificate.Thumbprint
 ```
 
 The signatures use ML-DSA, a post-quantum algorithm. Windows 11 24H2 and

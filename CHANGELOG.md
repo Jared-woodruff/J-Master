@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.3.0
 Six new tools for the parts of a generated song that a generator leaves to
 you: which take to keep, how it moves, who sings on it, what it sounds like
 beside your other songs, and how a record of them hangs together.
