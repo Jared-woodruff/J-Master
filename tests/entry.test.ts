@@ -2,10 +2,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import files, { type FileHandle } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseClock, parseEntry, parseFreq } from '../src/lib/entry';
-import { writeNew, writeUnique, writeWhole } from '../electron/write';
+import { settleOnDisk, writeNew, writeUnique, writeWhole } from '../electron/write';
 
 test('a frequency reads however it is written', () => {
   for (const [text, hz] of [
@@ -62,6 +64,52 @@ test('a new file never replaces one, and a failed one is taken away', async () =
     await assert.rejects(writeNew(join(dir, 'Track.wav'), 'mine'), /EEXIST/);
     assert.equal(readFileSync(join(dir, 'Track.wav'), 'utf8'), 'theirs');
     mkdirSync(join(dir, 'sub'));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+/** What is done to files while `run` runs, in order; with `failing`, the disk answers with that when it is asked to take what was written. */
+async function watched(failing: string | null, run: () => Promise<void>): Promise<string[]> {
+  const did: string[] = [];
+  const fs = files as unknown as Record<'open' | 'rename', (...a: any[]) => Promise<any>>;
+  const { open, rename } = fs;
+  fs.open = async (...a) => {
+    const file: FileHandle = await open(...a);
+    const sync = file.sync.bind(file);
+    file.sync = async () => {
+      did.push('on the disk');
+      if (failing) throw Object.assign(new Error(failing), { code: failing });
+      await sync();
+    };
+    return file;
+  };
+  fs.rename = async (...a) => { did.push('moved'); await rename(...a); };
+  syncBuiltinESMExports();
+  try { await run(); } finally { Object.assign(fs, { open, rename }); syncBuiltinESMExports(); }
+  return did;
+}
+
+test('a file is on the disk itself before it counts as saved, so a power cut costs neither it nor the one it replaces', async () => {
+  const dir = folder();
+  try {
+    const path = join(dir, 'song.jmaster');
+    writeFileSync(path, 'the old session');
+    assert.deepEqual(await watched(null, () => writeWhole(path, 'the new session')), ['on the disk', 'moved']);
+    assert.equal(readFileSync(path, 'utf8'), 'the new session');
+    assert.deepEqual(await watched(null, async () => { await writeUnique(dir, 'Track.wav', Buffer.from('a')); }), ['on the disk']);
+    assert.deepEqual(await watched(null, () => settleOnDisk(path)), ['on the disk']);
+    assert.equal(readFileSync(path, 'utf8'), 'the new session', 'asking for it changes nothing');
+    await settleOnDisk(join(dir, 'gone.partial'));
+
+    // A drive that can't be asked has the file all the same; one that lost it hasn't.
+    await watched('EINVAL', () => writeWhole(path, 'on a network drive'));
+    assert.equal(readFileSync(path, 'utf8'), 'on a network drive');
+    for (const lost of ['EIO', 'ENOSPC']) {
+      const did = await watched(lost, () => assert.rejects(writeWhole(path, 'never arrived'), new RegExp(lost)));
+      assert.ok(!did.includes('moved'), `${lost}: nothing takes the old file's place`);
+      assert.equal(readFileSync(path, 'utf8'), 'on a network drive');
+      await watched(lost, () => assert.rejects(writeUnique(dir, 'Lost.wav', Buffer.from('b')), new RegExp(lost)));
+    }
+    assert.deepEqual(readdirSync(dir).sort(), ['Track.wav', 'song.jmaster'], 'and nothing is left lying about');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

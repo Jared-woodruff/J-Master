@@ -60,7 +60,7 @@ test('render: silence stays silence, at unity', () => {
   assert.ok(m.L.every((v) => v === 0));
 });
 
-test('render: REF and LIM Δ never reach a render', () => {
+test('render: Before, and hearing only what the limiter takes away, never reach a render', () => {
   const tone = sine(440, 4, FS, -20);
   const base = { ...paramsFor('rock'), songLengthSec: 4 };
   const a = renderMaster(tone, new Float32Array(tone), FS, base, -23);

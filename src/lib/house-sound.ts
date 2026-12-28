@@ -1,9 +1,9 @@
-// HOUSE SOUND: what your own releases have in common, as numbers, and the
+// The sound of your releases: what they have in common, as numbers, and the
 // correction that brings another track to it. A release is measured once (its
 // spectrum in thirds of an octave, its loudness, its width) and let go: those
 // numbers and its file name are all that is kept, and none of it leaves the
-// machine. Pure: no store, no engine, no audio. The fit MATCH makes to a
-// single reference lives here too, because a house of one release is that fit.
+// machine. Pure: no store, no engine, no audio. The fit to a single reference
+// song lives here too, because a house of one release is that fit.
 import { MATCH_EQ_CENTERS } from '../audio/dsp/params';
 import { slopeDb } from './meter-math';
 
@@ -11,8 +11,11 @@ import { slopeDb } from './meter-math';
 export const PROFILE_BANDS = 30;
 /** Releases a house holds. Past this many, one more hardly moves the average. */
 export const HOUSE_MAX = 24;
-export const HOUSE_NAME = 'MY SOUND';
+/** What they are called until you give them a name of your own. */
+export const HOUSE_NAME = 'Your releases';
 export const HOUSE_NAME_MAX = 28;
+/** Their name inside a sentence: "your releases", or the name you gave them. */
+export const houseInText = (name: string): string => (name === HOUSE_NAME ? 'your releases' : name);
 
 /** A song in numbers, as the engine's profile gives it. */
 export interface SongNumbers {
@@ -135,7 +138,7 @@ export function houseAverage(songs: readonly HouseSong[]): HouseAverage | null {
   let avg = averages.get(songs);
   if (avg) return avg;
   if (n === 1) {
-    // One release: exactly what MATCH would do with it as the reference.
+    // One release: exactly what a match to it as the reference song would do.
     const s = songs[0];
     avg = {
       bands: s.bands, spread: s.bands.map(() => 0), weight: s.bands.map(() => 1),
@@ -220,7 +223,7 @@ export function balanceDistance(avg: HouseAverage, bands: ArrayLike<number>): nu
 
 // ── the picture ────────────────────────────────────────────────────────
 
-/** What MATCH draws, in dB around the middle of what the track is brought to. */
+/** What "Match a song" draws, in dB around the middle of what the track is brought to. */
 export interface MatchPicture {
   to: number[];
   /** How far the releases differ around it; null for a single one. */
@@ -286,11 +289,11 @@ export function sameSong(a: HouseSong, b: HouseSong): boolean {
     && a.bands.every((v, i) => near(v, b.bands[i]));
 }
 
-/** The name of a house as it is shown: one line of capitals, never empty. */
+/** The name of a house as it is shown: one line, never empty. */
 export function cleanHouseName(raw: unknown): string {
   if (typeof raw !== 'string') return HOUSE_NAME;
   // By characters, not code units: a cut never leaves half of one behind.
-  const name = [...raw.replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim().toUpperCase()].slice(0, HOUSE_NAME_MAX).join('').trim();
+  const name = [...raw.replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim()].slice(0, HOUSE_NAME_MAX).join('').trim();
   return name || HOUSE_NAME;
 }
 
@@ -303,5 +306,6 @@ export function cleanHouse(raw: unknown): HouseSound {
     const song = cleanSong(r);
     if (song && !songs.some((x) => sameSong(x, song))) songs.push(song);
   }
-  return { name: cleanHouseName(h.name), songs };
+  // Up to 3.3 one without a name of its own was saved as MY SOUND.
+  return { name: h.name === 'MY SOUND' ? HOUSE_NAME : cleanHouseName(h.name), songs };
 }

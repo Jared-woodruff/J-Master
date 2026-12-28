@@ -162,7 +162,7 @@ export function encodeWavFloat(L: Float32Array, R: Float32Array, sampleRate: num
 const MAKER = 'J-Master';
 
 /**
- * A recording (SIT IN) as a 32-bit float WAV, one channel when it is one
+ * A recording of your own as a 32-bit float WAV, one channel when it is one
  * sound. Its broadcast chunk (EBU Tech 3285) says where in the song it
  * starts, so an audio editor can put it there, and so can J-Master.
  */

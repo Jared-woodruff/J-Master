@@ -1,7 +1,7 @@
 // Main-thread audio engine: owns the AudioContext (48 kHz), the worklet
 // playback node, the analysers for the spectrum, the source buffers, and the
 // offline render workers. All UI actions route through here.
-import { averageSpectrumDb } from './analysis/average-spectrum';
+import { averageSpectrumDb, SPECTRUM_FFT } from './analysis/average-spectrum';
 import { ChainParams, NOMINAL_LUFS, stagingGainDbFor } from './dsp/params';
 import type { EncodeOptions } from './encode';
 import type { SongSection, TempoCurve, TempoDrift } from './analysis/tempo';
@@ -44,7 +44,7 @@ export interface MeterFrame {
   compGrDb: number;
   limiterGrDb: number;
   deharshGrDb: number;
-  /** What the peak clipper took off (0 with CLIP out). */
+  /** What the peak clipper took off (0 with clipping off). */
   clipGrDb: number;
   correlation: number;
   /** The same below 150 Hz: where a mono fold-down loses its bass. */
@@ -143,9 +143,9 @@ export interface TempoInfo {
   /** Beat times tracked through the music (s); `downbeat` indexes a bar line. */
   beats: number[];
   downbeat: number;
-  /** Set when the tempo drifts; the grid and CLICK then follow `beats`. */
+  /** Set when the tempo drifts; the grid and the click then follow `beats`. */
   drift: TempoDrift | null;
-  /** What the song does along the way (top end, width and so on, every half second), for RIDE. */
+  /** What the song does along the way (top end, width and so on, every half second), for Part by part. */
   measures?: Measures | null;
 }
 
@@ -233,14 +233,13 @@ export interface ExportProgress {
 const TARGET_RATE = 48000;
 const WAVEFORM_BUCKETS = 4096;
 const SCOPE_SAMPLES = 2048;
-const SPECTRUM_FFT = 8192;
-/** Tracks longer than this are only solved in full while OUT is showing (a solve holds a copy of the track). */
+/** Tracks longer than this are only solved in full while the master is showing (a solve holds a copy of the track). */
 export const AUTO_SOLVE_MAX_SEC = 20 * 60;
 
 /**
  * The settings that decide how a master sounds, as one string: two
- * consoles with the same key render the same file. Monitoring (REF, MON,
- * the click) and the gains the engine fills in are left out.
+ * consoles with the same key render the same file. Monitoring (Before, the
+ * speakers, the click) and the gains the engine fills in are left out.
  */
 function soundKey(p: ChainParams): string {
   const { bypass, limiterDelta, shimmerSolo, soloMix, monitor, monitorGainDb, metronome, gridBpm, gridFirstBeatSec,
@@ -334,7 +333,7 @@ export class AudioEngine {
     const ctx = new AudioContext({ sampleRate: TARGET_RATE, latencyHint: 'interactive' });
     await ctx.audioWorklet.addModule('./audio/jmaster-processor.js');
     const node = new AudioWorkletNode(ctx, 'jmaster-processor', {
-      // (The microphone, for SIT IN: recorded in step with the song, never played.)
+      // (The microphone, for your recordings: recorded in step with the song, never played.)
       numberOfInputs: 1,
       numberOfOutputs: 2,
       outputChannelCount: [2, 2],
@@ -391,11 +390,11 @@ export class AudioEngine {
     this.rendering = false;
     const h = this.renderHandlers;
     this.renderHandlers = null;
-    h?.onError('THE AUDIO WORKER STOPPED');
+    h?.onError('the audio engine stopped, perhaps for lack of memory');
     for (const f of this.analyzeWaiters.splice(0)) f({ type: 'analyzed', failed: true });
     for (const f of this.tempoWaiters.splice(0)) f({ type: 'tempo', failed: true, bpm: 0 });
     for (const f of this.spectrogramWaiters.splice(0)) f({ type: 'spectrogram', failed: true });
-    for (const [, f] of this.mainPending) f({ type: 'render-error', message: 'THE AUDIO WORKER STOPPED' });
+    for (const [, f] of this.mainPending) f({ type: 'render-error', message: 'the audio engine stopped, perhaps for lack of memory' });
     this.mainPending.clear();
   }
 
@@ -489,17 +488,17 @@ export class AudioEngine {
     isCurrent?: () => boolean,
   ): Promise<SourceInfo | null> {
     const live = () => seq === this.loadSeq && (isCurrent?.() ?? true);
-    onPhase?.('DECODING');
+    onPhase?.('Reading the audio');
     await this.ensureContext();
     // Decode before touching any state, so an unreadable file leaves the
     // current track fully intact.
     const dec = await this.decodeToEngineRate(data, (from) => {
-      if (live()) onPhase?.(`CONVERTING ${(from / 1000).toFixed(1)} → 48 KHZ`);
+      if (live()) onPhase?.(`Converting from ${+(from / 1000).toFixed(1)} to 48 kHz`);
     });
     // A newer load arrived while this one decoded: it wins, and this one
     // must not swap the engine to a track the console will never show.
     if (!live()) return null;
-    onPhase?.('ANALYSING LOUDNESS · PEAKS · STEREO');
+    onPhase?.('Measuring loudness, peaks and stereo');
     const take = await this.analyzeTake(dec.l, dec.r, {
       name,
       durationSec: dec.durationSec,
@@ -573,7 +572,7 @@ export class AudioEngine {
     return new Promise((resolve, reject) => {
       const done = (d: any) => {
         if (d.type === 'resampled') resolve({ x: new Float32Array(d.x), clippedRuns: d.clippedRuns });
-        else reject(new Error(String(d.message ?? 'conversion failed')));
+        else reject(new Error(String(d.message ?? 'its sample rate couldn’t be changed')));
       };
       // The two workers keep their waiters in differently shaped maps.
       if (pending === this.mainPending) this.mainPending.set(reqId, done);
@@ -597,7 +596,7 @@ export class AudioEngine {
         [al.buffer, ar.buffer],
       );
     });
-    if (analyzed.failed) throw new Error('analysis failed');
+    if (analyzed.failed) throw new Error('it couldn’t be measured');
     return { l, r, file, analyzed };
   }
 
@@ -727,7 +726,7 @@ export class AudioEngine {
     return this.layers.get(id) ?? null;
   }
 
-  // ── SIT IN: the generator's stems, and what is recorded on top ──────
+  // ── stems and vocals: the generator's stems, and what is recorded on top ──
   /** A sound the size a layer is kept in: every thread reads the same copy. */
   pack(id: string, l: Float32Array, r: Float32Array, at = 0): Layer {
     return packLayer(id, l, r, at);
@@ -739,14 +738,14 @@ export class AudioEngine {
    */
   async fitStems(stems: Layer[], as?: Laid[]): Promise<{ fit: StemFit; waves: LaneWave[] }> {
     const d = await this.askWorker(this.primeWorker(), { type: 'fit-stems', stems, as });
-    if (d.type !== 'stems-fitted') throw new Error(String(d.message ?? 'the stems could not be laid over the song'));
+    if (d.type !== 'stems-fitted') throw new Error(String(d.message ?? 'they couldn’t be measured'));
     return { fit: d.fit, waves: d.waves };
   }
 
   /** What the stems laid over the song leave of it, as it is drawn. */
   async restWave(): Promise<LaneWave> {
     const d = await this.askWorker(this.primeWorker(), { type: 'rest-wave' });
-    if (d.type !== 'rest-wave') throw new Error(String(d.message ?? 'the rest could not be drawn'));
+    if (d.type !== 'rest-wave') throw new Error(String(d.message ?? 'the rest couldn’t be drawn'));
     return d.wave;
   }
 
@@ -758,7 +757,7 @@ export class AudioEngine {
       this.mainPending.set(reqId, resolve);
       worker.postMessage({ type: 'sit', reqId, take, fs: TARGET_RATE, options });
     });
-    if (d.type !== 'sat') throw new Error(String(d.message ?? 'the recording could not be worked in'));
+    if (d.type !== 'sat') throw new Error(String(d.message ?? 'the recording couldn’t be worked in'));
     return { layer: d.layer, wave: d.wave, gainDb: d.gainDb };
   }
 
@@ -803,7 +802,7 @@ export class AudioEngine {
 
   /**
    * Rolls the song and records what comes in. `offsetSec` is what the
-   * TIMING check found the drivers to be wrong by. Resolves when the song
+   * timing check found the drivers to be wrong by. Resolves when the song
    * has stopped, whoever stopped it.
    */
   async record(roll: Roll, offsetSec: number): Promise<Recording | null> {
@@ -817,7 +816,7 @@ export class AudioEngine {
   }
 
   /**
-   * The TIMING check: six clicks out through the headphones and back in at
+   * The timing check: six clicks out through the headphones and back in at
    * the microphone. Returns by how much the drivers' own figures are off,
    * s; null when the clicks weren't heard.
    */
@@ -888,11 +887,11 @@ export class AudioEngine {
       return { l: this.srcL.slice(from, to), r: this.srcR.slice(from, to), lufs: this.source.lufs, params };
     }
     const d = await this.askWorker(this.primeWorker(), { type: 'mixdown', params: p, from, length }, onProgress);
-    if (d.type !== 'mixed') throw new Error(String(d.message ?? 'the song could not be mixed'));
+    if (d.type !== 'mixed') throw new Error(String(d.message ?? 'the song couldn’t be mixed'));
     return { l: new Float32Array(d.l), r: new Float32Array(d.r), lufs: d.lufs, params };
   }
 
-  // ── DE-SHIMMER: what it takes is found once, in the background ───────
+  // ── shimmer: what is taken away is found once, in the background ──────
   /** Where the find stands: the knob does nothing to what is heard until it is 'ready'. */
   shimmer: 'none' | 'finding' | 'ready' | 'failed' = 'none';
   /** How far along the finding is, 0..1. */
@@ -1003,7 +1002,7 @@ export class AudioEngine {
         ? sv.estimate.appliedGainDb
         // What the limiter cost in loudness last time carries over as the
         // best guess, so the level doesn't lurch between solves.
-        // (A LEVEL ride moves it either way; without one it only ever costs.)
+        // (Volume over time moves it either way; without one it only ever costs.)
         : quick + Math.max(p.rides?.level ? -RIDE_LEVEL_DB : 0, Math.min(12, sv.estimate.appliedGainDb - sv.quickGainDb));
     }
     this.sentGain = { gain: outputGainDb, quick };
@@ -1114,8 +1113,8 @@ export class AudioEngine {
   }
 
   /**
-   * The beats a drifting track's CLICK follows (seconds), with the index of
-   * a downbeat for the accent; null returns the CLICK to the fixed grid.
+   * The beats a drifting track's click follows (seconds), with the index of
+   * a downbeat for the accent; null returns the click to the fixed grid.
    */
   setClickBeats(beats: number[] | null, downbeat: number): void {
     this.node?.port.postMessage({ type: 'beats', beats, downbeat });
@@ -1164,7 +1163,7 @@ export class AudioEngine {
    */
   readAverageDb(): Float32Array | null {
     if (!this.srcL || !this.srcR) return null;
-    return (this.averageDb ??= averageSpectrumDb(this.srcL, this.srcR, SPECTRUM_FFT));
+    return (this.averageDb ??= averageSpectrumDb(this.srcL, this.srcR));
   }
 
   /** The last SCOPE_SAMPLES of the output, per channel (vectorscope). */
@@ -1325,10 +1324,10 @@ export class AudioEngine {
       base = { take: this.take, tempo, tempoRaw: this.tempoRaw ?? tempo };
     }
     const curve = base.tempo.curve;
-    if (!curve) throw new Error('no tempo curve to repair from');
+    if (!curve) throw new Error('its beats couldn’t be followed');
     const plan = planRepair(curve, targetBpm, TARGET_RATE, base.take.l.length);
     if (Math.max(plan.maxStretch, -plan.minStretch) > REPAIR_MAX_STRETCH) {
-      throw new Error(`more than ${Math.round(REPAIR_MAX_STRETCH * 100)}% from the song's own tempo`);
+      throw new Error(`that is more than ${Math.round(REPAIR_MAX_STRETCH * 100)}% from the song’s own tempo`);
     }
     this.cancelRepair();
     const worker = new Worker('./audio/jmaster-render-worker.js');
@@ -1344,8 +1343,8 @@ export class AudioEngine {
         resolve(v);
       };
       this.repairSettle = settle;
-      worker.onerror = () => settle({ failed: true, message: 'THE AUDIO WORKER STOPPED' });
-      worker.onmessageerror = () => settle({ failed: true, message: 'THE AUDIO WORKER STOPPED' });
+      worker.onerror = () => settle({ failed: true, message: 'the audio engine stopped, perhaps for lack of memory' });
+      worker.onmessageerror = () => settle({ failed: true, message: 'the audio engine stopped, perhaps for lack of memory' });
       worker.onmessage = (e) => {
         if (e.data.type === 'repair-progress') onProgress?.(e.data.pct);
         else if (e.data.type === 'repaired') settle(e.data);
@@ -1358,7 +1357,7 @@ export class AudioEngine {
       );
     });
     if (d.cancelled) return null;
-    if (d.failed) throw new Error(String(d.message ?? 'repair failed'));
+    if (d.failed) throw new Error(String(d.message ?? 'something went wrong'));
     // A load or another take got in while it stretched: this repair is of
     // something no longer here.
     if (gen !== this.gen || this.loadPending()) return null;
@@ -1412,14 +1411,22 @@ export class AudioEngine {
     return { info, map: (sec) => originalSec(lastPlan, sec) };
   }
 
-  /** A moment of the file → the same moment of its repair (identity without one). */
-  toRepairedSec(sec: number): number {
-    return repairedSec(this.repair?.plan ?? null, sec);
-  }
-
   /** A moment of the repair → the same moment of the file (identity without one). */
   toOriginalSec(sec: number): number {
     return originalSec(this.repair?.plan ?? null, sec);
+  }
+
+  /**
+   * The same for a repair that isn't in place: where a moment of the file
+   * that plays now, once steadied to this tempo, lies in that file. Null when
+   * its beats can't be followed or the track changed meanwhile.
+   */
+  async momentsOf(targetBpm: number): Promise<((sec: number) => number) | null> {
+    const gen = this.gen;
+    const tempo = await this.requestTempo();
+    if (gen !== this.gen || !tempo?.curve || !this.take) return null;
+    const plan = planRepair(tempo.curve, targetBpm, TARGET_RATE, this.take.l.length);
+    return (sec) => originalSec(plan, sec);
   }
 
   /** The repaired track as a 32-bit float WAV (a stretch can peak past full scale); null without a repair. */
@@ -1471,9 +1478,9 @@ export class AudioEngine {
     onError: (message: string) => void,
     extras: EncodeOptions[] = [],
   ): void {
-    if (!this.srcL || !this.srcR || !this.source) { onError('NO TRACK LOADED'); return; }
+    if (!this.srcL || !this.srcR || !this.source) { onError('no song is open'); return; }
     // A second render would take over the first one's answer.
-    if (this.renderHandlers) { onError('A RENDER IS ALREADY RUNNING'); return; }
+    if (this.renderHandlers) { onError('another export is still running'); return; }
     const worker = this.ensureWorker();
     const handlers = { onProgress, onDone, onError };
     this.renderHandlers = handlers;
@@ -1497,7 +1504,7 @@ export class AudioEngine {
       return;
     }
     // What is laid over the song goes in first, mixed where the solve mixes it.
-    onProgress({ phase: 'MIXING', pct: 0 });
+    onProgress({ phase: 'Mixing', pct: 0 });
     void this.inputFor(params, 0, undefined, ({ phase }) => onProgress({ phase, pct: 0 })).then((x) => {
       if (this.renderHandlers === handlers && x) render(x.l, x.r, x.lufs, x.params);
     }).catch((err) => {
@@ -1523,7 +1530,7 @@ export class AudioEngine {
     w?.terminate();
     this.primedSource = null;
     for (const [reqId, entry] of this.batchPending) {
-      entry.resolve({ type: 'render-error', reqId, message: 'THE AUDIO WORKER STOPPED' });
+      entry.resolve({ type: 'render-error', reqId, message: 'the audio engine stopped, perhaps for lack of memory' });
     }
     this.batchPending.clear();
   }
@@ -1565,7 +1572,7 @@ export class AudioEngine {
       this.batchPending.set(reqId, { resolve });
       worker.postMessage({ type: 'tempo', reqId, l: cl.buffer, r: cr.buffer, fs: TARGET_RATE }, [cl.buffer, cr.buffer]);
     });
-    if (d.type === 'render-error' || d.failed) throw new Error(d.message ?? 'the song could not be read');
+    if (d.type === 'render-error' || d.failed) throw new Error(d.message ?? 'the song couldn’t be read');
     return {
       bpm: d.bpm > 0 ? d.bpm : 0, firstBarSec: d.firstBarSec ?? d.firstBeatSec ?? 0, confidence: d.bpm > 0 ? d.confidence : 0,
       sections: d.sections ?? [], drift: d.drift ?? null, measures: d.measures ?? null,
@@ -1583,6 +1590,7 @@ export class AudioEngine {
    */
   async analyzeBuffers(l: Float32Array, r: Float32Array, clippedRuns?: number, buckets = 64): Promise<{
     lufs: number;
+    lra: number;
     truePeakDb: number;
     balanceOffsetDb: number;
     diagnostics: SourceDiagnostics;
@@ -1602,12 +1610,13 @@ export class AudioEngine {
         [cl.buffer, cr.buffer],
       );
     });
-    if (res.type === 'render-error' || res.failed) throw new Error(res.message ?? 'analysis failed');
+    if (res.type === 'render-error' || res.failed) throw new Error(res.message ?? 'it couldn’t be measured');
     const coarse = res.levels?.[res.levels.length - 1];
     return {
       wave: { mins: new Float32Array(coarse?.mins ?? 0), maxs: new Float32Array(coarse?.maxs ?? 0) },
       loudness: { stepSec: res.stStepSec ?? 0.5, values: new Float32Array(res.stSeries ?? 0) },
       lufs: res.lufs,
+      lra: res.lra ?? 0,
       truePeakDb: res.truePeakDb,
       balanceOffsetDb: res.balanceOffsetDb ?? 0,
       diagnostics: res.diagnostics ?? { sideBassRelDb: -60, harshRelDb: -60, corrMean: 1, corrWorst: 1, deadChannel: null },
@@ -1633,13 +1642,15 @@ export class AudioEngine {
   // ── the solve: the master as it would export, kept current ──────────
   // Every settled change to the console is rendered in full in the
   // background (debounced, in the batch worker, on a copy of the track it
-  // keeps). From it come the OUT waveform and loudness lane, where an
+  // keeps). From it come the master's waveform and loudness lane, where an
   // export would land (and whether the target can be reached at all), and
   // the gain the live preview plays at: the export's own.
   processedPreview: {
     spb: number; mins: Float32Array; maxs: Float32Array; rms: Float32Array;
     lane: { stepSec: number; values: Float32Array };
     integrated: number;
+    /** Its spectrum on average, in the terms of readAverageDb. */
+    averageDb: Float32Array;
   } | null = null;
   /** A solve is due or running: what is shown is for older settings. */
   previewPending = false;
@@ -1654,7 +1665,7 @@ export class AudioEngine {
   private solveInFlight = false;
   /** Settings that arrived while one was: solved next. */
   private solveQueued: { params: ChainParams; seq: number } | null = null;
-  /** OUT is showing: tracks too long to solve unasked are solved while it is. */
+  /** The master is showing: tracks too long to solve unasked are solved while it is. */
   private previewWanted = false;
   /** Which source the batch worker holds a primed preview copy of. */
   private primedSource: SourceInfo | null = null;
@@ -1718,6 +1729,7 @@ export class AudioEngine {
         rms: new Float32Array(d.rms),
         lane: { stepSec: d.stStepSec ?? 0.5, values: new Float32Array(d.stSeries) },
         integrated: d.integrated,
+        averageDb: new Float32Array(d.averageDb),
       };
       const estimate: MasterEstimate = {
         lufs: d.integrated, reached: d.reached !== false, measured: d.measured !== false,
@@ -1736,7 +1748,7 @@ export class AudioEngine {
     this.onPreviewUpdate?.();
   }
 
-  /** OUT switched on: make sure there is a master to show. */
+  /** The master is to be shown: make sure there is one. */
   scheduleProcessedPreview(params: ChainParams, delayMs = 2000): void {
     this.previewWanted = true;
     this.scheduleSolve(params, delayMs);
@@ -1754,7 +1766,7 @@ export class AudioEngine {
   }
 
   /**
-   * OUT is off. A track short enough to be solved unasked keeps its master
+   * The master isn't shown. A track short enough to be solved unasked keeps its master
    * (playback still runs on it); a longer one gives the worker's copy of
    * the track back.
    */
@@ -1886,7 +1898,7 @@ function pcmOfAiff(data: ArrayBuffer): Pcm | null {
  * surround folds down with the standard speaker downmix (Web Audio's,
  * after ITU-R BS.775): centre and surrounds at −3 dB, LFE left out. A
  * fold-down that sums past full scale is brought back to it, so the
- * untouched REF can't clip. Unknown layouts keep their first two channels.
+ * untouched song can't clip. Unknown layouts keep their first two channels.
  */
 export function toStereo(buf: Pcm): { l: Float32Array; r: Float32Array; repaired: number } {
   const { l, r } = foldDown(buf);

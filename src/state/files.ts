@@ -2,11 +2,16 @@
 // what went wrong when a file couldn't be read or saved. Pure: no store.
 import { effectiveBitDepth, effectiveRate, type EncodeOptions, type ExportFormat } from '../audio/encode';
 
-/** "48k24", "44k16", "48k32f": the lossless spec a file name carries. */
-function specTag(encode: EncodeOptions): string {
-  const rate = effectiveRate(encode);
-  const depth = effectiveBitDepth(encode);
-  return `${rate === 44100 ? '44k' : `${Math.round(rate / 1000)}k`}${depth === 32 ? '32f' : depth}`;
+/**
+ * " 44k16", " 96k32f", " 128": the quality a file name carries, so that two
+ * masters of a song don't share a name. The usual one goes without saying.
+ */
+function qualityTag(encode: EncodeOptions): string {
+  if (encode.format === 'mp3') return encode.mp3Kbps === 320 ? '' : ` ${encode.mp3Kbps}`;
+  if (encode.format === 'opus') return (encode.opusKbps ?? 192) === 192 ? '' : ` ${encode.opusKbps}`;
+  const rate = effectiveRate(encode), depth = effectiveBitDepth(encode);
+  if (rate === 48000 && depth === 24) return '';
+  return ` ${rate === 44100 ? '44k' : `${Math.round(rate / 1000)}k`}${depth === 32 ? '32f' : depth}`;
 }
 
 /**
@@ -15,10 +20,7 @@ function specTag(encode: EncodeOptions): string {
  * a file name is one more thing for either to choke on.
  */
 export function masterFileName(sourceName: string, encode: EncodeOptions): string {
-  const base = sourceName.replace(/\.[^.]+$/, '');
-  if (encode.format === 'mp3') return `${base} - Master ${encode.mp3Kbps}.mp3`;
-  if (encode.format === 'opus') return `${base} - Master OPUS${encode.opusKbps ?? 192}.opus`;
-  return `${base} - Master ${specTag(encode)}.${encode.format}`;
+  return `${sourceName.replace(/\.[^.]+$/, '')} - Master${qualityTag(encode)}.${encode.format}`;
 }
 
 /** `name` ending in the format's own extension, whatever was typed. */
@@ -28,7 +30,7 @@ export function withFormatExt(name: string, format: ExportFormat): string {
 
 /**
  * Name for a companion format saved beside the master. Default-named
- * masters give each format its own default name (no "48k24" on an MP3);
+ * masters give each format its own default name (no "44k16" on an MP3);
  * a renamed master lends companions its base name.
  */
 export function companionFileName(
@@ -52,18 +54,28 @@ export const baseName = (path: string): string => path.split(/[\\/]/).pop() ?? p
 /** A path that reaches another machine (Windows signs in to those). */
 export const isNetworkPath = (p: string): boolean => /^[\\/]{2}/.test(p);
 
-/** Why reading, decoding or saving a file failed, in the status line's words. */
+/**
+ * Why reading, decoding or saving a file failed, to go after a colon: "Can’t
+ * open song.wav: the file is open in another program." None of these answers
+ * matches a pattern here, so one that comes through twice stays what it is.
+ */
 export function fileErrorText(err: unknown): string {
-  const m = String((err as { message?: string })?.message ?? err);
-  if (/network path/i.test(m)) return 'NETWORK FOLDER · CHOOSE IT AGAIN';
-  if (/EBUSY|resource busy|locked/i.test(m)) return 'THE FILE IS OPEN IN ANOTHER APP';
-  if (/EPERM|EACCES|permission/i.test(m)) return 'NO PERMISSION';
-  if (/ENOSPC/i.test(m)) return 'THE DISK IS FULL';
-  if (/ENOENT|no such file/i.test(m)) return 'FILE OR FOLDER NOT FOUND';
-  if (/FILE_TOO_LARGE|too large/i.test(m)) return 'THE FILE IS TOO LARGE';
-  if (/decode|EncodingError/i.test(m)) return 'CAN’T DECODE THIS FILE';
-  return m.replace(/^Error invoking remote method '[^']+': /, '').replace(/^\w*Error: /, '').slice(0, 48).toUpperCase();
+  // (Without the file's own name, which may have one of these words in it.)
+  const m = String((err as { message?: string })?.message ?? err).replace(/, \w+ '.*$/s, '');
+  if (/network path/i.test(m)) return 'it is in a network folder, so choose it again';
+  if (/EBUSY|resource busy|locked/i.test(m)) return 'the file is open in another program';
+  if (/EPERM|EACCES|permission/i.test(m)) return 'Windows doesn’t allow it';
+  if (/ENOSPC/i.test(m)) return 'there is no space left on the drive';
+  if (/ENOENT|no such file/i.test(m)) return 'the file or folder was not found';
+  if (/FILE_TOO_LARGE|too large/i.test(m)) return 'the file is too big';
+  if (/out of memory|allocation failed/i.test(m)) return 'there isn’t enough memory';
+  if (/decode|EncodingError/i.test(m)) return 'it isn’t audio J-Master can read';
+  if (/UNKNOWN: unknown error|ENETUNREACH|EHOSTUNREACH|ETIMEDOUT/.test(m)) return 'the drive it is on doesn’t answer';
+  return m.replace(/^Error invoking remote method '[^']+': /, '').replace(/^\w*Error: /, '').slice(0, 160);
 }
+
+/** A reason that stands on its own, in a row instead of after a colon. */
+export const asSentence = (reason: string): string => reason.charAt(0).toUpperCase() + reason.slice(1);
 
 // ── CD image text ─────────────────────────────────────────────────────────
 /**
@@ -160,7 +172,7 @@ export function buildManifest(a: {
   const lines = [
     `${a.title} - ${a.performer}`,
     'Assembled by J-Master (JMW Software)',
-    `Image: ${a.imageFile} · 44.1 kHz / 16-bit · ${(a.samples / 44100 / 60).toFixed(1)} min`,
+    `Image: ${a.imageFile}, 16-bit, 44.1 kHz, ${(a.samples / 44100 / 60).toFixed(1)} min`,
   ];
   if (a.upc) lines.push(`UPC/EAN: ${a.upc}`);
   if (a.levels) lines.push(`Levels: ${a.levels}`);

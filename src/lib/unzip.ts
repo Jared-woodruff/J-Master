@@ -38,7 +38,7 @@ export async function zipEntries(zip: Slices): Promise<ZipEntry[]> {
     return await list(zip);
   } catch (err) {
     // A number in it points outside the file.
-    throw err instanceof RangeError ? new Error('the zip is damaged') : err;
+    throw err instanceof RangeError ? new Error('the ZIP is damaged') : err;
   }
 }
 
@@ -48,22 +48,22 @@ async function list(zip: Slices): Promise<ZipEntry[]> {
   const tail = await view(zip, tailFrom, zip.size);
   let end = tail.byteLength - 22;
   while (end >= 0 && tail.getUint32(end, true) !== END) end--;
-  if (end < 0) throw new Error('not a zip file');
+  if (end < 0) throw new Error('it isn’t a ZIP file');
   let count = tail.getUint16(end + 10, true);
   let size = tail.getUint32(end + 12, true), from = tail.getUint32(end + 16, true);
   if ((count === LONG16 || size === LONG32 || from === LONG32) && end >= 20 && tail.getUint32(end - 20, true) === WHERE64) {
     const at = long(tail, end - 12), last = await view(zip, at, at + 56);
-    if (last.getUint32(0, true) !== END64) throw new Error('the zip is damaged');
+    if (last.getUint32(0, true) !== END64) throw new Error('the ZIP is damaged');
     count = long(last, 32);
     size = long(last, 40);
     from = long(last, 48);
   }
-  if (size > MOST_LIST) throw new Error('the zip is damaged');
+  if (size > MOST_LIST) throw new Error('the ZIP is damaged');
   const dir = await view(zip, from, from + size);
   const out: ZipEntry[] = [];
   let p = 0;
   for (let i = 0; i < count && p + 46 <= dir.byteLength; i++) {
-    if (dir.getUint32(p, true) !== CENTRAL) throw new Error('the zip is damaged');
+    if (dir.getUint32(p, true) !== CENTRAL) throw new Error('the ZIP is damaged');
     const flags = dir.getUint16(p + 8, true);
     const nameLen = dir.getUint16(p + 28, true);
     const bytes = new Uint8Array(dir.buffer, dir.byteOffset + p + 46, nameLen);
@@ -73,13 +73,13 @@ async function list(zip: Slices): Promise<ZipEntry[]> {
       name, method: dir.getUint16(p + 10, true),
       packed: dir.getUint32(p + 20, true), size: dir.getUint32(p + 24, true), at: dir.getUint32(p + 42, true),
     };
-    if (flags & 1) throw new Error('the zip has a password');
+    if (flags & 1) throw new Error('the ZIP has a password, so unpack it first');
     const extra = p + 46 + nameLen, next = extra + dir.getUint16(p + 30, true);
     if (entry.size === LONG32 || entry.packed === LONG32 || entry.at === LONG32) {
       // The numbers left out, in this order, in the extra field with the id 1.
       let x = extra;
       while (x + 4 <= next && dir.getUint16(x, true) !== 1) x += 4 + dir.getUint16(x + 2, true);
-      if (x + 4 > next) throw new Error('the zip is damaged');
+      if (x + 4 > next) throw new Error('the ZIP is damaged');
       x += 4;
       for (const k of ['size', 'packed', 'at'] as const) if (entry[k] === LONG32) { entry[k] = long(dir, x); x += 8; }
     }
@@ -92,9 +92,9 @@ async function list(zip: Slices): Promise<ZipEntry[]> {
 /** One file's bytes. */
 export async function unzip(zip: Slices, e: ZipEntry): Promise<ArrayBuffer> {
   if (e.size > MOST || e.packed > MOST) throw new Error(`${e.name} is too large`);
-  if (e.method !== 0 && e.method !== 8) throw new Error(`${e.name} is packed in a way that can't be read`);
+  if (e.method !== 0 && e.method !== 8) throw new Error(`${e.name} is packed in a way J-Master can’t read`);
   const head = await view(zip, e.at, e.at + 30);
-  if (head.byteLength < 30 || head.getUint32(0, true) !== LOCAL) throw new Error('the zip is damaged');
+  if (head.byteLength < 30 || head.getUint32(0, true) !== LOCAL) throw new Error('the ZIP is damaged');
   const from = e.at + 30 + head.getUint16(26, true) + head.getUint16(28, true);
   const packed = zip.slice(from, from + e.packed);
   if (e.method === 0) return packed.arrayBuffer();
@@ -105,10 +105,10 @@ export async function unzip(zip: Slices, e: ZipEntry): Promise<ArrayBuffer> {
     const { done, value } = await reader.read();
     if (done) break;
     // It unpacks to more than it said: not to be trusted with the memory.
-    if (n + value.length > out.length) { void reader.cancel(); throw new Error('the zip is damaged'); }
+    if (n + value.length > out.length) { void reader.cancel(); throw new Error('the ZIP is damaged'); }
     out.set(value, n);
     n += value.length;
   }
-  if (n !== out.length) throw new Error('the zip is damaged');
+  if (n !== out.length) throw new Error('the ZIP is damaged');
   return out.buffer;
 }

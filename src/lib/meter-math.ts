@@ -205,11 +205,11 @@ export function noteName(hz: number): string {
   return `${NOTES[((midi % 12) + 12) % 12]}${Math.floor(midi / 12) - 1}`;
 }
 
-/** "63 HZ", "1.25 KHZ", "12.5 KHZ" */
+/** "63 Hz", "1.25 kHz", "12.5 kHz" */
 export function hzText(hz: number): string {
-  if (hz >= 10000) return `${(hz / 1000).toFixed(1)} KHZ`;
-  if (hz >= 1000) return `${(hz / 1000).toFixed(2)} KHZ`;
-  return `${Math.round(hz)} HZ`;
+  if (hz >= 10000) return `${(hz / 1000).toFixed(1)} kHz`;
+  if (hz >= 1000) return `${(hz / 1000).toFixed(2)} kHz`;
+  return `${Math.round(hz)} Hz`;
 }
 
 // ── readouts ──────────────────────────────────────────────────────────

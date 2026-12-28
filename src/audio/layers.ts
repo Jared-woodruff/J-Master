@@ -1,6 +1,6 @@
 // What goes into the chain when something is laid over the song: the source,
-// less its flicker (DE-SHIMMER), with the generator's stems turned up or
-// down, and what you sang or played on top (SIT IN).
+// less its flicker (Remove shimmer), with the generator's stems turned up or
+// down, and what you sang or played on top.
 //
 // The worklet mixes it live; the solve and the export mix the same samples
 // with the same arithmetic, so what is heard is what is written. With nothing
@@ -25,9 +25,9 @@ export interface Mix {
   gains: Record<string, number>;
 }
 
-/** The layer DE-SHIMMER takes away. */
+/** The layer that removing the shimmer takes away. */
 export const SHIMMER = 'shimmer';
-/** What it takes is quiet: HEAR IT plays it this much louder (+18 dB). */
+/** What it takes is quiet: listening to it alone plays it this much louder (+18 dB). */
 export const SHIMMER_SOLO = 8;
 
 /** The mix these settings ask for; null when the source goes in as it is. */
@@ -45,10 +45,10 @@ export function mixFor(p: Pick<ChainParams, 'deshimmer' | 'mix'>): Mix | null {
   return any ? { base, gains } : null;
 }
 
-/** What you recorded yourself goes by these names: DE-SHIMMER has no business with it. */
+/** What you recorded yourself goes by these names: the shimmer is never looked for in it. */
 export const TAKE = 'take:';
 
-/** The song DE-SHIMMER listens to: the source with its stems as they are set, without what was recorded on top. */
+/** The song the shimmer is looked for in: the source with its stems as they are set, without what was recorded on top. */
 export function heardByShimmer(p: Pick<ChainParams, 'mix'>): Mix | null {
   if (!p.mix) return null;
   const gains = Object.fromEntries(Object.entries(p.mix.gains).filter(([id]) => !id.startsWith(TAKE)));

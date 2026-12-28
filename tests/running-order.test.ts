@@ -40,12 +40,12 @@ test('a tempo that may be read twice as fast as it is felt is not held against a
     const songs = made(12, seed).map((s, i) => (i % 3 ? s : { ...s, feel: { ...s.feel!, bpm: s.feel!.bpm + 50 } }));
     const picks = suggestOrder(songs);
     const counts = (p: number) => { const b = songs[picks[p].from].feel!.bpm; return b > 135 ? [b, b / 2] : [b]; };
-    if (counts(0).length > 1) assert.doesNotMatch(picks[0].reason, /FAST/);
+    if (counts(0).length > 1) assert.doesNotMatch(picks[0].reason, /fast/);
     picks.forEach(({ reason }, p) => {
-      const m = /^(FASTER|SLOWER) THAN/.exec(reason);
+      const m = /^(Faster|Slower) than/.exec(reason);
       if (!m) return;
       said++;
-      for (const a of counts(p)) for (const b of counts(p - 1)) assert.ok(m[1] === 'FASTER' ? a > b : a < b, `seed ${seed}: ${a} is not ${reason} (${b})`);
+      for (const a of counts(p)) for (const b of counts(p - 1)) assert.ok(m[1] === 'Faster' ? a > b : a < b, `seed ${seed}: ${a} is not ${reason} (${b})`);
     });
   }
   assert.ok(said > 20, `${said} said`);
@@ -135,7 +135,7 @@ test('a song nobody could measure stays about where it was put', () => {
     const picks = suggestOrder(songs);
     const place = picks.findIndex((p) => p.from === at);
     assert.ok(Math.abs(place - at) <= 3, `from ${at + 1} to ${place + 1}`);
-    if (place > 0 && place < picks.length - 1) assert.match(picks[place].reason, /NOT MEASURED/);
+    if (place > 0 && place < picks.length - 1) assert.match(picks[place].reason, /^Not measured/);
   }
   // None of them measured: the order there is.
   assert.deepEqual(from([{}, {}, {}, {}]), [0, 1, 2, 3]);
@@ -154,15 +154,15 @@ test('every song says why, and names only songs before it', () => {
     picks.forEach((p, i) => {
       assert.ok(p.reason.length > 0 && p.reason.length <= 48, `${p.reason.length}: ${p.reason}`);
       assert.ok(!/undefined|NaN|[\u2013\u2014]/.test(p.reason), p.reason);
-      const named = /\b(\d\d)\b/.exec(p.reason);
+      const named = /\btrack (\d+)$/.exec(p.reason);
       if (named) assert.equal(Number(named[1]), i, `${i + 1} speaks of the song before it`);
     });
-    assert.match(picks[0].reason, /^OPENS THE RECORD: /);
-    assert.match(picks.at(-1)!.reason, /^CLOSES THE RECORD/);
-    assert.ok(picks.filter((p) => p.reason === 'THE PEAK OF THE RECORD').length <= 1);
+    assert.match(picks[0].reason, /^Opens the album: /);
+    assert.match(picks.at(-1)!.reason, /^Closes the album/);
+    assert.ok(picks.filter((p) => p.reason === 'The high point of the album').length <= 1);
   }
-  assert.match(suggestOrder(POP).at(-1)!.reason, /IT FADES AWAY/);
-  assert.match(suggestOrder(POP)[0].reason, /FAST AND BRIGHT/);
+  assert.match(suggestOrder(POP).at(-1)!.reason, /it fades away/);
+  assert.match(suggestOrder(POP)[0].reason, /fast and bright/);
 });
 
 test('the arc: one peak, late; a quiet end; two breaths on a long record', () => {

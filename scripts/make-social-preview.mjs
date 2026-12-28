@@ -15,7 +15,7 @@ const OUT = resolve('docs/assets/social-preview.png');
 const fonts = pathToFileURL(resolve('public/fonts/fonts.css')).href;
 
 // ── the waveform: one song's worth of peaks, the same every run ──────────
-// Sections as the app labels them, with how loud each one plays.
+// The parts of the song, and how loud each one plays.
 const SECTIONS = [
   { label: 'INTRO', share: 0.2, level: 0.34 },
   { label: 'PEAK', share: 0.22, level: 0.92 },

@@ -1,6 +1,6 @@
 // What a song does along the way: how much bottom, middle, top end and width
-// it has, every half second. RIDE draws these lines (so you can see what you
-// are riding) and works its suggestions out from them.
+// it has, every half second. Part by part draws these lines (so you can see what
+// you are drawing against) and works its suggestions out from them.
 import { FftPlan } from '../dsp/fft';
 
 export interface Measures {
@@ -20,11 +20,6 @@ export const MEASURE_BANDS: readonly (readonly [number, number])[] = [
 const LOW = 0, BODY = 1, MIDS = 2, HARSH = 3, TOP = 4;
 
 export type MeasureLine = 'tilt' | 'presence' | 'top' | 'harsh' | 'width';
-
-/** What each line is called where it is drawn. */
-export const MEASURE_NAME: Record<MeasureLine, string> = {
-  tilt: 'BRIGHTNESS', presence: 'PRESENCE', top: 'TOP END', harsh: 'HARSHNESS', width: 'WIDTH',
-};
 
 const STEP_SEC = 0.5;
 const SIZE = 2048;

@@ -31,9 +31,16 @@ lessons in the same file before touching any band processing.
   ([how](docs/ARCHITECTURE.md#verification)).
 - DSP lives in `src/audio/dsp/` and runs in both the worklet and the render
   worker; rebuild bundles with `npm run audio:build` after touching it.
-- Keep the design language: paper/graphite/signal-orange, square corners,
-  hairlines, mono spec labels, no gradients, no shadows, no emoji. When in
-  doubt, look at an existing panel.
+- Write for somebody who has never mastered a song: a plain word before a
+  figure, a button that says exactly what it does, one name for a thing
+  everywhere. What a new thing is called goes into `src/lib/places.ts`,
+  `settings.ts` or `commands.ts`, so that the search finds it too
+  ([how the interface is built](docs/ARCHITECTURE.md#interface)).
+- Keep the design language: paper, graphite and one signal orange, square
+  corners, hairlines, no gradients, no shadows, no emoji. Words are
+  sentences in Archivo, figures are mono, capitals are for the few big
+  headlines, and nothing is smaller than 12 px. A screen has one orange
+  button. When in doubt, look at an existing tab.
 - Preview and export must stay numerically consistent (the WYSIWYG
   contract). Anything that processes audio in only one of the two paths, or
   decides anything per processing block, will be declined.

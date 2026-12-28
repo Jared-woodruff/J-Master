@@ -1,5 +1,5 @@
-// SIT IN in the store: the song's stems on faders, what is recorded over
-// it, and everything that comes with a song and goes with it.
+// The desk in the store: the song's stems on faders, what is recorded
+// over it, and everything that comes with a song and goes with it.
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { boot, sleep, type Booted } from './lib/store-harness';
@@ -67,24 +67,24 @@ before(async () => {
 test('stems need a song to lie on', async () => {
   await st().addToDesk(pack());
   assert.deepEqual(st().deskStems, []);
-  assert.match(b.toasts().at(-1)!, /LOAD THE SONG FIRST/);
+  assert.match(b.toasts().at(-1)!, /Open the song first/);
 });
 
 test('a pack of stems becomes faders, and with every one at 0 the file itself plays', async () => {
   await stemmed();
-  assert.deepEqual(st().deskStems.map((x: any) => [x.name, x.kind]), [['VOCALS', 'vocal'], ['BACKING VOCALS', 'vocal'], ['DRUMS', 'part'], ['BASS', 'part']]);
-  assert.equal(st().deskOpen, true);
-  assert.ok(st().deskWaves.rest && st().deskWaves[lane('BASS').id], 'every lane is drawn');
+  assert.deepEqual(st().deskStems.map((x: any) => [x.name, x.kind]), [['Vocals', 'vocal'], ['Backing vocals', 'vocal'], ['Drums', 'part'], ['Bass', 'part']]);
+  assert.equal(st().place, 'parts', 'where they can be seen');
+  assert.ok(st().deskWaves.rest && st().deskWaves[lane('Bass').id], 'every lane is drawn');
   assert.equal(params().mix, null);
   for (const x of st().deskStems) assert.ok(b.engine.layer(x.id), `${x.name} is laid`);
   // The same files again are not a second set.
   await st().addToDesk(pack());
   assert.equal(st().deskStems.length, 4);
-  assert.match(b.toasts().join(), /4 WERE HERE ALREADY/);
+  assert.match(b.toasts().join(), /4 files were here already\./);
 });
 
 test('a fader is one undo step, and a take nobody touched needs none', () => {
-  const id = lane('VOCALS').id, was = st().undoDepth;
+  const id = lane('Vocals').id, was = st().undoDepth;
   st().setFader(id, { db: 1 });
   st().setFader(id, { db: 2 });
   assert.equal(st().undoDepth, was + 1, 'one drag, one step');
@@ -100,31 +100,31 @@ test('a fader is one undo step, and a take nobody touched needs none', () => {
   assert.equal(params().mix, null);
 });
 
-test('INSTRUMENTAL and ACAPELLA are mutes, and FULL takes them back', () => {
+test('Without vocals and Vocals only are mutes, and Everything takes them back', () => {
   b.tick(2000);
   st().setVersion('instrumental');
-  assert.deepEqual(Object.keys(params().mix.gains).sort(), [lane('VOCALS').id, lane('BACKING VOCALS').id].sort());
+  assert.deepEqual(Object.keys(params().mix.gains).sort(), [lane('Vocals').id, lane('Backing vocals').id].sort());
   b.tick(2000);
   st().setVersion('acapella');
   assert.equal(params().mix.base, 0);
-  assert.deepEqual(params().mix.gains, { [lane('VOCALS').id]: 1, [lane('BACKING VOCALS').id]: 1 });
+  assert.deepEqual(params().mix.gains, { [lane('Vocals').id]: 1, [lane('Backing vocals').id]: 1 });
   b.tick(2000);
   st().setVersion('full');
   assert.equal(params().mix, null);
 });
 
 test('a lane heard on its own is never what is mastered', () => {
-  const id = lane('DRUMS').id;
+  const id = lane('Drums').id;
   st().toggleSolo(id);
   assert.deepEqual(params().soloMix, { base: 0, gains: { [id]: 1 } });
   assert.equal(params().mix, null);
   st().setBypass(true);
-  assert.deepEqual([st().deskSolo, params().soloMix], [[], null], 'REF is heard instead');
+  assert.deepEqual([st().deskSolo, params().soloMix], [[], null], 'Before is heard instead');
   st().setBypass(false);
   st().toggleSolo(id);
-  st().openDesk(false);
+  st().go('style');
   assert.equal(params().soloMix, null, 'nothing is left out, out of sight');
-  st().openDesk(true);
+  st().go('parts');
 });
 
 test('what is no stem of the song is left out, and said so', async () => {
@@ -144,15 +144,16 @@ test('what is no stem of the song is left out, and said so', async () => {
     file('C:\\s\\Song Broken.wav', 9),
   ]);
   await settled();
-  assert.deepEqual(st().deskStems.map((x: any) => x.name), ['VOCALS', 'DRUMS', 'BASS']);
+  assert.deepEqual(st().deskStems.map((x: any) => x.name), ['Vocals', 'Drums', 'Bass']);
   const said = b.toasts().join(' | ');
-  for (const what of [/3 STEMS LAID/, /1 WITH NOTHING ON IT/, /INSTRUMENTAL LEFT OUT/, /THE WHOLE SONG LEFT OUT/, /1 NOT IN THIS SONG/, /CAN'T READ SONG BROKEN/]) assert.match(said, what);
+  for (const what of [/1 silent file was left out\./, /The instrumental was left out/, /The whole song was left out\./,
+    /1 file was left out: it isn’t in this song\./, /Can’t read Song Broken\.wav: it isn’t audio J-Master can read\./]) assert.match(said, what);
 
   // One sound by itself that isn't in the song goes on top of it, as loud as it is.
   st().seekSec(12);
   await st().addToDesk([file('C:\\s\\my guitar.wav', 4)]);
   await settled();
-  const t = lane('GUITAR');
+  const t = lane('Guitar');
   assert.deepEqual([t.at, t.recorded, t.path, t.status], [12 * FS, false, 'C:\\s\\my guitar.wav', 'ready']);
   assert.deepEqual(st().faders[t.id], { db: 0, raw: true });
   assert.deepEqual(params().mix, { base: 1, gains: { [t.id]: 1 } });
@@ -178,7 +179,7 @@ test('stems of another render play in the place of the song', async () => {
   b.engine.fitStems = async (stems: any[]) => { const d = await real(stems); d.fit.inSong = stems.map(() => false); d.fit.alike = 0.1; return d; };
   await st().addToDesk(pack());
   assert.deepEqual(st().deskStems, []);
-  assert.match(b.toasts().join(), /NOT STEMS OF THIS SONG/);
+  assert.match(b.toasts().join(), /These aren’t stems of this song, so nothing was added\./);
   b.engine.fitStems = real;
 });
 
@@ -189,19 +190,19 @@ test('a ZIP of stems is read as it is', async () => {
   await st().addToDesk([{ name: 'stems.zip', path: 'C:\\s\\stems.zip' }]);
   await settled();
   assert.deepEqual(st().deskStems.map((x: any) => [x.name, x.path, x.entry]), [
-    ['VOCALS', 'C:\\s\\stems.zip', 'Night Bus/Vocals.wav'], ['DRUMS', 'C:\\s\\stems.zip', 'Night Bus/Drums.wav'],
+    ['Vocals', 'C:\\s\\stems.zip', 'Night Bus/Vocals.wav'], ['Drums', 'C:\\s\\stems.zip', 'Night Bus/Drums.wav'],
   ]);
 });
 
-test('a stem taken off is part of the rest again', async () => {
-  const id = lane('DRUMS').id;
+test('a stem taken off is part of the song again', async () => {
+  const id = lane('Drums').id;
   st().setFader(id, { db: -6 });
   st().removeLane(id);
   assert.equal(st().faders[id], undefined);
   assert.equal(b.engine.layer(id), null);
   assert.equal(params().mix, null);
   st().setFader('rest', { mute: true });
-  st().removeLane(lane('VOCALS').id);
+  st().removeLane(lane('Vocals').id);
   assert.deepEqual(st().faders, {}, 'with no stems left the song stands as it stood');
 });
 
@@ -225,23 +226,24 @@ test('a recording is counted in, lands where it was sung, and is on disk at once
   assert.equal(st().source.name, 'Night Bus.wav');
   st().startExport('x.wav', 'x');
   assert.equal(st().exporting, null);
-  assert.match(b.toasts().join(), /THE RECORDING IS STILL RUNNING/);
+  assert.match(b.toasts().join(), /The recording is still running\. Open the file when it is done\./);
+  assert.match(b.toasts().join(), /The recording is still running\. Try again when that is done\./);
 
   st().togglePlay();
   await settled();
-  await until(() => !!lane('TAKE 1')?.path, 'the file');
-  const t = lane('TAKE 1');
+  await until(() => !!lane('Recording 1')?.path, 'the file');
+  const t = lane('Recording 1');
   // Kept from a beat before the bar: a pick-up belongs to it.
   assert.equal(t.at, 7.5 * FS);
   assert.ok(Math.abs(t.at / FS + t.lengthSec - (rolled[0].roll / FS + 6)) < 1e-6);
-  assert.equal(t.path, 'C:\\Music\\J-Master Takes\\Night Bus - Take 1.wav');
+  assert.equal(t.path, 'C:\\Music\\J-Master Takes\\Night Bus - Recording 1.wav');
   assert.deepEqual([st().playheadSec, st().playing], [8, false], 'back to where you came in');
   assert.deepEqual(params().mix, { base: 1, gains: { [t.id]: 1 } });
-  assert.match(b.toasts().join(), /TAKE 1 IS IN · SAVED IN J-MASTER TAKES/);
+  assert.match(b.toasts().join(), /Recording 1 is in the song\. It was saved in J-Master Takes\./);
 });
 
 test('each lap of a loop is a take of its own, and the last one is in', async () => {
-  st().removeLane(lane('TAKE 1').id);
+  st().removeLane(lane('Recording 1').id);
   st().setLoopRange(8, 12);
   st().seekSec(2);
   tapes((roll) => {
@@ -254,10 +256,10 @@ test('each lap of a loop is a take of its own, and the last one is in', async ()
   assert.equal(st().deskRolling.fromSec, 8, 'from outside the loop it starts at its top');
   void st().recordTake();
   await settled();
-  assert.deepEqual(st().deskTakes.map((t: any) => [t.name, !!st().faders[t.id]?.mute]), [['TAKE 1', true], ['TAKE 2', true], ['TAKE 3', false]]);
+  assert.deepEqual(st().deskTakes.map((t: any) => [t.name, !!st().faders[t.id]?.mute]), [['Recording 1', true], ['Recording 2', true], ['Recording 3', false]]);
   // The step before the recording doesn't switch the earlier laps on.
   st().undo();
-  assert.deepEqual(Object.keys(params().mix.gains), [lane('TAKE 3').id]);
+  assert.deepEqual(Object.keys(params().mix.gains), [lane('Recording 3').id]);
   st().clearLoop();
 });
 
@@ -268,21 +270,21 @@ test('silence and scraps are no take', async () => {
   await until(() => rolled.length === 1, 'the tape');
   st().togglePlay();
   await settled();
-  assert.match(b.toasts().join(), /NOTHING CAME IN AT TEST MICROPHONE/);
+  assert.match(b.toasts().join(), /Nothing came in from Test microphone, so nothing was kept\./);
   tapes(oneRun(0.3));
   void st().recordTake();
   await until(() => rolled.length === 1, 'the tape');
   st().togglePlay();
   await settled();
-  assert.match(b.toasts().join(), /TOO SHORT/);
+  assert.match(b.toasts().join(), /That was too short, so nothing was kept\./);
   assert.equal(st().deskTakes.length, n);
 });
 
-test('ROOM and RAW work a take over, NUDGE only moves it, and undo does either', async () => {
+test('Room and Leave it as it was recorded work a take over, Timing only moves it, and undo does either', async () => {
   const asked: any[] = [];
   const real = b.engine.sitTake;
   b.engine.sitTake = async (take: any, o: any) => { asked.push(o); return real(take); };
-  const t = lane('TAKE 3'), at = () => b.engine.layer(t.id).at;
+  const t = lane('Recording 3'), at = () => b.engine.layer(t.id).at;
   b.tick(2000);
   st().setFader(t.id, { nudge: 25 });
   assert.equal(at(), t.at + 0.025 * FS);
@@ -320,7 +322,7 @@ test('a master waits for a take that is still on its way in', async () => {
   await until(() => st().deskTakes.some((t: any) => t.status === 'sitting'), 'the take');
   st().startExport('x.wav', 'x');
   assert.equal(st().exporting, null);
-  assert.match(b.toasts().join(), /TAKE 4 IS STILL BEING WORKED IN/);
+  assert.match(b.toasts().join(), /Recording 4 is still being worked into the song/);
   land();
   b.engine.sitTake = real;
   await settled();
@@ -339,7 +341,7 @@ test('a master waits for what is still being read, and for a take that is being 
   };
   await load();
   const laying = st().addToDesk(pack());
-  assert.match(master(), /WHAT GOES OVER THE SONG IS STILL BEING READ/);
+  assert.match(master(), /The stems and recordings are still being read/);
   await laying;
   assert.equal(master(), 'OUT');
 
@@ -352,9 +354,9 @@ test('a master waits for what is still being read, and for a take that is being 
   let land!: () => void;
   b.engine.sitTake = (take: any) => new Promise((r) => { land = () => r(sit(take)); });
   b.tick(2000);
-  st().setFader(lane('TAKE 1').id, { room: 0.6 });
-  assert.equal(lane('TAKE 1').status, 'ready', 'it plays on as it was');
-  assert.match(master(), /TAKE 1 IS STILL BEING WORKED IN/);
+  st().setFader(lane('Recording 1').id, { room: 0.6 });
+  assert.equal(lane('Recording 1').status, 'ready', 'it plays on as it was');
+  assert.match(master(), /Recording 1 is still being worked into the song/);
   land();
   b.engine.sitTake = sit;
   await settled();
@@ -367,18 +369,18 @@ test('a master waits for what is still being read, and for a take that is being 
   file('C:\\m\\Night Bus.wav');
   b.next.source = { durationSec: 60 };
   await st().loadFile(new TextEncoder().encode(saved).buffer, 'p.jmaster', 'C:\\m\\p.jmaster');
-  assert.match(master(), /WHAT GOES OVER THE SONG IS STILL BEING READ/);
+  assert.match(master(), /The stems and recordings are still being read/);
   await settled();
   assert.equal(master(), 'OUT');
   b.engine.startExport = real;
 });
 
-test('the drift repair and what lies over the song keep out of each other’s way', async () => {
+test('a steadied tempo and what lies over the song keep out of each other’s way', async () => {
   let asked = 0;
   b.engine.repairDrift = async () => { asked++; return null; };
   await st().repairDrift(120);
   assert.equal(asked, 0);
-  assert.match(b.toasts().join(), /TAKE THEM OFF THE DESK TO STEADY IT/);
+  assert.match(b.toasts().join(), /Stems and recordings lie over the song as it is now\. Remove them to steady the tempo\./);
   await load();
   b.useStore.setState({ driftRepair: { targetBpm: 120, fromBpm: 119, toBpm: 121, originalDurationSec: 60 } });
   await st().addToDesk(pack());
@@ -391,7 +393,7 @@ test('the drift repair and what lies over the song keep out of each other’s wa
 test('a microphone that isn’t there, or may not be used, is said in plain words', async () => {
   const real = b.engine.openInput;
   st().closeMic();
-  for (const [name, fault, said] of [['NotAllowedError', 'blocked', /PRIVACY SETTINGS/], ['NotFoundError', 'none', /PLUG ONE IN/], ['NotReadableError', 'busy', /ANOTHER APP/]] as const) {
+  for (const [name, fault, said] of [['NotAllowedError', 'blocked', /privacy settings/], ['NotFoundError', 'none', /Plug one in/], ['NotReadableError', 'busy', /Another program/]] as const) {
     b.engine.openInput = async () => { throw Object.assign(new Error(name), { name }); };
     await st().recordTake();
     assert.deepEqual([st().deskInput, st().deskInputFault, st().deskRolling], [null, fault, null]);
@@ -422,8 +424,8 @@ test('the chosen microphone and its timing are remembered, by name when its id h
   await until(() => rolled.length === 1, 'the tape');
   assert.deepEqual(opened, ['b', 'c']);
   assert.equal(rolled[0].offset, 0.0384);
-  // Unplugged mid-song: what it caught is kept.
-  st().openDesk(false);
+  // Closed mid-song: what it caught is kept.
+  st().go('style');
   assert.ok(st().deskInput, 'open until the last word is in');
   await settled();
   assert.equal(st().deskInput, null);
@@ -432,7 +434,7 @@ test('the chosen microphone and its timing are remembered, by name when its id h
   b.engine.inputs = inputs;
 });
 
-test('a microphone on its way stays shut once SIT IN is closed, or another one is asked for', async () => {
+test('a microphone on its way stays shut once its tab is left, or another one is asked for', async () => {
   const real = b.engine.openInput, inputs = b.engine.inputs, opened: (string | null)[] = [];
   let tell!: () => void, told: Promise<void>;
   const ask = () => { told = new Promise((r) => { tell = r; }); };
@@ -440,17 +442,16 @@ test('a microphone on its way stays shut once SIT IN is closed, or another one i
   b.engine.openInput = async (id: string | null) => { opened.push(id); return { id, label: id === 'a' ? 'Webcam' : 'Interface', latencySec: 0 }; };
   assert.equal(st().deskMic.label, 'Interface', 'remembered, so it is looked for first');
   ask();
-  st().openDesk(true);
+  st().go('parts');
   const late = st().openMic();
   assert.equal(st().deskInputOpening, true);
-  st().openRide(true);
-  assert.equal(st().deskOpen, false);
+  st().go('time');
   tell();
   assert.equal(await late, false);
   assert.deepEqual([opened, st().deskInput, st().deskInputOpening], [[], null, false], 'nothing listens out of sight');
 
   ask();
-  st().openDesk(true);
+  st().go('parts');
   const remembered = st().openMic(), chosen = st().openMic('a');
   tell();
   assert.deepEqual(await Promise.all([remembered, chosen]), [false, true]);
@@ -461,16 +462,16 @@ test('a microphone on its way stays shut once SIT IN is closed, or another one i
 });
 
 // ── what goes with the song ─────────────────────────────────────────────
-test('another song starts with an empty desk', async () => {
+test('another song starts without stems or recordings', async () => {
   await stemmed();
-  st().setFader(lane('BASS').id, { db: 3 });
+  st().setFader(lane('Bass').id, { db: 3 });
   await load('Another.wav');
   assert.deepEqual([st().deskStems, st().deskTakes, st().faders, st().deskWaves], [[], [], {}, {}]);
   assert.equal(params().mix, null);
   assert.equal(params().soloMix, null);
 });
 
-test('a queued song hears nothing of the loaded one’s desk', async () => {
+test('a song in the list hears nothing of the stems of the open one', async () => {
   await stemmed();
   st().setVersion('instrumental');
   b.bridge.pickFiles = async () => ['Night Bus.wav', 'else.wav'].map((n) => ({ name: n, path: `C:\\m\\${n}` }));
@@ -497,6 +498,33 @@ test('a queued song hears nothing of the loaded one’s desk', async () => {
   st().clearBatch();
 });
 
+test('a song that was only sung over goes out of a list as it stands, with what was sung', async () => {
+  await load();
+  b.bridge.pickFiles = async () => ['Night Bus.wav', 'else.wav'].map((n) => ({ name: n, path: `C:\\m\\${n}` }));
+  for (const n of ['Night Bus.wav', 'else.wav']) file(`C:\\m\\${n}`);
+  await st().addBatchFiles();
+  await until(() => st().batchItems.every((it: any) => it.scanned), 'the scan');
+  const stand = () => st().batchItems.map((it: any) => b.mod.asItStands(st(), it));
+  assert.deepEqual(stand(), [false, false]);
+  st().seekSec(8);
+  tapes(oneRun(5));
+  void st().recordTake();
+  await until(() => rolled.length === 1, 'the tape');
+  st().togglePlay();
+  await settled();
+  assert.deepEqual([b.mod.worked(st()), stand()], ['no', [true, false]], 'a recording is no step of its own');
+  b.useStore.setState({ batchDir: 'C:\\out' });
+  const real = b.engine.inputFor, mixes: any[] = [];
+  b.engine.inputFor = async (p: any) => { mixes.push(p.mix); return { l: new Float32Array(8), r: new Float32Array(8), lufs: -16, params: { ...p, mix: null } }; };
+  b.renders.length = 0;
+  await st().startBatch();
+  assert.equal(b.renders.length, 2);
+  assert.deepEqual(mixes, [params().mix], 'the open one with its recording, the other one without');
+  assert.ok(params().mix);
+  b.engine.inputFor = real;
+  st().clearBatch();
+});
+
 test('a step back that moves a take waits while the queue it is in is mastered', async () => {
   await load();
   st().seekSec(8);
@@ -505,7 +533,7 @@ test('a step back that moves a take waits while the queue it is in is mastered',
   await until(() => rolled.length === 1, 'the tape');
   st().togglePlay();
   await settled();
-  const id = lane('TAKE 1').id, was = lane('TAKE 1').at, at = () => b.engine.layer(id).at;
+  const id = lane('Recording 1').id, was = lane('Recording 1').at, at = () => b.engine.layer(id).at;
   b.tick(2000);
   st().setFader(id, { nudge: 25 });
   b.tick(2000);
@@ -520,11 +548,11 @@ test('a step back that moves a take waits while the queue it is in is mastered',
   const mix = b.engine.inputFor, render = b.engine.renderBuffers;
   let mixedAt = NaN;
   b.engine.inputFor = async (p: any) => { mixedAt = at(); return { l: new Float32Array(8), r: new Float32Array(8), lufs: -16, params: { ...p, mix: null } }; };
-  // Both pressed while the song before it is under way: AIR is only the console's, the other one is the take's.
+  // Both pressed while the song before it is under way: Air is only the console's, the other one is the take's.
   b.engine.renderBuffers = async (...a: any[]) => { if (Number.isNaN(mixedAt)) { st().undo(); st().undo(); } return render(...a); };
   await st().startBatch();
   assert.notEqual(st().macros.air, 0.4);
-  assert.match(b.toasts().join(), /THE BATCH IS STILL RUNNING · CHANGE IT WHEN IT LANDS/);
+  assert.match(b.toasts().join(), /The list of songs is still being mastered\. Change this when it is done\./);
   assert.deepEqual([mixedAt, at(), st().faders[id]], [asked, asked, { db: 0, nudge: 25 }], 'its master is what the console says');
   st().undo();
   assert.deepEqual([at(), st().faders[id]], [was, undefined], 'the step was still there');
@@ -541,7 +569,7 @@ test('a step back that moves a take waits while the queue it is in is mastered',
 
 test('a project brings the stems and takes back as they lay', async () => {
   await stemmed();
-  st().setFader(lane('DRUMS').id, { db: -4 });
+  st().setFader(lane('Drums').id, { db: -4 });
   st().seekSec(8);
   tapes(oneRun(6));
   void st().recordTake();
@@ -579,16 +607,16 @@ test('a project brings the stems and takes back as they lay', async () => {
   b.files.delete('C:\\s\\Night Bus 2 Drums.wav');
   await open();
   assert.deepEqual(st().deskStems.map((x: any) => !!x.missing), [false, false, true, false]);
-  assert.match(b.toasts().join(), /DRUMS NOT FOUND WHERE IT WAS · ITS FADER MOVES NOTHING UNTIL YOU ADD THE FILE AGAIN/);
-  assert.equal(params().mix.gains[lane('DRUMS').id], undefined);
+  assert.match(b.toasts().join(), /Not found: Drums\. Add the file again to use it\./);
+  assert.equal(params().mix.gains[lane('Drums').id], undefined);
   await st().saveProject();
   assert.equal(JSON.parse(saved).desk.stems.length, 4);
 
   // Added again from wherever it is now, it goes back to its own lane, and the master is what it was.
   await st().addToDesk([file('D:\\moved\\Night Bus 2 Drums.wav')]);
   await settled();
-  assert.match(b.toasts().join(), /DRUMS BACK ON ITS LANE/);
-  assert.deepEqual(st().deskStems, want.stems.map((x: any) => (x.name === 'DRUMS' ? { ...x, path: 'D:\\moved\\Night Bus 2 Drums.wav' } : x)));
+  assert.match(b.toasts().join(), /Found again: Drums/);
+  assert.deepEqual(st().deskStems, want.stems.map((x: any) => (x.name === 'Drums' ? { ...x, path: 'D:\\moved\\Night Bus 2 Drums.wav' } : x)));
   assert.deepEqual(params().mix, want.mix);
 });
 
@@ -604,8 +632,8 @@ test('stems and takes that were not found go back to their lanes, whatever their
   void st().recordTake();
   await settled();
   await until(() => !!st().deskTakes[0].path, 'the file');
-  st().setFader(lane('DRUMS').id, { db: 4 });
-  st().setFader(lane('TAKE 1').id, { db: -2, nudge: -15 });
+  st().setFader(lane('Drums').id, { db: 4 });
+  st().setFader(lane('Recording 1').id, { db: -2, nudge: -15 });
   st().setVersion('instrumental');
   await settled();
   await st().saveProject();
@@ -616,11 +644,11 @@ test('stems and takes that were not found go back to their lanes, whatever their
   b.next.source = { durationSec: 60 };
   await st().loadFile(new TextEncoder().encode(saved).buffer, 'p.jmaster', 'C:\\m\\p.jmaster');
   await settled();
-  assert.match(b.toasts().join(), /5 STEMS AND TAKES NOT FOUND WHERE THEY WERE · THEIR FADERS MOVE NOTHING UNTIL YOU ADD THE FILES AGAIN/);
+  assert.match(b.toasts().join(), /Not found: 5 stems and recordings\. Add the files again to use them\./);
   assert.equal(params().mix, null, 'with none of them there it is the file that plays');
 
-  // Another DRUMS by the very same name is not the one that was lost.
-  const drums = lane('DRUMS').id;
+  // Other drums by the very same name are not the ones that were lost.
+  const drums = lane('Drums').id;
   await st().addToDesk([file('E:\\x\\Night Bus 2 Drums.wav', 6)]);
   await settled();
   assert.equal(st().deskStems.length, 5);
@@ -634,7 +662,7 @@ test('stems and takes that were not found go back to their lanes, whatever their
     file('E:\\new\\c.wav', 4), file('E:\\new\\b.wav', 2), file('E:\\new\\a.wav', 1),
   ]);
   await settled();
-  assert.match(b.toasts().join(), /5 FILES BACK ON THEIR LANES/);
+  assert.match(b.toasts().join(), /Found again: 5 files/);
   assert.deepEqual(st().deskStems.map((x: any) => [x.id, x.name, x.laid, 'missing' in x]), want.stems.map((x: any) => [x.id, x.name, x.laid, false]));
   assert.deepEqual(st().deskStems.map((x: any) => x.path), ['a', 'b', 'd (1)', 'c'].map((n) => `E:\\new\\${n}.wav`));
   assert.deepEqual({ ...st().deskTakes[0], working: undefined }, { ...want.take, path: 'E:\\new\\me singing.wav', working: undefined });
@@ -650,7 +678,7 @@ test('a project whose song is another one now leaves its desk out; one that wait
   await st().loadFile(doc.slice(0), 'p.jmaster', 'C:\\m\\p.jmaster');
   await settled();
   assert.deepEqual(st().deskStems, []);
-  assert.match(b.toasts().join(), /THE SONG'S FILE CHANGED/);
+  assert.match(b.toasts().join(), /The song’s file has changed, so its stems and recordings were left out\./);
 
   b.files.delete('C:\\m\\Night Bus.wav');
   b.useStore.setState({ source: null, loaded: false, trackPath: null, deskStems: [], deskTakes: [] });
@@ -670,20 +698,20 @@ test('one of J-Master’s own recordings goes back to where it was sung', async 
   await st().addToDesk([{ name: 'Take 9.wav', path: 'C:\\t\\Take 9.wav' }]);
   await settled();
   const t = st().deskTakes[0];
-  assert.deepEqual([t.at, t.recorded, t.name, st().faders[t.id]], [11 * FS, true, 'TAKE 1', undefined]);
+  assert.deepEqual([t.at, t.recorded, t.name, st().faders[t.id]], [11 * FS, true, 'Recording 1', undefined]);
 });
 
 test('sung to one lane alone, a take is heard with it, and is in the master all the same', async () => {
   await stemmed();
   tapes(oneRun(3));
-  st().toggleSolo(lane('DRUMS').id);
+  st().toggleSolo(lane('Drums').id);
   void st().recordTake();
   await until(() => rolled.length === 1, 'the tape');
   void st().recordTake();
   await settled();
-  const take = lane('TAKE 1').id;
-  assert.deepEqual(st().deskSolo, [lane('DRUMS').id, take]);
-  assert.deepEqual(Object.keys(params().soloMix.gains).sort(), [lane('DRUMS').id, take].sort());
+  const take = lane('Recording 1').id;
+  assert.deepEqual(st().deskSolo, [lane('Drums').id, take]);
+  assert.deepEqual(Object.keys(params().soloMix.gains).sort(), [lane('Drums').id, take].sort());
   assert.deepEqual(Object.keys(params().mix.gains), [take]);
 });
 
@@ -698,10 +726,10 @@ test('a file that holds another sound now is not taken for the one that was ther
   void st().recordTake();
   await settled();
   await until(() => !!st().deskTakes[0].path, 'the file');
-  st().setFader(lane('DRUMS').id, { mute: true });
+  st().setFader(lane('Drums').id, { mute: true });
   await st().saveProject();
   const want = { mix: params().mix, stems: st().deskStems, take: st().deskTakes[0] };
-  const drums = lane('DRUMS').path, sung = want.take.path, was = [b.files.get(drums)!, b.files.get(sung)!];
+  const drums = lane('Drums').path, sung = want.take.path, was = [b.files.get(drums)!, b.files.get(sung)!];
   // Each written over by another one, just as long.
   file(drums, 3);
   const l = voice(want.take.lengthSec, 0.2);
@@ -711,7 +739,7 @@ test('a file that holds another sound now is not taken for the one that was ther
   await st().loadFile(new TextEncoder().encode(saved).buffer, 'p.jmaster', 'C:\\m\\p.jmaster');
   await settled();
   assert.deepEqual([st().deskStems.map((x: any) => !!x.missing), st().deskTakes[0].status], [[false, false, true, false], 'missing']);
-  assert.match(b.toasts().join(), /ANOTHER SOUND IS WHERE DRUMS AND TAKE 1 WERE · THEIR FADERS MOVE NOTHING UNTIL YOU ADD THE FILES THEY WERE/);
+  assert.match(b.toasts().join(), /The files of Drums and Recording 1 hold other sounds now\. Add the right files to use them again\./);
   assert.equal(params().mix, null, 'nothing of what lies there now is in the master');
 
   // The right ones, from wherever they are, make the master what it was.
@@ -734,14 +762,14 @@ test('with every stem’s fader taken there is still room for what needs none', 
   void st().recordTake();
   await settled();
   await until(() => !!st().deskTakes[0].path, 'the file');
-  st().setFader(lane('TAKE 1').id, { db: -3 });
+  st().setFader(lane('Recording 1').id, { db: -3 });
   await st().saveProject();
-  const sung = b.files.get(lane('TAKE 1').path)!;
-  b.files.delete(lane('TAKE 1').path);
+  const sung = b.files.get(lane('Recording 1').path)!;
+  b.files.delete(lane('Recording 1').path);
   b.next.source = { durationSec: 60 };
   await st().loadFile(new TextEncoder().encode(saved).buffer, 'p.jmaster', 'C:\\m\\p.jmaster');
   await settled();
-  assert.deepEqual([st().deskStems.length, lane('TAKE 1').status], [12, 'missing']);
+  assert.deepEqual([st().deskStems.length, lane('Recording 1').status], [12, 'missing']);
 
   // The recording that was lost, and one that says itself where it goes.
   const l = voice(2, 0.3);
@@ -749,27 +777,27 @@ test('with every stem’s fader taken there is still room for what needs none', 
   b.files.set('D:\\t\\Take 9.wav', encodeTake(l, l, FS, 11 * FS, 'x'));
   await st().addToDesk([{ name: 'me.wav', path: 'D:\\t\\me.wav' }]);
   await settled();
-  assert.deepEqual([lane('TAKE 1').status, lane('TAKE 1').path, st().faders[lane('TAKE 1').id]], ['ready', 'D:\\t\\me.wav', { db: -3 }]);
+  assert.deepEqual([lane('Recording 1').status, lane('Recording 1').path, st().faders[lane('Recording 1').id]], ['ready', 'D:\\t\\me.wav', { db: -3 }]);
   await st().addToDesk([{ name: 'Take 9.wav', path: 'D:\\t\\Take 9.wav' }, file('D:\\t\\Night Bus Choir.wav', 2)]);
   await settled();
-  assert.deepEqual([st().deskStems.length, lane('TAKE 2').at], [12, 11 * FS]);
-  assert.match(b.toasts().join(), /1 LEFT OUT, THE DESK HOLDS 12/);
+  assert.deepEqual([st().deskStems.length, lane('Recording 2').at], [12, 11 * FS]);
+  assert.match(b.toasts().join(), /1 file was left out: there is room for 12 stems\./);
   // Another one that is here already isn't laid over itself.
   b.files.set('F:\\t\\Take 9.wav', b.files.get('D:\\t\\Take 9.wav')!);
   await st().addToDesk([{ name: 'Take 9.wav', path: 'F:\\t\\Take 9.wav' }]);
   await settled();
   assert.equal(st().deskTakes.length, 2);
-  assert.match(b.toasts().at(-1)!, /1 WAS HERE ALREADY/);
+  assert.match(b.toasts().at(-1)!, /1 file was here already\./);
 
   // One sound by itself: a thirteenth stem stays out, what isn't in the song goes on top.
   await st().addToDesk([file('D:\\t\\Night Bus Choir.wav', 2)]);
   await settled();
   assert.deepEqual([st().deskStems.length, st().deskTakes.length], [12, 2]);
-  assert.match(b.toasts().at(-1)!, /1 LEFT OUT, THE DESK HOLDS 12/);
+  assert.match(b.toasts().at(-1)!, /1 file was left out: there is room for 12 stems\./);
   const real = b.engine.fitStems;
   b.engine.fitStems = async (stems: any[]) => { const d = await real(stems); d.fit.inSong = stems.map(() => false); return d; };
   await st().addToDesk([file('D:\\t\\my guitar.wav', 4)]);
   await settled();
-  assert.deepEqual([st().deskStems.length, lane('GUITAR').recorded, lane('GUITAR').status], [12, false, 'ready']);
+  assert.deepEqual([st().deskStems.length, lane('Guitar').recorded, lane('Guitar').status], [12, false, 'ready']);
   b.engine.fitStems = real;
 });

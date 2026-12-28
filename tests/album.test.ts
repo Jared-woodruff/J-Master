@@ -495,13 +495,16 @@ test('a file nobody can read costs the batch that song, not the levels', async (
   assert.deepEqual(targets(), [-16, -14]);
 });
 
-test('the loaded track goes by what is on the console', async () => {
+test('the loaded track goes by what is on the console once somebody has worked on it', async () => {
   await album([{ lufs: -9, sec: 8 }, { lufs: -12, sec: 8 }], { albumLevels: 'record' });
   // Its repair, or its file as loaded, reads louder than the scan did.
   b.next.source = { lufs: -8, durationSec: 8 };
   await st().loadFile(new ArrayBuffer(8), '02.wav', 'C:\\q\\02.wav');
   await sleep(0);
-  assert.deepEqual(b.mod.albumView(st()).rows.map((r: any) => [r.lufs, r.lands]), [[-9, -15], [-8, -14]]);
+  const rows = () => b.mod.albumView(st()).rows.map((r: any) => [r.lufs, r.lands]);
+  assert.deepEqual(rows(), [[-9, -14], [-12, -17]], 'until then by its scan, like the others');
+  st().setBalance(0.5);
+  assert.deepEqual(rows(), [[-9, -15], [-8, -14]]);
 });
 
 test('gaps alone: the image is written as it always was, 16-bit straight from the render', async () => {
@@ -572,7 +575,7 @@ test('songs too short for the crossfade meet without a gap, and the disc is stil
   assert.match(d.manifest(), /no gap/);
 });
 
-test('ASSEMBLE before the scan: every song is measured, then the first one renders', async () => {
+test('a CD image asked for before the scan: every song is measured, then the first one renders', async () => {
   await album([{ lufs: -12, sec: 9 }, { lufs: -9, sec: 9 }], { scan: false, albumLevels: 'record', albumJoin: 'fade' });
   const d = disc();
   const phases = new Set<string>();
@@ -581,16 +584,15 @@ test('ASSEMBLE before the scan: every song is measured, then the first one rende
   off();
   assert.ok(st().albumResult, b.toasts().join(' | '));
   assert.deepEqual(targets(), [-17, -14]);
-  assert.ok([...phases].some((p) => /^MEASURING \d\/\d$/.test(p)), [...phases].join(', '));
-  assert.ok([...phases].some((p) => /JOINING/.test(p)));
-  assert.match(d.manifest(), /Levels: the record's own, loudest song at -14\.0 LUFS, the others up to 6 dB under it/);
-  assert.ok(st().batchItems.every((it: any) => it.phase === ''), 'nothing left saying SCANNING');
+  for (const want of [/^Measuring song 1 of 2$/, /^Track 1 of 2: mastering$/, /^Track 2 of 2: joining$/]) assert.ok([...phases].some((p) => want.test(p)), [...phases].join(', '));
+  assert.match(d.manifest(), /Levels: the album’s own, the loudest song at −14\.0 LUFS, the others up to 6 dB under it/);
+  assert.ok(st().batchItems.every((it: any) => it.phase === ''), 'nothing left saying it is being listened to');
 });
 
 test('a song that can’t be read stops the album before anything is written', async () => {
   await album([{ lufs: -12, sec: 9 }, { lufs: -9, sec: 9 }], { albumJoin: 'fade' });
   // It was there for the scan; the measure it needs now finds it gone.
-  b.useStore.setState((s: any) => ({ batchItems: s.batchItems.map((it: any, i: number) => (i === 1 ? { ...it, lufs: undefined, durationSec: undefined, scanned: true, error: 'CAN’T READ THIS FILE' } : it)) }));
+  b.useStore.setState((s: any) => ({ batchItems: s.batchItems.map((it: any, i: number) => (i === 1 ? { ...it, lufs: undefined, durationSec: undefined, scanned: true, error: 'Can’t read this file' } : it)) }));
   b.files.delete('C:\\q\\02.wav');
   const d = disc();
   let wrote = 0;
@@ -599,7 +601,7 @@ test('a song that can’t be read stops the album before anything is written', a
   await st().assembleAlbum();
   assert.equal(wrote + d.parts.length + b.renders.length, 0);
   assert.equal(st().albumAssembling, null);
-  assert.ok(b.toasts().some((t) => /ASSEMBLY FAILED · TRACK 2 · FILE OR FOLDER NOT FOUND/.test(t)), b.toasts().join(' | '));
+  assert.ok(b.toasts().some((t) => /The CD image failed\. Track 2: the file or folder was not found\./.test(t)), b.toasts().join(' | '));
 });
 
 test('a run that fails halfway leaves no image behind', async () => {
@@ -612,7 +614,7 @@ test('a run that fails halfway leaves no image behind', async () => {
   assert.equal(d.seen.discarded, 1);
   assert.equal(d.seen.committed, 0);
   assert.equal(st().albumResult, null);
-  assert.ok(b.toasts().some((t) => /THE DISK IS FULL/.test(t)));
+  assert.ok(b.toasts().some((t) => /The CD image failed\. There is no space left on the drive\./.test(t)), b.toasts().join(' | '));
   // And the next one is not held to the last one's levels.
   st().setItemTrim(ids()[0], -3);
   assert.equal(b.mod.albumView(st()).rows[0].lands, -17);
@@ -629,7 +631,7 @@ test('the result says what each song really landed on', async () => {
   assert.equal(landed[two].pulledDb, 0);
 });
 
-test('changing the levels, the joins, a trim or the order puts ASSEMBLE back', async () => {
+test('after a change to the levels, the joins, a trim or the order the image can be made again', async () => {
   await album([{ lufs: -12, sec: 9 }, { lufs: -9, sec: 9 }]);
   const done = { imagePath: 'C:\\out\\a.wav', cuePath: 'C:\\out\\a.cue', totalMin: 3 };
   const [one] = ids();
@@ -650,7 +652,7 @@ test('nothing on the sheet moves while the image is being made', async () => {
   st().suggestAlbumOrder();
   st().applyAlbumOrder();
   const was = JSON.stringify([st().batchItems, st().albumLevels, st().albumJoin, st().albumFadeSec, st().albumOrderWas]);
-  b.useStore.setState({ albumAssembling: { phase: 'STARTING', pct: 0 } });
+  b.useStore.setState({ albumAssembling: { phase: 'Starting', pct: 0 } });
   const [one] = ids();
   st().setAlbumLevels('record');
   st().setAlbumJoin('fade');
@@ -733,7 +735,7 @@ test('no order is suggested before every song has been measured', async () => {
   await album(SET_LIST, { scan: false });
   st().suggestAlbumOrder();
   assert.equal(st().albumOrder, null);
-  assert.ok(b.toasts().some((t) => /STILL MEASURING \d SONGS/.test(t)), b.toasts().join(' | '));
+  assert.ok(b.toasts().some((t) => /Still measuring \d songs\. Ask again in a moment\./.test(t)), b.toasts().join(' | '));
   await settled(() => st().batchItems.every((it: any) => it.scanned));
   st().suggestAlbumOrder();
   assert.equal(st().albumOrder.length, 5);
@@ -796,6 +798,20 @@ test('the sheet’s view is the same object until something it shows changes', a
 });
 
 // ── the sheet itself ──────────────────────────────────────────────────
+/** What a reader sees of some markup: the text between its tags, without a style sheet's own. */
+function wordsIn(html: string): string {
+  let text = '';
+  for (let at = 0; at < html.length;) {
+    const tag = html.indexOf('<', at);
+    if (tag < 0) return text + html.slice(at);
+    text += html.slice(at, tag) + ' ';
+    const close = html.startsWith('<style', tag) ? '</style>' : '>';
+    const end = html.indexOf(close, tag);
+    at = end < 0 ? html.length : end + close.length;
+  }
+  return text;
+}
+
 /** The sheet as the browser first draws it, with the store as it stands. */
 async function drawn(which: 'AlbumDialog' | 'BatchDialog'): Promise<string> {
   const [{ renderToStaticMarkup }, { createElement }, { AlbumDialog }, { BatchDialog }] = await Promise.all([
@@ -804,49 +820,51 @@ async function drawn(which: 'AlbumDialog' | 'BatchDialog'): Promise<string> {
   // Drawn without a browser, a component reads the store's first state: hand it this one.
   Object.assign(b.useStore.getInitialState(), st());
   const html = renderToStaticMarkup(createElement(which === 'AlbumDialog' ? AlbumDialog : BatchDialog));
-  return html.replace(/<style[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ');
+  return wordsIn(html).replace(/&#x27;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ');
 }
 
 test('the sheet draws in every state it can be in', async () => {
   await album([]);
   st().openAlbum(true);
-  assert.match(await drawn('AlbumDialog'), /QUEUE TRACKS IN BATCH FIRST/);
+  assert.match(await drawn('AlbumDialog'), /There are no songs yet\. Drop some in this window/);
 
   await album([{ lufs: -9, sec: 200 }, { lufs: -13.2, sec: 4.3 }, { lufs: -11, sec: 240 }], { albumLevels: 'record', albumJoin: 'fade', albumFadeSec: 4 });
   st().setItemTrim(ids()[1], 1.5);
   st().setItemJoin(ids()[0], { kind: 'gap', sec: 0.5 });
   st().openAlbum(true);
   let page = await drawn('AlbumDialog');
-  assert.match(page, /KEEP THE RECORD’S LEVELS/);
-  assert.match(page, /−9\.0 → −14\.0/, 'the loudest on the target');
-  assert.match(page, /−13\.2 → −16\.7 \+1\.5/, 'the others under it, with the hand’s say');
-  assert.match(page, /02 IS TOO SHORT TO CROSSFADE · THEY MEET/);
-  assert.match(page, /1 SET BY HAND/);
-  assert.match(page, /ASSEMBLE CD IMAGE →/);
+  assert.match(page, /How loud −14\.0 LUFS .*The loudest song ends up this loud/);
+  assert.match(page, / 01 −9\.0 −14\.0 0 dB/, 'the loudest on the target');
+  assert.match(page, / 02 −13\.2 −16\.7 \+1\.5 dB/, 'the others under it, with the hand’s say');
+  assert.match(page, /0\.5 s of silence/, 'a join of its own');
+  assert.match(page, /Song 2 is too short to overlap/);
+  assert.match(page, /1 set by hand/);
+  assert.match(page, /Make the CD image/);
 
   // A run's outcome, one song short, one overlap that gave way.
   b.useStore.setState({ albumResult: { imagePath: 'C:\\out\\A - CD Image.wav', cuePath: 'C:\\out\\A.cue', totalMin: 7.4, landed: {
     [ids()[0]]: { lufs: -15.4, reached: false, pulledDb: 0 }, [ids()[1]]: { lufs: -16.7, reached: true, pulledDb: 0 }, [ids()[2]]: { lufs: -16, reached: true, pulledDb: 1.3 },
   } } });
   page = await drawn('AlbumDialog');
-  assert.match(page, /LANDED/);
-  assert.match(page, /−15\.4/);
-  assert.match(page, /1 SONG CAME OUT UNDER TARGET · OVERLAPS GAVE WAY UP TO 1\.3 DB TO STAY UNDER THE CEILING/);
-  assert.match(page, /A - CD Image\.wav · 7\.4 MIN/);
-  assert.match(page, /DONE/);
+  assert.match(page, /Is now/);
+  assert.match(page, / 01 −9\.0 −15\.4 /);
+  assert.match(page, /1 song is quieter than asked/);
+  assert.match(page, /Where songs overlap, they were turned down by up to 1\.3 dB/);
+  assert.match(page, /A - CD Image\.wav, 7:24/);
+  assert.match(page, / Done /);
 
   // While it is being made.
-  b.useStore.setState({ albumResult: null, albumAssembling: { phase: 'TRACK 2/3 · JOINING', pct: 0.5 } });
+  b.useStore.setState({ albumResult: null, albumAssembling: { phase: 'Track 2 of 3: joining', pct: 0.5 } });
   page = await drawn('AlbumDialog');
-  assert.match(page, /TRACK 2\/3 · JOINING 50%/);
-  assert.match(page, /ASSEMBLING…/);
+  assert.match(page, /Track 2 of 3: joining 50%/);
+  assert.match(page, /Making the CD image/);
   b.useStore.setState({ albumAssembling: null });
 
   // A song that can't be read, and a disc that is too long.
-  b.useStore.setState((s: any) => ({ batchItems: s.batchItems.map((it: any, i: number) => (i === 1 ? { ...it, lufs: undefined, error: 'CAN’T READ THIS FILE' } : { ...it, durationSec: 3000 })) }));
+  b.useStore.setState((s: any) => ({ batchItems: s.batchItems.map((it: any, i: number) => (i === 1 ? { ...it, lufs: undefined, error: 'Can’t read this file' } : { ...it, durationSec: 3000 })) }));
   page = await drawn('AlbumDialog');
-  assert.match(page, /CAN’T READ/);
-  assert.match(page, /WON’T FIT ON A CD/);
+  assert.match(page, /Can’t read this file/);
+  assert.match(page, /a CD holds 79:57\. Take a song out to make it fit/);
 });
 
 test('the sheet shows an order on offer in the list’s place, with a reason for every song', async () => {
@@ -854,33 +872,39 @@ test('the sheet shows an order on offer in the list’s place, with a reason for
   st().openAlbum(true);
   st().suggestAlbumOrder();
   let page = await drawn('AlbumDialog');
-  assert.match(page, /SUGGESTED ORDER/);
-  assert.match(page, /NOW 0\d/);
-  assert.match(page, /OPENS THE RECORD/);
-  assert.match(page, /CLOSES THE RECORD/);
-  assert.match(page, /KEEP MINE APPLY THIS ORDER →/);
-  assert.ok(!/ASSEMBLE CD IMAGE/.test(page), 'nothing is made while an order waits for an answer');
+  assert.match(page, /A suggested order/);
+  assert.match(page, / was \d /);
+  assert.match(page, /Opens the album/);
+  assert.match(page, /Closes the album/);
+  assert.match(page, /Keep my order Use this order/);
+  assert.ok(!/Make the CD image/.test(page), 'nothing is made while an order waits for an answer');
   st().applyAlbumOrder();
   page = await drawn('AlbumDialog');
-  assert.match(page, /MY ORDER BACK/);
+  assert.match(page, /Put my order back/);
   // Suggested again, the order it made is the order it finds.
   st().openAlbum(true);
   b.useStore.setState({ albumOrderWas: null });
   st().suggestAlbumOrder();
   page = await drawn('AlbumDialog');
-  assert.match(page, /YOUR ORDER STANDS/);
-  assert.match(page, /BACK TO THE LIST/);
+  assert.match(page, /Your order is the one J-Master would choose/);
+  assert.match(page, /Back to the songs/);
   st().openAlbum(false);
 });
 
-test('BATCH says how the levels are set', async () => {
+test('the list of songs says how the levels are set', async () => {
   await album([{ lufs: -9, sec: 8 }, { lufs: -12, sec: 8 }]);
   b.useStore.setState({ batchOpen: true });
   let page = await drawn('BatchDialog');
-  assert.match(page, /EACH TO THE TARGET KEEP THE RECORD’S LEVELS/);
-  assert.match(page, / · -14\.0 LUFS/);
+  assert.match(page, /All equally loud Keep the differences/);
+  assert.match(page, /How loud −14\.0 LUFS .*Every song ends up this loud\. /);
+  // A style picked for one of them brings its own loudness: that is said.
+  st().setBatchItemPreset(ids()[0], 'dnb');
+  assert.match(await drawn('BatchDialog'), /except the one you picked a style for\. It is as loud as that style\./);
+  st().setBatchItemPreset(ids()[1], 'classical');
+  assert.match(await drawn('BatchDialog'), /except the 2 you picked a style for\./);
+  for (const id of ids()) st().setBatchItemPreset(id, null);
   st().setAlbumLevels('record');
   page = await drawn('BatchDialog');
-  assert.match(page, /LOUDEST SONG AT -14\.0 LUFS/);
+  assert.match(page, /How loud −14\.0 LUFS .*The loudest song ends up this loud/);
   b.useStore.setState({ batchOpen: false });
 });

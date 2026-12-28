@@ -15,12 +15,14 @@ export interface RideTip {
   stretches: [number, number][];
   offset: number;
   rampSec: number;
-  /** What is wrong, in two or three words: "LAST PEAK DULL". */
+  /** What is wrong, as a person would say it: "The last loud part is dull". */
   name: string;
-  /** What was measured: "THE LAST PEAK HAS 2.6 dB LESS TOP END". */
+  /** What was measured: "The last loud part has 2.6 dB less top end than the others". */
   found: string;
-  /** What it lays: "AIR +46". */
+  /** What it lays: "Air +46". */
   does: string;
+  /** The fix, as a button says it: "Add air there". */
+  fix: string;
   /** How much of what was found it makes good, in dB, where that is known. */
   gives?: number;
   /** Something came out wrong (rather than something that could be more). */
@@ -84,9 +86,8 @@ export function rideTips(
   const lows = parts.filter((s) => s.label === 'LOW');
   if (peaks.length === 0) return tips;
   const lastPeak = peaks[peaks.length - 1];
-  const nameOf = (s: Section) => (s === lastPeak && peaks.length > 1 ? 'THE LAST PEAK' : `THE PEAK AT ${mmss(s.startSec)}`);
+  const nameOf = (s: Section) => (s === lastPeak && peaks.length > 1 ? 'The last loud part' : `The loud part at ${mmss(s.startSec)}`);
   const has = (line: MeasureLine, s: Section) => measureOver(m, line, s.startSec + EDGE_SEC, s.endSec - EDGE_SEC);
-  const shortOf = (s: Section) => (s === lastPeak && peaks.length > 1 ? 'LAST PEAK' : `PEAK AT ${mmss(s.startSec)}`);
   /** The peak furthest from what the others have, and by how much. */
   const oddOne = (among: Section[], value: (s: Section) => number, sign: 1 | -1): { part: Section; by: number } | null => {
     const v = among.map(value);
@@ -109,8 +110,8 @@ export function rideTips(
     if (offset >= 0.05) {
       tips.push({
         id: 'top', key: 'air', stretches: [[dull.part.startSec, dull.part.endSec]], offset, rampSec: 0.4,
-        name: `${shortOf(dull.part)} DULL`, found: `${nameOf(dull.part)} HAS ${dull.by.toFixed(1)} dB LESS TOP END`,
-        does: `${RIDE_NAME.air} ${rideText('air', offset)}`, fault: true,
+        name: `${nameOf(dull.part)} is dull`, found: `${nameOf(dull.part)} has ${dull.by.toFixed(1)} dB less top end than the others`,
+        does: `${RIDE_NAME.air} ${rideText('air', offset)}`, fix: 'Add air there', fault: true,
         gives: effect(knobs.air + offset) - effect(knobs.air),
       });
     }
@@ -123,8 +124,8 @@ export function rideTips(
     if (offset >= 0.05) {
       tips.push({
         id: 'harsh', key: 'smooth', stretches: [[harsh.part.startSec, harsh.part.endSec]], offset, rampSec: 0.4,
-        name: `${shortOf(harsh.part)} HARSH`, found: `${nameOf(harsh.part)} IS ${harsh.by.toFixed(1)} dB HARSHER`,
-        does: `${RIDE_NAME.smooth} ${rideText('smooth', offset)}`, fault: true,
+        name: `${nameOf(harsh.part)} is harsh`, found: `${nameOf(harsh.part)} is ${harsh.by.toFixed(1)} dB harsher than the others`,
+        does: `${RIDE_NAME.smooth} ${rideText('smooth', offset)}`, fix: 'Smooth it there', fault: true,
       });
     }
   }
@@ -139,8 +140,8 @@ export function rideTips(
         const offset = +Math.min(MAX_LEVEL_DB, by).toFixed(1);
         tips.push({
           id: 'lift', key: 'level', stretches: [[lastPeak.startSec, lastPeak.endSec]], offset, rampSec: 0.1,
-          name: 'LAST PEAK QUIET', found: `THE LAST PEAK IS ${by.toFixed(1)} dB QUIETER THAN AN EARLIER ONE`,
-          does: `${RIDE_NAME.level} ${rideText('level', offset)}`, fault: true, gives: offset,
+          name: 'The last loud part is too quiet', found: `The last loud part is ${by.toFixed(1)} dB quieter than an earlier one`,
+          does: `${RIDE_NAME.level} ${rideText('level', offset)}`, fix: `Lift it by ${offset.toFixed(1)} dB`, fault: true, gives: offset,
         });
       }
     }
@@ -152,8 +153,9 @@ export function rideTips(
         const offset = -+Math.min(MAX_LEVEL_DB, Math.max(1, FLAT_DB + 0.5 - gap)).toFixed(1);
         tips.push({
           id: 'contrast', key: 'level', stretches: joined(lows), offset, rampSec: 0.1,
-          name: 'LITTLE CONTRAST', found: gap < 0.05 ? 'THE QUIET PARTS ARE AS LOUD AS THE PEAKS' : `THE QUIET PARTS ARE ONLY ${gap.toFixed(1)} dB UNDER THE PEAKS`,
-          does: `${RIDE_NAME.level} ${rideText('level', offset)}`, fault: false,
+          name: 'The quiet parts are hardly quieter',
+          found: gap < 0.05 ? 'The quiet parts are as loud as the loud ones' : `The quiet parts are only ${gap.toFixed(1)} dB under the loud ones`,
+          does: `${RIDE_NAME.level} ${rideText('level', offset)}`, fix: `Lower them by ${(-offset).toFixed(1)} dB`, fault: false,
         });
       }
     }
@@ -167,17 +169,18 @@ export function rideTips(
     if (Number.isFinite(by) && by < NARROW_DB && over(peaks) > -24 && offset >= 0.05) {
       tips.push({
         id: 'wide', key: 'width', stretches: joined(peaks), offset, rampSec: 0.1,
-        name: 'PEAKS NOT WIDER', found: by > -0.5 ? 'THE PEAKS ARE NO WIDER THAN THE QUIET PARTS' : `THE PEAKS ARE ${(-by).toFixed(1)} dB NARROWER THAN THE QUIET PARTS`,
-        does: `${RIDE_NAME.width} ${rideText('width', offset)}`, fault: false,
+        name: 'The loud parts are no wider',
+        found: by > -0.5 ? 'The loud parts are no wider than the quiet ones' : `The loud parts are ${(-by).toFixed(1)} dB narrower than the quiet ones`,
+        does: `${RIDE_NAME.width} ${rideText('width', offset)}`, fix: 'Widen them', fault: false,
       });
     }
   }
   return tips;
 }
 
-/** Where a tip rides, as a line of text: "2:01-3:05". */
+/** Where a tip rides, as a line of text: "2:01 to 3:05". */
 export function tipWhere(t: RideTip): string {
-  return t.stretches.map(([a, b]) => `${mmss(a)}-${mmss(b)}`).join(', ');
+  return t.stretches.map(([a, b]) => `${mmss(a)} to ${mmss(b)}`).join(', ');
 }
 
 /** Whether a tip's ride stands (all of its stretches have it, half way in). */

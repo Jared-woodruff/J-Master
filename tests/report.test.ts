@@ -24,7 +24,7 @@ function lastExport(over: Record<string, unknown> = {}, stats: Record<string, un
       presetId: 'rock', lastPresetId: 'rock', presetAmount: 0.75, platformId: 'spotify', clipMode: 'off',
       advEq: defaultAdvEq(), stems: { bass: 0, drums: 0, vocal: 0, air: 0 },
     },
-    presetName: 'ROCK',
+    presetName: 'Rock',
     source: { lufs: -18.4, truePeakDb: -0.7, lra: 6.0, sampleRate: 44100, bitDepth: 16, durationSec: 78.5 },
     tempoBpm: 110.01, repaired: false,
     meta: { artist: 'Artist', album: 'Album', year: '2026', genre: 'Rock', catalog: 'JW-001', comment: '' },
@@ -36,11 +36,13 @@ test('report: a whole page, with the figures that were measured', () => {
   const html = buildReport(lastExport());
   assert.ok(html.startsWith('<!doctype html>'));
   assert.ok(html.trimEnd().endsWith('</html>'));
-  for (const s of ['-14.0', '-1.00', 'ROCK AT 75%', 'ALL CHECKS CLEAR', 'ON TARGET', 'WAV · 48 kHz · 24-BIT', 'SPOTIFY', 'JW-001', '110.0 BPM']) {
+  for (const s of ['−14.0', '−1.00', 'Rock at 75%', 'All checks passed', 'on the target of −14.0', 'WAV, 24-bit, 48 kHz', 'Spotify, −14 LUFS', 'Plays it as it is', 'JW-001', '110.0 BPM']) {
     assert.ok(html.includes(s), `missing ${s}`);
   }
-  // Two plots: the waveform and the loudness lane.
+  // Two plots: the waveform and the loudness lane. Their figures have a minus sign that is one, their coordinates a plain one.
   assert.equal(html.match(/<svg /g)?.length, 2);
+  assert.ok(html.includes('Target −14.0'));
+  assert.ok(!/ (d|points|[xy][12]?)="[^"]*−/.test(html));
   // Nothing loads from anywhere, and nothing runs.
   assert.ok(!/<script|https?:\/\/|<link|@import|url\(/i.test(html));
 });
@@ -53,13 +55,13 @@ test('report: names are escaped, never markup', () => {
 
 test('report: what went wrong is said, and counted', () => {
   const short = buildReport(lastExport({}, { targetReached: false, integratedLufs: -10.8, targetLufs: -8 }));
-  assert.ok(short.includes('2.8 LU SHORT OF -8.0'));
-  assert.ok(short.includes('1 TO LOOK AT'));
+  assert.ok(short.includes('2.8 LU short of −8.0'));
+  assert.ok(short.includes('1 to look at'));
   const lossy = buildReport(lastExport({}, { format: 'mp3', mp3Kbps: 320, codecPeakDb: -0.4 }));
-  assert.ok(lossy.includes('MP3 DECODED'));
-  assert.ok(lossy.includes('THE CODEC OVERSHOOTS BY 0.6 dB'));
+  assert.ok(lossy.includes('True peak as MP3'));
+  assert.ok(lossy.includes('0.6 dB over the limit'));
   const quiet = buildReport(lastExport({}, { loudnessMeasured: false }));
-  assert.ok(quiet.includes('TOO QUIET TO MEASURE'));
+  assert.ok(quiet.includes('Too quiet to measure'));
 });
 
 test('report: corrections and the chain are listed as they were', () => {
@@ -73,8 +75,9 @@ test('report: corrections and the chain are listed as they were', () => {
       stems: { bass: 1.5, drums: 0, vocal: -0.5, air: 0 },
     },
   }, { clipMaxGrDb: 3.1 }));
-  for (const s of ['DRIFT REPAIRED', 'CLIP · SOFT', '3.1 dB OFF THE TALLEST PEAK', 'MONO BELOW 140 Hz', '-1.2 dB TOWARD LEFT',
-    'POLARITY FLIPPED BACK', '40% ABOVE 16 kHz', '0:02 TO 1:10 OF 1:19', '10 MS', '4.0 S', 'HIGH-PASS 30 Hz', 'BELL 800 Hz -2.5 dB', 'SIDE ONLY', 'BASS +1.5', 'VOCAL -0.5']) {
+  for (const s of ['Steadied at 110.0 BPM', 'Soft clipping', '3.1 dB off the tallest peak', 'In the centre below 140 Hz', 'Moved 1.2 dB to the left',
+    'One side turned over', '40% above 16 kHz', '0:02 to 1:10 of 1:19', '10 ms (', '4.0 s (', 'High-pass at 30 Hz', 'Bell at 800 Hz, −2.5 dB', 'sides only',
+    'Bass +1.5 dB', 'Vocals −0.5 dB']) {
     assert.ok(html.includes(s), `missing ${s}`);
   }
 });
@@ -82,5 +85,5 @@ test('report: corrections and the chain are listed as they were', () => {
 test('report: no plots without a render to draw, and still a page', () => {
   const html = buildReport(lastExport({ report: null }));
   assert.ok(!html.includes('<svg '));
-  assert.ok(html.includes('Source to master'));
+  assert.ok(html.includes('Before and after'));
 });

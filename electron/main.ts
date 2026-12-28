@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 import { join, basename, extname, dirname, isAbsolute, resolve } from 'node:path';
 import { FolderMemory, isNetworkPath } from './folders';
 import { registerUpdates } from './updates';
-import { writeUnique, writeWhole } from './write';
+import { settleOnDisk, writeDown, writeUnique, writeWhole } from './write';
 
 // Stems and recordings are laid over the song in three threads at once (what
 // plays, what is solved, the console itself): with this they read one copy.
@@ -113,8 +113,8 @@ function saveWindowState(): void {
 }
 
 /**
- * What the page may ask the system for: the microphone (SIT IN records with
- * it), and to put a note on the clipboard (TAKES' COPY). No camera, no
+ * What the page may ask the system for: the microphone (to record a voice
+ * over a song), and to put a note on the clipboard (Compare versions). No camera, no
  * screen, nothing else, and nobody but the app's own window.
  */
 function guardPermissions(contents: Electron.WebContents, devServer: boolean): void {
@@ -209,7 +209,7 @@ function createWindow(): void {
         type: 'warning',
         title: 'J-Master',
         message: `${what} is still running.`,
-        detail: 'Closing now abandons it. Nothing already saved is lost.',
+        detail: 'If you close J-Master now, it stops. Files that are already saved stay.',
         buttons: ['Keep working', 'Close anyway'],
         defaultId: 0,
         cancelId: 0,
@@ -274,18 +274,19 @@ app.on('will-quit', () => {
 const folders = new FolderMemory(() => join(app.getPath('userData'), 'folders.json'));
 
 /** A file name to save, in the folder saving starts in. */
-function inSaveFolder(name: string): string {
-  return (folders.start('save') ?? '') + safeName(name);
+async function inSaveFolder(name: string): Promise<string> {
+  return ((await folders.start('save')) ?? '') + safeName(name);
 }
 
 ipcMain.handle('jmaster:openFile', async () => {
+  const defaultPath = await folders.start('open');
   if (!win) return null;
   const res = await dialog.showOpenDialog(win, {
-    title: 'Load track',
-    defaultPath: folders.start('open'),
+    title: 'Open a song or a project',
+    defaultPath,
     properties: ['openFile'],
     filters: [
-      { name: 'Audio or project', extensions: [...AUDIO_EXTENSIONS, 'jmaster'] },
+      { name: 'Songs and projects', extensions: [...AUDIO_EXTENSIONS, 'jmaster'] },
       { name: 'All files', extensions: ['*'] },
     ],
   });
@@ -309,10 +310,11 @@ ipcMain.handle('jmaster:takeOpenPath', () => {
 });
 
 ipcMain.handle('jmaster:saveProject', async (_e, defaultName: string, json: string) => {
+  const defaultPath = await inSaveFolder(defaultName);
   if (!win) return null;
   const res = await dialog.showSaveDialog(win, {
-    title: 'Save project',
-    defaultPath: inSaveFolder(defaultName),
+    title: 'Save the project',
+    defaultPath,
     filters: [{ name: 'J-Master project', extensions: ['jmaster'] }],
   });
   if (res.canceled || !res.filePath) return null;
@@ -362,7 +364,7 @@ ipcMain.handle('jmaster:writeFileNew', async (_e, dir: string, name: string, dat
   }
   const tmp = `${full}.tmp`;
   try {
-    await writeFile(tmp, Buffer.from(data));
+    await writeDown(tmp, Buffer.from(data));
     await rename(tmp, full);
   } catch (err) {
     await unlink(tmp).catch(() => undefined);
@@ -397,6 +399,7 @@ ipcMain.handle('jmaster:commitFile', async (_e, path: string) => {
   const from = checkPath(path);
   if (!writable.has(pathKey(from)) || !from.endsWith('.partial')) throw new Error('EACCES: not a partial file');
   const to = from.slice(0, -'.partial'.length);
+  await settleOnDisk(from);
   let landed = to;
   try {
     await rename(from, to);
@@ -430,16 +433,17 @@ const SAVE_FILTERS: Record<string, { name: string; extensions: string[] }> = {
   wav: { name: 'WAV audio', extensions: ['wav'] },
   flac: { name: 'FLAC audio', extensions: ['flac'] },
   mp3: { name: 'MP3 audio', extensions: ['mp3'] },
-  opus: { name: 'Ogg Opus audio', extensions: ['opus', 'ogg'] },
+  opus: { name: 'Opus audio', extensions: ['opus', 'ogg'] },
   html: { name: 'Web page', extensions: ['html'] },
 };
 
 ipcMain.handle('jmaster:saveFile', async (_e, defaultName: string, data: ArrayBuffer) => {
-  if (!win) return null;
   const ext = extname(defaultName).slice(1).toLowerCase();
+  const defaultPath = await inSaveFolder(defaultName);
+  if (!win) return null;
   const res = await dialog.showSaveDialog(win, {
-    title: ext === 'html' ? 'Save report' : 'Save master',
-    defaultPath: inSaveFolder(defaultName),
+    title: ext === 'html' ? 'Save the report' : 'Save as',
+    defaultPath,
     filters: [SAVE_FILTERS[ext] ?? SAVE_FILTERS.wav],
   });
   if (res.canceled || !res.filePath) return null;
@@ -452,22 +456,23 @@ ipcMain.handle('jmaster:saveFile', async (_e, defaultName: string, data: ArrayBu
 
 /** What several files are picked for, and what the dialog says. */
 const PICKS: Record<string, string> = {
-  batch: 'Add tracks to batch',
-  releases: 'Add releases to the house sound',
+  batch: 'Add songs to the list',
+  releases: 'Add your releases',
   takes: 'Add versions of one song',
-  stems: 'Add stems, or a take to lay on top',
+  stems: 'Add stems, or a recording to lay on top',
 };
 
 // Picks many files (paths only; bytes are read lazily per item).
 ipcMain.handle('jmaster:pickFiles', async (_e, what: unknown) => {
-  if (!win) return null;
   const stems = what === 'stems';
+  const defaultPath = await folders.start('open');
+  if (!win) return null;
   const res = await dialog.showOpenDialog(win, {
     title: PICKS[String(what)] ?? PICKS.batch,
-    defaultPath: folders.start('open'),
+    defaultPath,
     properties: ['openFile', 'multiSelections'],
     filters: [
-      { name: stems ? 'Audio, or a ZIP of it' : 'Audio', extensions: stems ? [...AUDIO_EXTENSIONS, 'zip'] : AUDIO_EXTENSIONS },
+      { name: stems ? 'Audio and ZIP files' : 'Audio', extensions: stems ? [...AUDIO_EXTENSIONS, 'zip'] : AUDIO_EXTENSIONS },
       { name: 'All files', extensions: ['*'] },
     ],
   });
@@ -483,10 +488,11 @@ ipcMain.handle('jmaster:readFileByPath', async (_e, path: string) => {
 });
 
 ipcMain.handle('jmaster:chooseDirectory', async () => {
+  const defaultPath = await folders.start('save');
   if (!win) return null;
   const res = await dialog.showOpenDialog(win, {
-    title: 'Choose output folder',
-    defaultPath: folders.start('save'),
+    title: 'Choose a folder to save in',
+    defaultPath,
     properties: ['openDirectory', 'createDirectory'],
   });
   if (res.canceled || res.filePaths.length === 0) return null;
@@ -503,7 +509,7 @@ ipcMain.handle('jmaster:saveFileTo', async (_e, dir: string, name: string, data:
   return full;
 });
 
-// ── SIT IN: recordings, and the way to a microphone that Windows blocks ──
+// ── recordings, and the way to a microphone that Windows blocks ──────────
 const takesFolder = () => join(app.getPath('music'), 'J-Master Takes');
 
 /** A recording lands in the Music folder at once, before anything can go wrong with it. */

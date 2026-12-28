@@ -1,7 +1,8 @@
-// One pass of a RIDE being recorded: what each knob has written since it
-// was first touched. A knob that has been touched stays with the pass
+// One pass of a ride being recorded: what each slider has written since it
+// was first touched. A slider that has been touched stays with the pass
 // (where you leave it is where it holds) until the pass lands: on pause, at
-// the end of a lap, with REC off, or when something else wants the console.
+// the end of a lap, when recording is switched off, or when something else
+// wants the console.
 // Pure: no store, no engine.
 import { layPass, rideClamp, type RideKey, type RideLane, type Rides } from '../audio/dsp/ride';
 import type { ChainParams } from '../audio/dsp/params';

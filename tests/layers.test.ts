@@ -27,7 +27,7 @@ test('nothing to mix is no mix: the source goes in as it is', () => {
   assert.deepEqual(mixFor({ deshimmer: 0, mix: { base: 0.5, gains: { bass: 0.5, drums: 0 } } }), { base: 0.5, gains: { bass: 0.5 } });
 });
 
-test('DE-SHIMMER listens to the song with its stems as they are set, never to what was recorded on top', () => {
+test('Remove shimmer listens to the song with its stems as they are set, never to what was recorded on top', () => {
   assert.equal(heardByShimmer(defaultParams()), null);
   assert.equal(heardByShimmer({ mix: { base: 1, gains: { [`${TAKE}1`]: 0.8 } } }), null);
   assert.deepEqual(heardByShimmer({ mix: { base: 1, gains: { bass: -1, [`${TAKE}1`]: 0.8 } } }), { base: 1, gains: { bass: -1 } });
@@ -170,17 +170,17 @@ test('a fader glides, and ends exactly where it was put', () => {
   assert.ok(apartDb(rig.l.slice(-2560), cut.l.slice(-2560)) < -100);
 });
 
-test('REF is the file as it came, and so is the analyser’s source', () => {
+test('Before is the file as it came, and so is the analyser’s source', () => {
   const song = pinkNoise(1, FS, -20, 1), stem = whiteNoise(1, FS, -12, 5);
   const plain = playing(song, song, [], { bypass: true }), rig = playing(song, song, [packLayer('x', stem, stem)], { bypass: true, mix: { base: 0.2, gains: { x: 1 } }, deshimmer: 1 });
   plain.run(25600); rig.run(25600);
-  same(rig.l, plain.l, 'REF');
+  same(rig.l, plain.l, 'Before');
   const mixed = playing(song, song, [packLayer('x', stem, stem)], { mix: { base: 0.2, gains: { x: 1 } } });
   mixed.run(25600);
   same(mixed.pre, plain.pre, 'the source under the spectrum');
 });
 
-test('HEAR IT: only what DE-SHIMMER takes, and the song is back when it is off', () => {
+test('hearing only what Remove shimmer takes away: that and nothing else, and the song is back when it is off', () => {
   const song = pinkNoise(1, FS, -20, 1), taken = sine(6000, 1, FS, -40);
   const rig = playing(song, song, [packLayer(SHIMMER, taken, taken)], { deshimmer: 1, shimmerSolo: true });
   rig.run(25600);
@@ -250,7 +250,7 @@ test('the worker mixes the same samples, says how loud they are, and masters jus
   same(new Float32Array(solved.maxs), new Float32Array(plain.maxs), 'the master');
 });
 
-test('DE-SHIMMER is found once for the song as its stems are set, and a queued song brings its own', () => {
+test('the shimmer is found once for the song as its stems are set, and a song in the list brings its own', () => {
   const l = flicker(pinkNoise(4, FS, -20, 1), 10), r = flicker(pinkNoise(4, FS, -20, 2), 10);
   prime(l, r);
   const params = { ...defaultParams(), songLengthSec: 4, deshimmer: 0.8 };

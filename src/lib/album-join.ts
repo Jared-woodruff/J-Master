@@ -195,7 +195,7 @@ export function readFloatWav(data: ArrayBuffer): { L: Float32Array; R: Float32Ar
   const v = new DataView(data);
   // Format 3 (float), eight bytes a frame, samples from byte 58 (see encodeWavFloat).
   if (data.byteLength < 58 || v.getUint16(20, true) !== 3 || v.getUint16(32, true) !== 8 || v.getUint32(50, false) !== 0x64617461) {
-    throw new Error('THE RENDER ISN’T FLOAT AUDIO');
+    throw new Error('its master isn’t 32-bit float audio');
   }
   const n = Math.floor(Math.min(v.getUint32(54, true), data.byteLength - 58) / 8);
   const L = new Float32Array(n);
@@ -337,7 +337,7 @@ export class SongChain {
     L: Float32Array, R: Float32Array, sharedNext: number, ceilingDb: number,
   ): { L: Float32Array; R: Float32Array; pulledDb: number } {
     const before = this.tail;
-    if (this.held + sharedNext > L.length) throw new Error('TOO SHORT FOR ITS CROSSFADES');
+    if (this.held + sharedNext > L.length) throw new Error('it is too short to flow into the songs beside it');
     const pulledDb = before ? layOver(before, L, R, Math.max(before.ceilingDb, ceilingDb)) : 0;
     const end = L.length - sharedNext;
     const lead = Math.min(EDGE, end);

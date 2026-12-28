@@ -4,6 +4,8 @@ import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { boot, sleep, CLEAN_CHECKS, CLEAN_DIAG, type Booted } from './lib/store-harness';
 import { PRESETS } from '../src/audio/dsp/params';
+import { styleChanged } from '../src/state/changes';
+import { stepStatus } from '../src/lib/step-status';
 
 let b: Booted;
 before(async () => { b = await boot(); });
@@ -18,7 +20,7 @@ async function load(name: string, over: Record<string, unknown> = {}, path: stri
 /** A console with nothing dialled in, on a fresh track. */
 async function fresh(name = 'fresh.wav'): Promise<void> {
   b.useStore.setState({
-    batchRunning: false, albumAssembling: null, exporting: null, batchOpen: false, diagOpen: false,
+    batchRunning: false, albumAssembling: null, exporting: null, batchOpen: false, place: 'start',
     autoFix: false, matchRef: null, snapshots: { A: null, B: null }, activeSlot: 'A', presetAmount: 1,
     clipMode: 'off', toasts: [],
   });
@@ -146,7 +148,7 @@ test('a gesture that carries on after an undo clears what could be redone', asyn
   assert.equal(st().undoDepth, 1);
 });
 
-test('CLEAR MATCH keeps the reference, so undo brings the curve back with it', async () => {
+test('Remove the curve keeps the reference song, so undo brings the curve back with it', async () => {
   await fresh();
   const gains = [1, 0, -1, 0, 2, 0, 0, -2, 0, 1];
   b.useStore.setState({
@@ -176,7 +178,7 @@ test('the preset to revert to follows undo', async () => {
   assert.equal(st().meta.genre, 'Rock');
 });
 
-test('AMOUNT dials a preset in from none of it to past it', async () => {
+test('how much of a style goes in: from none of it to past it', async () => {
   await fresh();
   const rock = PRESETS.find((p) => p.id === 'rock')!;
   st().applyPreset('rock');
@@ -187,7 +189,7 @@ test('AMOUNT dials a preset in from none of it to past it', async () => {
   assert.ok(Math.abs(s.macros.density - rock.macros.density * 0.5) < 1e-3);
   assert.ok(Math.abs(s.macros.width - (1 + (rock.macros.width - 1) * 0.5)) < 1e-3);
   assert.equal(s.targetLufs, rock.targetLufs, 'the delivery spec is not scaled');
-  assert.ok(b.mod.consoleMatchesPreset(s, rock));
+  assert.ok(!styleChanged(s), 'less of a style is still that style');
   st().setPresetAmount(0);
   s = st();
   assert.equal(s.macros.density, 0);
@@ -220,17 +222,16 @@ test('trim keeps a second at least, and the fades stay inside what is kept', asy
   assert.equal(st().trimStartSec, 0);
 });
 
-test('the check sheet applies what is ticked, once, as one undo step', async () => {
+test('Fix all puts in what is recommended, once, as one undo step', async () => {
   await fresh();
   await load('flagged.wav', {
     diagnostics: { ...CLEAN_DIAG, sideBassRelDb: -6 },
     checks: { ...CLEAN_CHECKS, headSilenceSec: 2, abruptEnd: true, endLevelDb: -12, cutoffHz: 16000, cutoffDropDb: 40 },
   });
-  assert.equal(st().diagOpen, true);
   const ids = st().diagIssues.map((i: any) => i.id);
   assert.deepEqual(ids, ['bassmono', 'air', 'trim', 'fadeout']);
-  assert.equal(st().diagIssues.find((i: any) => i.id === 'fadeout').checked, false, 'a fade-out is offered, never assumed');
-  st().applyDiagFixes();
+  assert.equal(st().diagIssues.find((i: any) => i.id === 'fadeout').recommended, false, 'a fade-out is offered, never assumed');
+  assert.deepEqual(st().applyDiagFixes(), ['Centre the bass', 'Rebuild the top end', 'Cut the silence'], 'it names what it did');
   let s = st();
   assert.equal(s.bassMono, true);
   assert.equal(s.trimStartSec, 1.95);
@@ -238,8 +239,8 @@ test('the check sheet applies what is ticked, once, as one undo step', async () 
   assert.equal(s.airRestoreHz, 16000);
   assert.equal(s.fadeOutSec, 0);
   assert.equal(s.undoDepth, 1);
-  // Again: everything ticked is already covered.
-  st().applyDiagFixes();
+  // Again: everything recommended is already in.
+  assert.deepEqual(st().applyDiagFixes(), []);
   assert.equal(st().undoDepth, 1);
   st().undo();
   s = st();
@@ -248,23 +249,88 @@ test('the check sheet applies what is ticked, once, as one undo step', async () 
   assert.equal(s.airRestore, 0);
 });
 
-test('DIAG never opens over another sheet', async () => {
+test('one fix goes in and comes out by itself, each as its own step', async () => {
   await fresh();
-  b.useStore.setState({ batchOpen: true });
-  await load('flagged.wav', { diagnostics: { ...CLEAN_DIAG, harshRelDb: -5 } });
-  assert.equal(st().diagIssues.length, 1);
-  assert.equal(st().diagOpen, false);
-  b.useStore.setState({ batchOpen: false });
+  await load('flagged.wav', {
+    diagnostics: { ...CLEAN_DIAG, sideBassRelDb: -6 },
+    checks: { ...CLEAN_CHECKS, abruptEnd: true, endLevelDb: -12 },
+  });
+  st().fixIssue('fadeout');
+  assert.deepEqual([st().fadeOutSec, st().bassMono], [3, false], 'only the one that was asked for');
+  st().fixIssue('fadeout');
+  assert.equal(st().undoDepth, 1, 'in already');
+  st().fixIssue('bassmono');
+  st().unfixIssue('fadeout');
+  assert.deepEqual([st().fadeOutSec, st().bassMono, st().undoDepth], [0, true, 3]);
+  st().undo();
+  assert.deepEqual([st().fadeOutSec, st().bassMono], [3, true]);
 });
 
-test('AUTO-FIX applies the ticked fixes on load without a sheet', async () => {
+test('a song with problems opens nothing by itself, over a sheet or anywhere else: it is met on the overview', async () => {
+  const { anySheetOpen } = await import('../src/lib/sheets');
+  await fresh();
+  st().go('eq');
+  await load('flagged.wav', { diagnostics: { ...CLEAN_DIAG, harshRelDb: -5 } });
+  assert.deepEqual(st().diagIssues.map((i: any) => i.id), ['smooth']);
+  assert.equal(st().place, 'start');
+  assert.equal(anySheetOpen(st()), false);
+  assert.equal(st().macros.smooth, 0, 'and nothing is done to it unasked');
+  b.useStore.setState({ batchOpen: true });
+  await load('again.wav', { diagnostics: { ...CLEAN_DIAG, harshRelDb: -5 } });
+  assert.equal(st().batchOpen, true, 'the sheet that is up stays up');
+  b.useStore.setState({ batchOpen: false });
+  assert.equal(anySheetOpen(st()), false, 'and nothing waits under it');
+});
+
+test('with every new song to be fixed right away, the recommended fixes go in as it opens, and a line says so', async () => {
   await fresh();
   b.useStore.setState({ autoFix: true });
-  await load('harsh.wav', { diagnostics: { ...CLEAN_DIAG, harshRelDb: -5 } });
-  assert.equal(st().diagOpen, false);
+  await load('harsh.wav', {
+    diagnostics: { ...CLEAN_DIAG, harshRelDb: -5 },
+    checks: { ...CLEAN_CHECKS, abruptEnd: true, endLevelDb: -12 },
+  });
+  assert.equal(st().place, 'start');
   assert.equal(st().macros.smooth, 0.5);
+  assert.equal(st().fadeOutSec, 0, 'not the one that changes the music');
+  assert.ok(b.toasts().includes('[run] 1 problem fixed on opening. Clean up shows it.'), b.toasts().join(' | '));
   b.useStore.setState({ autoFix: false });
   st().setMacro('smooth', 0);
+});
+
+test('a song is worked on once somebody changes something, not by what it gets on opening', async () => {
+  const { workedOn } = await import('../src/lib/step-status');
+  const { advEq, stems } = b.useStore.getInitialState();
+  b.useStore.setState({ advEq, stems });
+  await fresh('one.wav');
+  assert.deepEqual([b.mod.worked(st()), workedOn(st())], ['no', false]);
+  st().nudgeTarget(2);
+  assert.deepEqual([b.mod.worked(st()), workedOn(st())], ['loudness', true], 'the loudness alone will do');
+  st().undo();
+  assert.deepEqual([b.mod.worked(st()), workedOn(st())], ['no', false], 'taken back, there is nothing to speak of');
+  st().redo();
+  assert.equal(b.mod.worked(st()), 'loudness');
+  st().setMacro('tone', 0.4);
+  assert.deepEqual([b.mod.worked(st()), workedOn(st())], ['yes', true]);
+  // The next song starts with the same sound, and nobody has touched it.
+  await load('two.wav');
+  assert.deepEqual([st().macros.tone, b.mod.worked(st()), workedOn(st())], [0.4, 'no', false]);
+  // Nor once it is as they left it again.
+  st().setMacro('tone', 0.1);
+  st().undo();
+  assert.deepEqual([st().macros.tone, b.mod.worked(st()), workedOn(st())], [0.4, 'no', false]);
+  // Fixed as it opened, because every song is.
+  b.useStore.setState({ autoFix: true });
+  await load('bass.wav', { diagnostics: { ...CLEAN_DIAG, sideBassRelDb: -6 } });
+  b.useStore.setState({ autoFix: false });
+  assert.deepEqual([st().bassMono, st().undoDepth, b.mod.worked(st()), workedOn(st())], [true, 1, 'no', false]);
+  st().undo();
+  assert.deepEqual([st().bassMono, b.mod.worked(st())], [false, 'yes'], 'taken off again is somebody’s doing');
+  st().redo();
+  assert.deepEqual([st().bassMono, b.mod.worked(st())], [true, 'no']);
+  st().unfixIssue('bassmono');
+  st().fixIssue('bassmono');
+  assert.equal(workedOn(st()), true, 'by hand it counts');
+  st().setMacro('tone', 0);
 });
 
 test('nothing loads under a running batch, project files included', async () => {
@@ -274,7 +340,7 @@ test('nothing loads under a running batch, project files included', async () => 
   assert.equal(st().source.name, 'keep.wav');
   await st().loadFile(new TextEncoder().encode('{"app":"J-Master"}').buffer, 'x.jmaster', null);
   assert.equal(st().source.name, 'keep.wav');
-  assert.ok(b.toasts().some((t) => /BATCH IS STILL RUNNING/.test(t)));
+  assert.equal(b.toasts().filter((t) => t === '[warn] The list of songs is still being mastered. Open the file when it is done.').length, 2);
   b.useStore.setState({ batchRunning: false });
 });
 
@@ -293,7 +359,7 @@ test('the last file asked for is the one that loads', async () => {
   assert.equal(st().source.name, 'small.wav');
 });
 
-test('AUTO applies nothing when another track loaded while it was thinking', async () => {
+test('Master it for me applies nothing when another song loaded while it was thinking', async () => {
   await fresh('a.wav');
   const slowProfile = b.engine.requestSourceProfile;
   b.engine.requestSourceProfile = async () => { await sleep(30); return slowProfile(); };
@@ -306,10 +372,12 @@ test('AUTO applies nothing when another track loaded while it was thinking', asy
   assert.equal(st().masterItBusy, false);
 });
 
-test('AUTO is one undo step, genre tag and all', async () => {
+test('Master it for me is one undo step, genre tag and all', async () => {
   await fresh('auto.wav');
   b.useStore.setState((s: any) => ({ meta: { ...s.meta, genre: 'Mine' } }));
+  st().go('loudness');
   await st().masterIt();
+  assert.equal(st().place, 'start', 'wherever it was asked from, the overview says what it did');
   const report = st().masterItReport;
   assert.ok(report);
   assert.notEqual(st().presetId, 'flat');
@@ -318,14 +386,22 @@ test('AUTO is one undo step, genre tag and all', async () => {
   assert.equal(st().presetId, 'flat');
   assert.equal(st().meta.genre, 'Mine');
   assert.equal(st().masterItReport, null);
+  // Ctrl+Z does the same, and an edit made since is undone before it.
+  await st().masterIt();
+  b.tick(1000);
+  st().setBalance(1);
+  st().undo();
+  assert.ok(st().masterItReport, 'only the balance came back');
+  st().undo();
+  assert.deepEqual([st().presetId, st().masterItReport], ['flat', null]);
 });
 
-test('AUTO goes easier on a source that is already dense', async () => {
+test('Master it for me goes easier on a song that is already dense', async () => {
   await fresh();
   await load('dense.wav', { lufs: -7, truePeakDb: -0.2 });   // 6.8 dB peak to loudness
   await st().masterIt();
   assert.equal(st().presetAmount, 0.6);
-  st().closeMasterItReport();
+  assert.match(st().masterItReport.eased, /60%/, 'and says so');
   b.tick(1000);
   st().undo();
   assert.equal(st().presetAmount, 1);
@@ -366,8 +442,11 @@ test('a project with no track of its own brings its sound and holds its correcti
   assert.equal(s.trimStartSec, 0);
   assert.equal(s.undoDepth, 0, 'a project starts its own history');
 
-  // Its own track arrives: the corrections return, the sheet stays shut.
+  // Its own track arrives: the corrections return, and nothing is fixed on
+  // top of them, though every other new song would be.
+  b.useStore.setState({ autoFix: true });
   await load('song.wav', { diagnostics: { ...CLEAN_DIAG, harshRelDb: -5 } });
+  b.useStore.setState({ autoFix: false });
   s = st();
   assert.equal(s.balanceDb, 2);
   assert.equal(s.bassMono, true);
@@ -375,7 +454,8 @@ test('a project with no track of its own brings its sound and holds its correcti
   assert.equal(s.trimEndSec, 150);
   assert.equal(s.fadeOutSec, 4);
   assert.equal(s.fadeOutCurve, 'log');
-  assert.equal(s.diagOpen, false);
+  assert.deepEqual([s.diagIssues.length, s.macros.smooth], [1, 0]);
+  assert.equal(b.mod.worked(s), 'yes', 'it was worked on before it was saved');
 });
 
 test('a project waiting for its track gives nothing to another one', async () => {
@@ -385,6 +465,28 @@ test('a project waiting for its track gives nothing to another one', async () =>
   assert.equal(st().balanceDb, 0);
   await load('song.wav');
   assert.equal(st().balanceDb, 0, 'the wait ended with the first load');
+  // Nor to the project that is opened next, be its song called the same.
+  const waiting = project({ track: { name: 'song.wav', path: null, tempoScale: 2 } });
+  await openText(waiting);
+  await openText(project());
+  await load('song.wav');
+  assert.equal(st().balanceDb, 0, 'the wait ended with that project');
+  await openText(waiting);
+  b.files.set('C:\\music\\song.wav', new ArrayBuffer(8));
+  await openText(project({ track: { name: 'song.wav', path: 'C:\\music\\song.wav' } }));
+  assert.deepEqual([st().trackPath, st().balanceDb, b.engine.tempoScale], ['C:\\music\\song.wav', 2, 1]);
+});
+
+test('a slider that a fix has moved is where the project left it once its song is found', async () => {
+  await fresh();
+  const proj = JSON.parse(project({ track: { name: 'song.wav', path: null } }));
+  Object.assign(proj.console, { macros: { ...proj.console.macros, smooth: 0.5 }, sliderFixes: { smooth: 0.5 } });
+  await openText(JSON.stringify(proj));
+  await load('song.wav');
+  assert.deepEqual([st().macros.smooth, st().sliderFixes], [0.5, { smooth: 0.5 }]);
+  // It was that song's: for the next one the slider goes back to where the style has it.
+  await load('next.wav');
+  assert.deepEqual([st().macros.smooth, st().sliderFixes], [PRESETS.find((p) => p.id === 'rock')!.macros.smooth, {}]);
 });
 
 test('a project loads its audio by path and fits the trim to the file', async () => {
@@ -398,8 +500,143 @@ test('a project loads its audio by path and fits the trim to the file', async ()
   assert.equal(s.balanceDb, 2);
   assert.equal(s.trimStartSec, 3);
   assert.equal(s.trimEndSec, 0, 'an end past the file is no trim');
-  assert.equal(s.diagOpen, false);
-  assert.ok(b.toasts().some((t) => /PROJECT OPENED/.test(t)));
+  assert.equal(s.place, 'start');
+  assert.ok(b.toasts().includes('[run] Project opened'));
+});
+
+/** A project whose song takes its time: `read` hands the file over, or says that it isn't there. */
+function slowProject(name = 'song.wav'): { text: string; read: (there?: boolean) => void; done: () => void } {
+  const path = `C:\\music\\${name}`, { readFileByPath } = b.bridge;
+  let read!: (there?: boolean) => void;
+  const bytes = new Promise<ArrayBuffer>((ok, no) => { read = (there = true) => { if (there) ok(new ArrayBuffer(8)); else no(new Error('ENOENT')); }; });
+  b.bridge.readFileByPath = (p: string) => (p === path ? bytes : readFileByPath(p));
+  return {
+    text: project({
+      track: { name, path }, presets: [{ id: 'u-slow', name: 'Slow', macros: {}, targetLufs: -12, ceilingDb: -1 }],
+      batch: { dir: null, items: [{ path: 'C:\\music\\listed.wav', name: 'listed.wav' }] },
+    }),
+    read, done: () => { b.bridge.readFileByPath = readFileByPath; },
+  };
+}
+/** What a project would change. */
+const desk = () => [st().source.name, st().macros.tone, st().targetLufs, st().meta.artist, st().batchItems.length, st().userPresets.length, st().undoDepth, st().activeSlot];
+
+test('nothing goes out while a project’s song is being read, and until then nothing is the project’s', async () => {
+  await fresh('here.wav');
+  b.useStore.setState({ meta: { ...st().meta, artist: '' }, batchDir: 'C:\\out' });
+  st().setMacro('tone', -0.3);
+  const was = desk();
+  const { text, read, done } = slowProject();
+  const opening = openText(text);
+  await sleep(3);
+  assert.deepEqual([st().loading, st().loadingName], [true, 'song.wav']);
+  assert.deepEqual(desk(), was);
+  b.useStore.setState({ toasts: [], batchItems: [{ id: 990, name: 'x.wav', status: 'pending', pct: 0, phase: '', presetId: null, scanned: true }] });
+  st().startExport('m.wav', 'm');
+  await st().startBatch();
+  await st().masterIt();
+  assert.deepEqual([st().exporting, st().batchRunning, st().masterItReport], [null, false, null]);
+  assert.deepEqual(b.toasts(), Array(2).fill('[warn] A song is still being opened. Try again when that is done.'));
+  b.useStore.setState({ batchItems: [] });
+  read();
+  await opening;
+  done();
+  assert.equal(st().loading, false);
+  assert.deepEqual(desk(), ['song.wav', 0.25, -11, 'Someone', 1, was[5] as number + 1, 0, 'A']);
+  assert.equal(st().trimStartSec, 3);
+  st().clearBatch();
+  st().deleteUserPreset('u-slow');
+});
+
+test('what is opened after a project wins, and nothing of the project is left', async () => {
+  const problems = { diagnostics: { ...CLEAN_DIAG, sideBassRelDb: -6 } };
+  for (const when of ['its song is read', 'its song isn’t there', 'its song is decoded', 'another project', 'a project without a song']) {
+    await fresh('here.wav');
+    b.useStore.setState({ meta: { ...st().meta, artist: '' }, autoFix: true });
+    st().setMacro('tone', -0.3);
+    b.useStore.setState({ matchRef: { name: 'ref.wav', lufs: -9, sideRatioDb: -8, bands: [], deltaGains: [], suggestedWidth: 1 } });
+    const was = desk();
+    const { text, read, done } = slowProject(when === 'its song is decoded' ? 'slow.wav' : 'song.wav');
+    const opening = openText(text);
+    await sleep(3);
+    if (when === 'its song is decoded') { read(); await sleep(3); }
+    if (when === 'another project') {
+      b.files.set('C:\\music\\second.wav', new ArrayBuffer(8));
+      await openText(project({ track: { name: 'second.wav', path: 'C:\\music\\second.wav' }, meta: { artist: 'Second' } }));
+    } else if (when === 'a project without a song') await openText(project({ meta: { artist: 'Second' } }));
+    else await load('other.wav', problems);
+    read(when !== 'its song isn’t there');
+    await opening;
+    await sleep(50);
+    done();
+    assert.equal(st().loading, false, when);
+    if (/project/.test(when)) {
+      const [name, start] = when === 'another project' ? ['second.wav', 3] : ['here.wav', 0];
+      assert.deepEqual([st().source.name, st().meta.artist, st().trimStartSec, st().batchItems.length, st().matchRef], [name, 'Second', start, 0, null], when);
+      assert.equal(b.toasts().filter((t) => t === '[run] Project opened').length, 1);
+      continue;
+    }
+    // (Its own problem is fixed on opening, as asked for: it is no song of a project’s.)
+    assert.deepEqual([desk(), st().bassMono, st().trimStartSec], [['other.wav', ...was.slice(1, 6), 1, 'A'], true, 0], when);
+    assert.deepEqual([b.toasts().filter((t) => /project/i.test(t)), st().matchRef?.name], [[], 'ref.wav'], when);
+    // Nor does the project wait for its song any longer.
+    await load(when === 'its song is decoded' ? 'slow.wav' : 'song.wav');
+    assert.deepEqual([st().trimStartSec, st().bassMono], [0, false], when);
+  }
+  b.useStore.setState({ autoFix: false });
+});
+
+test('a project file that takes its time is being opened as well', async () => {
+  await fresh('here.wav');
+  let arrive!: (bytes: ArrayBuffer) => void;
+  const opening = st().loadFile(new Promise<ArrayBuffer>((ok) => { arrive = ok; }), 'p.jmaster', null);
+  assert.deepEqual([st().loading, st().loadingName], [true, 'p.jmaster']);
+  st().startExport('m.wav', 'm');
+  assert.deepEqual([st().exporting, b.toasts()], [null, ['[warn] A song is still being opened. Try again when that is done.']]);
+  b.useStore.setState({ toasts: [] });
+  await load('other.wav');
+  st().setMacro('tone', 0.6);
+  const was = desk();
+  arrive(new TextEncoder().encode(project()).buffer);
+  await opening;
+  assert.deepEqual([desk(), st().loading, b.toasts()], [was, false, []]);
+  // One that can’t be read holds nothing up.
+  await st().loadFile(Promise.reject(new Error('EBUSY: resource busy or locked')), 'p.jmaster', null);
+  assert.deepEqual([desk(), st().loading, b.toasts()], [was, false, ['[fault] Can’t open p.jmaster: the file is open in another program.']]);
+});
+
+test('a project that is overtaken leaves an earlier one waiting for its song', async () => {
+  await fresh('here.wav');
+  await openText(project({ track: { name: 'moved.wav', path: null } }));
+  const { text, read, done } = slowProject('slow.wav');
+  const opening = openText(text);
+  read();
+  await sleep(5);
+  await load('moved.wav');
+  await opening;
+  done();
+  assert.deepEqual([st().source.name, st().trimStartSec, st().balanceDb, st().batchItems.length], ['moved.wav', 3, 2, 0]);
+});
+
+test('a project whose song isn’t there says so, and waits for it', async () => {
+  await fresh('here.wav');
+  await st().masterIt();
+  assert.ok(st().masterItReport);
+  b.useStore.setState({ toasts: [] });
+  const { text, read, done } = slowProject();
+  const opening = openText(text);
+  read(false);
+  await opening;
+  done();
+  assert.equal(st().masterItReport, null, 'the sound is the project’s now, not what was set for the song');
+  assert.deepEqual([st().loading, st().loadingName, st().source.name, st().trimStartSec], [false, null, 'here.wav', 0]);
+  assert.deepEqual(b.toasts(), [
+    '[fault] Can’t find this project’s song, song.wav. Open it from where it is now.', '[run] Project opened',
+  ]);
+  await load('song.wav');
+  assert.deepEqual([st().trimStartSec, st().bassMono], [3, true]);
+  st().clearBatch();
+  st().deleteUserPreset('u-slow');
 });
 
 test('a project that names a project as its audio does not open itself', async () => {
@@ -454,9 +691,8 @@ test('not a project: nothing changes', async () => {
   st().setMacro('tone', 0.7);
   await openText('{"app":"Something else"}');
   await openText('not json at all');
-  assert.equal(st().macros.tone, 0.7);
-  assert.equal(st().source.name, 'still.wav');
-  assert.ok(b.toasts().some((t) => /PROJECT FILE UNREADABLE/.test(t)));
+  assert.deepEqual([st().macros.tone, st().source.name, st().loading, st().loadingName], [0.7, 'still.wav', false, null]);
+  assert.equal(b.toasts().filter((t) => t.startsWith('[fault] Can’t read this project.')).length, 2);
 });
 
 test('a project round-trips: what was saved is what opens', async () => {
@@ -531,7 +767,7 @@ test('deleting a preset lets go of everything that pointed at it', async () => {
   st().saveUserPreset('  keeper  ');
   const id = st().presetId;
   assert.match(id, /^u-/);
-  assert.equal(st().userPresets[0].name, 'KEEPER');
+  assert.equal(st().userPresets[0].name, 'keeper', 'the name as it was typed');
   b.useStore.setState({ batchItems: [{ id: 901, name: 'x.wav', status: 'pending', pct: 0, phase: '', presetId: id }] });
   st().toggleFavourite(id);
   assert.equal(st().userPresets[0].favourite, true);
@@ -572,7 +808,7 @@ test('queued tracks are scanned, and the same file is not queued twice', async (
   const [clean, harsh] = st().batchItems;
   assert.equal(clean.fixes.length, 0);
   assert.equal(harsh.fixes[0].id, 'smooth');
-  assert.equal(harsh.fixesEnabled, true);
+  assert.deepEqual([b.mod.itemFixes(harsh).map((f: any) => f.id), harsh.fixesEnabled ?? true], [['smooth'], true]);
 });
 
 test('each batch track renders with the sound and only its own fixes', async () => {
@@ -611,6 +847,38 @@ test('each batch track renders with the sound and only its own fixes', async () 
   assert.equal(b.renders[1].encode.tags.trackNumber, 2);
 });
 
+test('a mastered song given another style is not done any more: the next run takes that one', async () => {
+  await fresh();
+  st().clearBatch();
+  b.useStore.setState({ batchDir: 'C:\\out' });
+  queue('clean.wav', 'harsh.wav');
+  await st().addBatchFiles();
+  await st().startBatch();
+  assert.deepEqual(st().batchItems.map((it: any) => it.status), ['done', 'done']);
+  st().setBatchItemPreset(st().batchItems[1].id, 'rock');
+  const again = st().batchItems[1];
+  assert.deepEqual([again.status, again.presetId, again.outLufs, again.outPath], ['pending', 'rock', undefined, undefined]);
+  b.renders.length = 0;
+  await st().startBatch();
+  assert.equal(b.renders.length, 1, 'the other one stays as it is');
+  assert.equal(b.renders[0].params.density, PRESETS.find((p) => p.id === 'rock')!.macros.density);
+});
+
+test('a message is only for what the screen does not show', async () => {
+  await fresh();
+  b.useStore.setState({ toasts: [] });
+  await load('left.wav', { balanceOffsetDb: -1.4 });
+  st().toggleLoop();
+  st().toggleLoop();
+  st().go('problems');
+  st().autoCenter();
+  assert.deepEqual(b.toasts(), [], 'the song, the loop and the fix are in plain sight');
+  st().undo();
+  st().go('eq');
+  st().autoCenter();
+  assert.deepEqual(b.toasts(), ['[run] Centred. The left was 1.4 dB louder.']);
+});
+
 test('a track that failed is tried again with its old failure cleared', async () => {
   await fresh();
   st().clearBatch();
@@ -636,6 +904,27 @@ test('a track that failed is tried again with its old failure cleared', async ()
   assert.ok(working.length > 0);
   assert.ok(working.every((e) => e === undefined), 'no old reason beside a running bar');
   assert.equal(st().batchItems[1].status, 'done');
+});
+
+test('a song that came out quieter than asked is marked as one, until it is mastered again', async () => {
+  await fresh();
+  st().clearBatch();
+  b.useStore.setState({ batchDir: 'C:\\out' });
+  queue('full.wav', 'spiky.wav');
+  await st().addBatchFiles();
+  await settled(() => st().batchItems.every((it: any) => it.scanned));
+  const render = b.engine.renderBuffers;
+  b.engine.renderBuffers = async (...a: any[]) => {
+    const r = await render(...a);
+    return b.renders.length === 2 ? { ...r, stats: { ...r.stats, targetReached: false, integratedLufs: -10.1 } } : r;
+  };
+  b.renders.length = 0;
+  await st().startBatch();
+  b.engine.renderBuffers = render;
+  assert.deepEqual(st().batchItems.map((it: any) => [it.status, it.phase, it.short]), [['done', 'Done', false], ['done', 'Done', true]]);
+  // All of them done: all of them again.
+  await st().startBatch();
+  assert.deepEqual(st().batchItems.map((it: any) => it.short), [false, false]);
 });
 
 test('a track added while the batch runs is scanned when it ends', async () => {
@@ -723,7 +1012,7 @@ test('a disc that cannot be burned is refused before anything renders', async ()
   b.renders.length = 0;
   await st().assembleAlbum();
   assert.equal(b.renders.length, 0);
-  assert.ok(b.toasts().some((t) => /TOO SHORT/.test(t)));
+  assert.ok(b.toasts().includes('[fault] A CD track lasts 4 s at least, and 1 song is shorter.'), b.toasts().join(' | '));
   b.useStore.setState({ batchItems: [] });
   for (const k of ['writeFileNew', 'appendFile', 'patchFile']) delete b.bridge[k];
 });
@@ -742,13 +1031,13 @@ test('album lengths count what a trim keeps', async () => {
   // A trim fix a queued track will take counts as well.
   b.useStore.setState({
     trackPath: null,
-    batchItems: [{ ...st().batchItems[0], fixesEnabled: true, fixes: [{ id: 'silence', checked: true, label: '', fixLabel: '', action: { type: 'trim', startSec: 10, endSec: 0 } }] }],
+    batchItems: [{ ...st().batchItems[0], fixesEnabled: true, fixes: [{ id: 'trim', recommended: true, label: '', why: '', spec: '', fixLabel: '', action: { type: 'trim', startSec: 10, endSec: 0 } }] }],
   });
   assert.equal(b.mod.albumRuntimeSec(st()), 80 * 60 - 10);
   st().clearBatch();
 });
 
-test('changing what goes on the disc puts ASSEMBLE back', async () => {
+test('changing what goes on the disc takes back that its image is made', async () => {
   await fresh();
   queue('t1.wav');
   await st().addBatchFiles();
@@ -757,6 +1046,9 @@ test('changing what goes on the disc puts ASSEMBLE back', async () => {
     () => st().setItemIsrc(st().batchItems[0].id, 'AUJMW2600002'),
     () => st().setAlbumUpc('036000291452'),
     () => st().setAlbumGap(1),
+    () => st().nudgeTarget(-1),
+    () => st().setMeta('album', 'Another name'),
+    () => st().setMeta('artist', 'Somebody else'),
   ]) {
     b.useStore.setState({ albumResult: done });
     change();
@@ -802,7 +1094,7 @@ test('a failed solve reaches the console', async () => {
   solved({ lufs: -9 });
 });
 
-test('BASS MONO comes off by itself, and undo brings it back', async () => {
+test('the bass brought to the centre comes off by itself, and undo brings it back', async () => {
   await fresh();
   st().setBassMono(true);
   b.tick(1000);
@@ -831,17 +1123,96 @@ test('a frame from before the last move changes the levels, not the transport', 
 test('a track that arrives closes every sheet that only shows something', async () => {
   await fresh();
   const { anySheetOpen, closeReadOnlySheets, closeAllSheets } = await import('../src/lib/sheets');
-  b.useStore.setState({ aboutOpen: true, repairOpen: true, keysOpen: true, diagOpen: true, paletteOpen: true });
+  b.useStore.setState({ aboutOpen: true, repairOpen: true, keysOpen: true, paletteOpen: true });
   closeReadOnlySheets();
   assert.equal(anySheetOpen(st()), false);
   // From outside the window: the ones that take work in, too, unless one is rendering.
-  b.useStore.setState({ exportOpen: true, batchOpen: true, aboutOpen: true });
+  b.useStore.setState({ albumOpen: true, batchOpen: true, takesOpen: true, aboutOpen: true });
   closeAllSheets();
   assert.equal(anySheetOpen(st()), false);
-  b.useStore.setState({ exportOpen: true, exporting: { phase: 'RENDERING', pct: 0.5 } });
+  b.useStore.setState({ batchOpen: true, batchRunning: true, aboutOpen: true });
   closeAllSheets();
-  assert.equal(st().exportOpen, true, 'a render keeps its sheet');
-  b.useStore.setState({ exportOpen: false, exporting: null });
+  assert.deepEqual([st().batchOpen, st().aboutOpen], [true, false], 'a render keeps its sheet');
+  b.useStore.setState({ batchOpen: false, batchRunning: false });
+  b.useStore.setState({ albumOpen: true, albumAssembling: { phase: 'Finishing the image', pct: 0.98 } });
+  closeAllSheets();
+  assert.equal(st().albumOpen, true, 'and so does the CD image');
+  b.useStore.setState({ albumOpen: false, albumAssembling: null });
+});
+
+test('an export keeps its tab: nothing else is in reach until it lands', async () => {
+  await fresh();
+  st().go('export');
+  assert.equal(st().place, 'export');
+  b.useStore.setState({ exporting: { phase: 'Working out the loudness', pct: 0.5 } });
+  st().go('style');
+  st().goStep('clean');
+  assert.equal(st().place, 'export');
+  b.useStore.setState({ exporting: null });
+  st().goStep('clean');
+  assert.equal(st().place, 'problems');
+});
+
+test('a save that was cancelled has saved nothing, and says so everywhere', async () => {
+  await fresh();
+  st().go('export');
+  const { startExport } = b.engine;
+  let answer: string | null = null;
+  b.bridge.saveFile = async () => answer;
+  b.engine.startExport = (_p: any, _to: any, _phase: any, done: (r: any) => void) => done({
+    data: new ArrayBuffer(8), mime: 'audio/wav', extras: [],
+    stats: {
+      integratedLufs: -14, truePeakDb: -1, samplePeakDb: -1.2, appliedGainDb: 1, limiterMaxGrDb: 0.5, durationSec: 200,
+      sampleRate: 48000, bitDepth: 24, format: 'wav', bytes: 8, targetReached: true,
+    },
+  });
+  const save = async () => { st().startExport('a.wav', 'a'); await settled(() => st().exporting === null); };
+  try {
+    await save();
+    assert.deepEqual([st().exportStats, st().exportSavedTo, st().lastExport], [null, null, null]);
+    assert.notEqual(stepStatus('export', st()).text, 'Saved');
+    assert.deepEqual(b.toasts(), ['[info] Export cancelled. Nothing was saved.']);
+    answer = 'C:\\out\\a.wav';
+    await save();
+    assert.equal(stepStatus('export', st()).text, 'Saved');
+    assert.equal(st().exportSavedTo, answer);
+  } finally {
+    b.engine.startExport = startExport;
+    delete b.bridge.saveFile;
+    st().clearExport();
+  }
+});
+
+test('the names typed for a song are kept while something else is on screen, and only for that song', async () => {
+  const { exportNames, typeName, useTyped } = await import('../src/lib/export-names');
+  const names = () => { const { file, title } = exportNames(st(), useTyped.getState()); return [file, title]; };
+  const { exportFormat, exportBitDepth, exportRate } = b.useStore.getInitialState() as any;
+  b.useStore.setState({ exportFormat, exportBitDepth, exportRate });
+  await load('one.wav', {}, 'C:\\m\\one.wav');
+  assert.deepEqual(names(), ['one - Master.wav', 'one']);
+  typeName({ file: 'Mine' });
+  st().go('loudness');
+  st().go('export');
+  assert.deepEqual(names(), ['Mine', 'one']);
+
+  // Another format changes how it ends, and nothing else.
+  st().setExportFormat('flac');
+  assert.deepEqual(names(), ['Mine.flac', 'one']);
+  typeName({ title: 'My song' });
+  assert.deepEqual(names(), ['Mine.flac', 'My song']);
+  st().setExportFormat('wav');
+  assert.deepEqual(names(), ['Mine.wav', 'My song']);
+
+  // Emptied, it is empty until the field is left.
+  typeName({ file: '' });
+  assert.deepEqual(names(), ['', 'My song']);
+  typeName({ file: null });
+  assert.deepEqual(names(), ['one - Master.wav', 'My song']);
+
+  // Another song starts over, also one of the same name from another folder.
+  typeName({ file: 'Mine.wav' });
+  await load('one.wav', {}, 'C:\\other\\one.wav');
+  assert.deepEqual(names(), ['one - Master.wav', 'one']);
 });
 
 // ── export settings ───────────────────────────────────────────────────

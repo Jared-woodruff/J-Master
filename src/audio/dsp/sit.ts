@@ -1,5 +1,5 @@
-// SIT IN: a voice or a guitar recorded in a room, made to sit in a finished
-// song. What a mix engineer does first to any such track, worked out from
+// What you record over a song: a voice or a guitar in a room, made to sit in a
+// finished song. What a mix engineer does first to any such track, worked out from
 // the recording itself: the rumble under it cut, the hiss between the
 // phrases turned down, the words evened out, its level set against the song
 // it is sung over, and a little room around it.

@@ -1,9 +1,9 @@
-// TAKES without the app around it: what the checks make of a take, the note
+// Compare versions without the app around it: what the checks make of a take, the note
 // it goes back with, the letters, the hook, and the player that keeps all
 // of them in step.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { judgeTake, keptAs, nextVerdict, STAMP, type TakeFacts } from '../src/lib/take-verdict';
+import { cutShort, judgeTake, keptAs, STAMP, type TakeFacts } from '../src/lib/take-verdict';
 import {
   ENDING_SEC, HOOK_SEC, hookStart, stageOf, startIn, SWITCH_SEC, TakesPlayer, type TakePlace,
 } from '../src/audio/takes-player';
@@ -16,7 +16,7 @@ const near = (a: number, b: number, eps: number, what = '') => assert.ok(Math.ab
 // ── the verdict ─────────────────────────────────────────────────────────
 const LUFS = -13;
 
-/** A take as the check sheet sees it: a clean 3-minute song, with whatever is wrong put in. */
+/** A take as the checks see it: a clean 3-minute song, with whatever is wrong put in. */
 function take(o: {
   diag?: object; source?: object; durationSec?: number; lane?: (sec: number) => number; drift?: object | null; balance?: number;
 } = {}): TakeFacts {
@@ -35,6 +35,11 @@ function take(o: {
   };
 }
 
+test('a take much shorter than the longest was cut off; one with a shorter ending was not', () => {
+  assert.deepEqual([17, 48, 49, 65, 81].map((sec) => cutShort(sec, 81)), [true, true, false, false, false]);
+  assert.equal(cutShort(20, 20), false, 'alone, it is the longest');
+});
+
 test('a clean take passes every check, by its real count', () => {
   const t = take(), r = judgeTake(t);
   assert.equal(r.verdict, 'master');
@@ -45,54 +50,53 @@ test('a clean take passes every check, by its real count', () => {
   assert.deepEqual([r.fixes, r.note, r.found], [[], [], []]);
 });
 
-test('what the console can fix is FIX IT, with the fix by name and nothing to send back', () => {
+test('what the console can put right needs fixes: each by name, and nothing to send back', () => {
   const r = judgeTake(take({ diag: { sideBassRelDb: -6 } }));
   assert.equal(r.verdict, 'fix');
-  assert.deepEqual(r.worst, { check: 'BASS PLACEMENT', says: 'TOO WIDE · -6.0 dB' });
-  assert.deepEqual(r.fixes, [{ what: 'BASS IN SIDES', how: 'MONO BELOW 140 HZ' }]);
+  assert.deepEqual(r.worst, { check: 'bass', says: 'The bass is spread too wide' });
+  assert.deepEqual(r.fixes, [{ what: 'The bass is spread too wide', how: 'Centre the bass' }]);
   assert.deepEqual(r.note, []);
-  assert.match(r.found[0], /^BASS PLACEMENT: SIDE -6\.0 dB/);
+  assert.deepEqual(r.found, ['Bass: Spread to the sides']);
 });
 
 test('a take that stops in full flow goes back, with the ending it should have had', () => {
   const r = judgeTake(take({ source: { abruptEnd: true, endLevelDb: -15 } }));
   assert.equal(r.verdict, 'back');
-  assert.deepEqual(r.worst, { check: 'EDGES', says: 'STOPS DEAD' });
+  assert.deepEqual(r.worst, { check: 'edges', says: 'Stops dead' });
   assert.deepEqual(r.note, ['[Outro: the last chord rings out]']);
   // The console's own offer for it stays on show.
-  assert.ok(r.fixes.some((f) => f.how.endsWith('FADE OUT')));
+  assert.ok(r.fixes.some((f) => f.how.startsWith('Fade out')));
   // Without the loudness along the song, the cut's own level says it.
   assert.equal(judgeTake({ ...take({ source: { abruptEnd: true, endLevelDb: -15 } }), lane: null }).verdict, 'back');
 });
 
 test('a take that starts mid-note goes back; one cut at both ends says so', () => {
   const r = judgeTake(take({ source: { abruptStart: true, startLevelDb: -14 } }));
-  assert.deepEqual([r.verdict, r.worst?.says], ['back', 'STARTS MID-NOTE']);
+  assert.deepEqual([r.verdict, r.worst?.says], ['back', 'Starts in the middle of a note']);
   assert.match(r.note[0], /^\[Intro: /);
   const both = judgeTake(take({ source: { abruptStart: true, startLevelDb: -14, abruptEnd: true, endLevelDb: -14 } }));
-  assert.equal(both.worst?.says, 'CUT AT BOTH ENDS');
+  assert.equal(both.worst?.says, 'Cut off at both ends');
   assert.equal(both.note.length, 2);
 });
 
 test('clipped all the way through goes back; a few flat tops do not', () => {
   const all = judgeTake(take({ source: { clippedRuns: 900 } }));
-  assert.deepEqual([all.verdict, all.worst?.says], ['back', 'FLAT TOPS THROUGHOUT']);
+  assert.deepEqual([all.verdict, all.worst?.says], ['back', 'Clipped all the way through']);
   assert.match(all.note[0], /nothing clipped/);
   const few = judgeTake(take({ source: { clippedRuns: 12 } }));
-  assert.deepEqual([few.verdict, few.worst], ['master', { check: 'PEAKS', says: '12 FLAT TOPS' }]);
+  assert.deepEqual([few.verdict, few.worst], ['master', { check: 'peaks', says: 'Clipped in 12 places' }]);
   assert.deepEqual([few.failed, few.fixes, few.note], [1, [], []]);
 });
 
 test('a drift the repair can take is a fix; one that no steady tempo suits goes back', () => {
   const mild = judgeTake(take({ drift: {} }));
   assert.equal(mild.verdict, 'fix');
-  assert.deepEqual(mild.fixes[0], { what: 'TEMPO DRIFT', how: 'DRIFT REPAIR' });
-  assert.match(mild.worst!.says, /^DRIFTS 120\.0 → 125\.0/);
-  assert.doesNotMatch(mild.worst!.says, /FROM/);
+  assert.deepEqual(mild.fixes[0], { what: 'The tempo drifts', how: 'Steady the tempo' });
+  assert.deepEqual(mild.worst, { check: 'tempo', says: 'The tempo drifts' });
   const wild = judgeTake(take({ drift: { refBpm: 138, minBpm: 90, maxBpm: 160 } }));
-  assert.deepEqual([wild.verdict, wild.worst?.says], ['back', 'DRIFTS TOO FAR']);
+  assert.deepEqual([wild.verdict, wild.worst?.says], ['back', 'The tempo drifts too far']);
   assert.equal(wild.note[0], '[Steady tempo from start to end, 138 BPM]');
-  assert.ok(!wild.fixes.some((f) => f.how === 'DRIFT REPAIR'));
+  assert.ok(!wild.fixes.some((f) => f.how === 'Steady the tempo'));
 });
 
 test('normal songs are not sent back', () => {
@@ -120,13 +124,13 @@ test('normal songs are not sent back', () => {
 test('the row names what tells takes apart before what they share', () => {
   // A top end that stops at 16 kHz is the codec's: every take of the song has it.
   const r = judgeTake(take({ source: { cutoffHz: 16000, cutoffDropDb: 40 }, diag: { harshRelDb: -8.2 } }));
-  assert.deepEqual(r.worst, { check: 'HF TEXTURE', says: 'HARSH · -8.2 dB' });
+  assert.deepEqual(r.worst, { check: 'highs', says: 'The highs are harsh' });
   assert.equal(r.failed, 2);
-  assert.equal(judgeTake(take({ source: { cutoffHz: 16000, cutoffDropDb: 40 } })).worst!.says, 'STOPS AT 16.0 KHZ');
-  assert.equal(judgeTake(take({ source: { cutoffHz: 16000, cutoffDropDb: 40, tailSilenceSec: 5 } })).worst!.check, 'TOP & TAIL');
+  assert.equal(judgeTake(take({ source: { cutoffHz: 16000, cutoffDropDb: 40 } })).worst!.says, 'The top end is missing');
+  assert.equal(judgeTake(take({ source: { cutoffHz: 16000, cutoffDropDb: 40, tailSilenceSec: 5 } })).worst!.check, 'silence');
 });
 
-test('every finding fits a row, one this list has never heard of included', () => {
+test('every finding is short enough for a row, one there is no fix for included', () => {
   const cases = [
     take({ diag: { deadChannel: 'left' } }), take({ diag: { corrMean: -0.9 } }), take({ diag: { corrWorst: -0.1 } }),
     take({ balance: -1.4 }), take({ source: { headSilenceSec: 3, tailSilenceSec: 9 } }), take({ source: { tailSilenceSec: 5 } }),
@@ -134,16 +138,21 @@ test('every finding fits a row, one this list has never heard of included', () =
   ];
   for (const t of cases) {
     const { worst } = judgeTake(t);
-    assert.ok(worst && worst.says.length > 0 && worst.says.length <= 28, worst?.says);
+    assert.ok(worst && worst.says.length > 0 && worst.says.length <= 32, worst?.says);
     assert.ok(!/undefined|NaN/.test(worst!.says), worst!.says);
   }
+  // With a fix it says what the fix is for; without one, what was looked at and what was found.
   const odd = take();
+  const checks = [...odd.checks, { id: 'shimmer', label: 'Metallic shimmer', spec: 'A whistle at 7 kHz', detail: '', pass: false } as const];
   const r = judgeTake({
-    ...odd,
-    checks: [...odd.checks, { label: 'SHIMMER', spec: 'A WHISTLE AT 7.0 KHZ · 12 dB OVER', pass: false }],
-    issues: [{ id: 'shimmer', label: 'SHIMMER', spec: '', fixLabel: 'DE-SHIMMER 60%', action: { type: 'smooth', value: 0.6 }, checked: true }],
+    ...odd, checks,
+    issues: [{
+      id: 'shimmer', label: 'The highs shimmer', why: '', spec: '', fixLabel: 'Remove the shimmer', action: { type: 'smooth', value: 0.6 }, recommended: true,
+    }],
   });
-  assert.deepEqual([r.verdict, r.worst?.says, r.fixes[0].how], ['fix', 'A WHISTLE AT 7.0 KHZ', 'DE-SHIMMER 60%']);
+  assert.deepEqual([r.verdict, r.worst?.says, r.fixes[0].how], ['fix', 'The highs shimmer', 'Remove the shimmer']);
+  const bare = judgeTake({ ...odd, checks });
+  assert.deepEqual([bare.verdict, bare.worst?.says, bare.fixes], ['master', 'Metallic shimmer: A whistle at 7 kHz', []]);
 });
 
 test('directions are plain brackets, one a line, with nobody’s product in them', () => {
@@ -158,9 +167,8 @@ test('directions are plain brackets, one a line, with nobody’s product in them
   }
 });
 
-test('the stamps go round, and a take that is kept keeps its fixes', () => {
-  assert.deepEqual(['master', 'fix', 'back', 'killed'].map((v) => nextVerdict(v as any)), ['fix', 'back', 'killed', 'master']);
-  assert.deepEqual(Object.values(STAMP), ['MASTER IT', 'FIX IT', 'SEND IT BACK', 'KILLED']);
+test('a take that is kept keeps its fixes', () => {
+  assert.deepEqual(Object.values(STAMP), ['Good to go', 'Needs fixes', 'Make it again', 'Ruled out']);
   assert.equal(keptAs(judgeTake(take())), 'master');
   assert.equal(keptAs(judgeTake(take({ diag: { harshRelDb: -5 } }))), 'fix');
   assert.equal(keptAs(null), 'master');

@@ -1,4 +1,4 @@
-// STEM LANES — stem-aware component trims without neural separation:
+// Vocals, drums, bass: trims for the parts of a finished mix, without neural separation:
 //   BASS   the low end, both channels: a shelf at 120 Hz
 //   DRUMS  the transient component, full band (fast-vs-slow envelope split)
 //   VOCAL  the centre channel's 250 Hz – 3.5 kHz band

@@ -61,7 +61,7 @@ const OVERLAY = `(() => {
       const prefix = text.endsWith('*');
       const want = (prefix ? text.slice(0, -1) : text).toUpperCase();
       let best = null;
-      for (const el of root.querySelectorAll('button,[role=tab],[role=slider],.pname,span,label,div')) {
+      for (const el of root.querySelectorAll('button,[role=tab],[role=slider],summary,span,label,div')) {
         if (!vis(el)) continue;
         const t = (el.getAttribute('aria-label') || el.textContent || '').replace(/\\s+/g, ' ').trim().toUpperCase();
         if (!(prefix ? t.startsWith(want) : t === want)) continue;
@@ -162,6 +162,28 @@ export async function launchApp({ port = Number(process.env.JMASTER_PORT) || 923
       const r = await evalJs(`window.__demo.box(${JSON.stringify(selector)})`);
       if (!r) throw new Error(`not on screen: ${selector}`);
       return r;
+    },
+    /** Another size of window. */
+    async resize(w, h) {
+      width = app.width = w;
+      height = app.height = h;
+      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false });
+      await sleep(300);
+    },
+    /** The app as it opens the first time: nothing open, nothing remembered. */
+    async fresh() {
+      await evalJs(`(window.__left = true, localStorage.clear(), 1)`);
+      await send('Page.reload');
+      for (let i = 0; ; i++) {
+        await sleep(200);
+        // (While the page is being changed there is nothing to ask.)
+        const up = await evalJs('!window.__left && !!window.__jmaster && !!document.querySelector(".empty")').catch(() => false);
+        if (up) break;
+        if (i > 75) throw new Error('the app did not open again');
+      }
+      await evalJs('document.fonts.ready.then(() => 1)');
+      await evalJs(OVERLAY);
+      await app.hideCursor();
     },
     /**
      * Glides the pointer to (x, y) over `ms` of wall-clock time, sending real
@@ -300,6 +322,24 @@ export async function launchApp({ port = Number(process.env.JMASTER_PORT) || 923
     },
   };
   return app;
+}
+
+/** Waits until something is so in the page: `st()` is the store, `eng` the engine. */
+export const until = (app, test, what = test) => app.eval(`(async () => {
+  const st = () => window.__jmaster.store.getState(), eng = window.__jmaster.engine;
+  for (let i = 0; i < 1800; i++) { if (${test}) return; await new Promise((r) => setTimeout(r, 50)); }
+  throw new Error(${JSON.stringify(`never: ${what}`)});
+})()`);
+
+/** The master on screen is the one the settings ask for. */
+export const masterReady = (app) => until(app, 'eng.processedPreview && !eng.previewPending', 'the master');
+
+/** Drops a song on the window and waits until it is open, listened to and mastered. */
+export async function openSong(app, path, { ms = 150 } = {}) {
+  await app.store('((window.__before = st().source), 1)');
+  await app.dropFiles([path], app.width * 0.5, app.height * 0.45, { ms });
+  await until(app, 'st().source && st().source !== window.__before && st().tempo', path);
+  await masterReady(app);
 }
 
 /** Waits until the loaded track's tempo and sections are in. */

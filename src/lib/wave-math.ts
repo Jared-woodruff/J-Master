@@ -25,11 +25,11 @@ export function timecode(sec: number, decimals = 0): string {
   return scale > 1 ? `${text}.${String(total % scale).padStart(String(scale).length - 1, '0')}` : text;
 }
 
-/** A length of time as a readout says it: "850 MS", "7.8 S", "2:05". */
+/** A length of time as a readout says it: "850 ms", "7.8 s", "2:05". */
 export function spanText(sec: number): string {
   const s = Math.max(0, sec);
-  if (s < 0.9995) return `${Math.round(s * 1000)} MS`;
-  if (s < 59.95) return `${s.toFixed(1)} S`;
+  if (s < 0.9995) return `${Math.round(s * 1000)} ms`;
+  if (s < 59.95) return `${s.toFixed(1)} s`;
   return timecode(s, 0);
 }
 
@@ -184,8 +184,8 @@ export function specFreqAt(up: number): number {
   return 20 * Math.pow(1000, Math.max(0, Math.min(1, up)));
 }
 
-/** "86 HZ", "2.4 KHZ", "12 KHZ". */
+/** "86 Hz", "2.4 kHz", "12 kHz". */
 export function freqText(hz: number): string {
-  if (hz < 1000) return `${Math.round(hz)} HZ`;
-  return `${hz < 10000 ? (hz / 1000).toFixed(1) : Math.round(hz / 1000)} KHZ`;
+  if (hz < 1000) return `${Math.round(hz)} Hz`;
+  return `${hz < 10000 ? (hz / 1000).toFixed(1) : Math.round(hz / 1000)} kHz`;
 }

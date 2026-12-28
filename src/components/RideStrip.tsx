@@ -1,43 +1,47 @@
-// RIDE's strip under the waveform, on the waveform's own time axis. Grey is
-// a line measured from the song (its top end, its loudness, its width);
-// orange is where the ride takes it, and what lies between them is what the
-// ride adds. Paper white is the hand: the pass being written, the point
-// being held. Drag a part up or down, drag a point, double-click for a new
-// one; a click goes there.
-import { useEffect, useRef, type RefObject } from 'react';
+// One setting along the song, on the waveform's own time axis. Grey is a
+// line measured from the song (its highs, its loudness, its width); orange
+// is where the setting takes it over time, and what lies between them is
+// what it adds. Paper white is the hand: the part it is in, the moves being
+// captured, the point being held. The parts of the song stand along the top:
+// press one to go there, and the slider under the strip is for that part.
+// Drag a part up or down, drag a point, double-click for a new one; a click
+// goes there.
+import { useEffect, useRef } from 'react';
 import { useStore, ridePass, rideTipsOf } from '../state/store';
 import { engine } from '../audio/engine';
 import { keptRange } from '../audio/dsp/params';
 import { RideReader, liftRide, rideAt, rideMoves, rideRange, tidyLane, type RideKey, type RideLane } from '../audio/dsp/ride';
 import { tipLaid } from '../audio/analysis/ride-tips';
-import { MEASURE_NAME } from '../audio/analysis/measures';
 import { RIDE_LINE, RIDE_NAME, rideEffect, rideFor, rideMeasured, rideText } from '../lib/ride-view';
 import {
-  addPoint, dropPoint, groundAt, lineAt, movePoint, pointUnder, rideLift, roomFor, stripLine, stripRange, type StripLine,
+  addPoint, dropPoint, groundAt, LIFT_RAMP_SEC, lineAt, movePoint, pointUnder, rideLift, roomFor, stripLine, stripRange, type StripLine,
 } from '../lib/ride-strip';
-import { nearestBeat, snapTo, timecode, type ViewRange } from '../lib/wave-math';
+import { nearestBeat, snapTo, timecode } from '../lib/wave-math';
+import { waveView as view, waveWheel } from '../lib/wave-view';
+import { partAt as partOf, partNames } from '../lib/sections';
+import { pageScrollsUnder } from '../lib/scroll';
 import { palette } from '../lib/palette';
-import '../styles/ride.css';
 
-const FONT = `10px 'IBM Plex Mono', monospace`;
-const FONT_TAB = `500 10px 'IBM Plex Mono', monospace`;
-const FONT_READ = `11px 'IBM Plex Mono', monospace`;
+/** Figures, and words. */
+const FONT = `12px 'IBM Plex Mono', monospace`;
+const FONT_WORD = `600 12px Archivo, sans-serif`;
+const FONT_READ = `500 13px Archivo, sans-serif`;
 /** A press that moves less than this is a click. */
 const DRAG_PX = 3;
 const SNAP_PX = 7;
-/** A part dragged up or down gets there in this long. */
-const LIFT_RAMP_SEC = 0.12;
-const PAD_TOP = 17;
+/** The row of the parts' names, and the row under it that says which line this is. */
+const PARTS_H = 24;
+const PAD_LABEL = 24;
 const PAD_BOTTOM = 6;
 
 /** What each measured line is, for the strip's corner. */
 const LINE_TEXT: Record<(typeof RIDE_LINE)[RideKey], string> = {
-  loudness: 'LOUDNESS',
-  tilt: `${MEASURE_NAME.tilt} · HIGHS OVER LOWS`,
-  presence: `${MEASURE_NAME.presence} · 1-4 KHZ`,
-  top: `${MEASURE_NAME.top} · 10-16 KHZ`,
-  harsh: `${MEASURE_NAME.harsh} · 4.5-9 KHZ`,
-  width: `${MEASURE_NAME.width} · SIDE OVER MIDDLE`,
+  loudness: 'How loud the song is',
+  tilt: 'How bright the song is',
+  presence: 'How far forward its middle is',
+  top: 'How much air it has',
+  harsh: 'How harsh its highs are',
+  width: 'How wide it is',
 };
 
 type Grab =
@@ -46,7 +50,7 @@ type Grab =
 
 let gestures = 0;
 
-export function RideStrip({ view }: { view: RefObject<ViewRange> }) {
+export function RideStrip() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const source = useStore((s) => s.source);
 
@@ -92,10 +96,13 @@ export function RideStrip({ view }: { view: RefObject<ViewRange> }) {
 
     // The part of the scale in view: it opens at once and closes gently.
     let lo = NaN, hi = NaN, loTo = 0, hiTo = 0;
-    const plateH = () => Math.max(1, h - PAD_TOP - PAD_BOTTOM);
-    const yOf = (db: number) => PAD_TOP + (1 - (db - lo) / (hi - lo)) * plateH();
+    /** Where the row of names ends: a song without parts has none. */
+    const partsH = () => ((st().tempo?.sections.length ?? 0) > 1 ? PARTS_H : 0);
+    const padTop = () => partsH() + PAD_LABEL;
+    const plateH = () => Math.max(1, h - padTop() - PAD_BOTTOM);
+    const yOf = (db: number) => padTop() + (1 - (db - lo) / (hi - lo)) * plateH();
     /** Nothing is drawn off the plate, not even while the scale is still on its way there. */
-    const onPlate = (y: number) => Math.max(2.5, Math.min(h - 2.5, y));
+    const onPlate = (y: number) => Math.max(partsH() + 2.5, Math.min(h - 2.5, y));
     const xOf = (sec: number) => ((sec - view.current.start) / (view.current.end - view.current.start)) * w;
     const secOf = (x: number) => view.current.start + (Math.max(0, Math.min(w, x)) / Math.max(1, w)) * (view.current.end - view.current.start);
     const pointY = (key: RideKey, lane: RideLane, i: number) => onPlate(yOf(ground(lane[i]) + rideLift(effect, key, baseOf(key), lane[i + 1])));
@@ -107,15 +114,13 @@ export function RideStrip({ view }: { view: RefObject<ViewRange> }) {
     let gesture = '';
     let hover: { x: number; y: number } | null = null;
 
-    /** The stretch a drag at `sec` takes hold of: the loop, or the part of the song it is in. */
-    const partAt = (sec: number): [number, number, string] => {
-      const s = st();
-      if (s.loopStartSec !== null && s.loopEndSec !== null && sec >= s.loopStartSec && sec <= s.loopEndSec) {
-        return [s.loopStartSec, s.loopEndSec, 'LOOP'];
-      }
-      const parts = s.tempo?.sections ?? [];
-      const p = parts.length > 1 ? parts.find((q) => sec >= q.startSec && sec < q.endSec) : undefined;
-      return p ? [p.startSec, p.endSec, p.label] : [0, dur, 'THE SONG'];
+    /** The stretch a drag at `sec` takes hold of. */
+    const partAt = (sec: number) => partOf(st(), sec);
+    /** The name under the pointer, as its place among the parts. */
+    const nameHere = (x: number, y: number): number => {
+      if (y >= partsH()) return -1;
+      const sec = secOf(x);
+      return st().tempo?.sections.findIndex((p) => sec >= p.startSec && sec < p.endSec) ?? -1;
     };
     /** A point settles on a beat, a part's edge, the loop or the trim this near (Alt: wherever it is put). */
     const snap = (sec: number, free: boolean): number => {
@@ -183,25 +188,43 @@ export function RideStrip({ view }: { view: RefObject<ViewRange> }) {
       ctx.fillStyle = pal.well;
       ctx.fillRect(0, 0, w, h);
 
-      // the part a drag would take, or has taken
-      const at = grab?.kind === 'part' ? ([grab.a, grab.b] as const)
-        : !grab && hover && pointHere(key, hover.x, hover.y) === null ? partAt(secOf(hover.x)) : null;
-      if (at) {
-        const x0 = Math.max(0, xOf(at[0])), x1 = Math.min(w, xOf(at[1]));
+      // the part the slider is for, and the one a drag would take or has taken
+      const top = partsH();
+      const shades: { x0: number; x1: number; alpha: number }[] = [];
+      const shade = (a: number, b: number, alpha: number) => {
+        const x0 = Math.max(0, xOf(a)), x1 = Math.min(w, xOf(b));
+        shades.push({ x0, x1, alpha });
         ctx.fillStyle = pal.text;
-        ctx.globalAlpha = grab ? 0.09 : 0.05;
-        ctx.fillRect(x0, 0, Math.max(0, x1 - x0), h);
+        ctx.globalAlpha = alpha;
+        ctx.fillRect(x0, top, Math.max(0, x1 - x0), h - top);
         ctx.globalAlpha = 1;
-      }
-      // where one part gives way to the next
-      if ((s.tempo?.sections.length ?? 0) > 1) {
-        ctx.fillStyle = pal.text;
-        ctx.globalAlpha = 0.16;
-        for (const p of s.tempo!.sections) {
-          const x = xOf(p.startSec);
-          if (p.startSec > 0.5 && x >= 0 && x <= w) ctx.fillRect(x, 0, 1, h);
-        }
-        ctx.globalAlpha = 1;
+      };
+      const chosen = partAt(s.playheadSec), here = partOf({ ...s, loopStartSec: null }, s.playheadSec);
+      if (!chosen.whole) shade(chosen.a, chosen.b, 0.07);
+      const named = hover && !grab ? nameHere(hover.x, hover.y) : -1;
+      const at = grab?.kind === 'part' ? grab
+        : !grab && hover && named < 0 && pointHere(key, hover.x, hover.y) === null ? partAt(secOf(hover.x)) : null;
+      if (at) shade(at.a, at.b, grab ? 0.06 : 0.04);
+      // the parts by name, and where one gives way to the next
+      if (top > 0) {
+        ctx.font = FONT_WORD;
+        ctx.textBaseline = 'middle';
+        s.tempo!.sections.forEach((p, i) => {
+          const x = xOf(p.startSec), xe = xOf(p.endSec);
+          if (xe < 0 || x > w) return;
+          const x0 = Math.max(0, x), x1 = Math.min(w, xe);
+          const on = p.startSec === here.a;
+          ctx.fillStyle = pal.text;
+          ctx.globalAlpha = on ? 1 : i === named ? 0.2 : 0.07;
+          ctx.fillRect(x0, 0, Math.max(0, x1 - x0 - 1), top - 1);
+          if (p.startSec > 0.5 && x >= 0) { ctx.globalAlpha = 0.16; ctx.fillRect(x, top, 1, h - top); }
+          ctx.globalAlpha = 1;
+          const name = partNames(p.label).find((n) => x1 - x0 > ctx.measureText(n).width + 14);
+          if (name) {
+            ctx.fillStyle = on ? pal.well : i === named ? pal.text : pal.src;
+            ctx.fillText(name, x0 + 7, top / 2);
+          }
+        });
       }
 
       // the lines: the song's, and where the ride takes it
@@ -279,17 +302,17 @@ export function RideStrip({ view }: { view: RefObject<ViewRange> }) {
           if (q > 0) return;
           ctx.setLineDash([]);
           ctx.globalAlpha = 1;
-          ctx.font = FONT;
+          ctx.font = FONT_WORD;
           ctx.textBaseline = 'top';
-          const text = `${t.found} · TRY ${t.does}`;
+          const text = `Suggested: ${t.does}`;
           const tw = ctx.measureText(text).width;
           const tx = Math.max(6, Math.min(w - tw - 60, x0 + 6));
           ctx.fillStyle = pal.well;
           ctx.globalAlpha = 0.85;
-          ctx.fillRect(tx - 4, h - 18, tw + 8, 15);
+          ctx.fillRect(tx - 4, h - 21, tw + 8, 18);
           ctx.globalAlpha = 1;
           ctx.fillStyle = pal.warn;
-          ctx.fillText(text, tx, h - 15);
+          ctx.fillText(text, tx, h - 18);
           ctx.setLineDash([4, 4]);
           ctx.globalAlpha = 0.75;
         });
@@ -330,46 +353,51 @@ export function RideStrip({ view }: { view: RefObject<ViewRange> }) {
       // which line this is, and the scale it is on
       const label = (text: string, x: number, y: number, ink: string, right = false) => {
         const tw = ctx.measureText(text).width, tx = right ? x - tw : x;
-        ctx.fillStyle = pal.well;
-        ctx.globalAlpha = 0.8;
-        ctx.fillRect(tx - 3, y - 2, tw + 6, 13);
+        // An edge in the colour of what is behind it keeps it readable where a line runs through.
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = pal.well;
+        ctx.strokeText(text, tx, y);
+        ctx.strokeStyle = pal.text;
+        for (const p of shades) {
+          if (tx < p.x0 || tx + tw > p.x1) continue;
+          ctx.globalAlpha = p.alpha;
+          ctx.strokeText(text, tx, y);
+        }
         ctx.globalAlpha = 1;
         ctx.fillStyle = ink;
         ctx.fillText(text, tx, y);
       };
       ctx.textBaseline = 'top';
-      ctx.font = FONT_TAB;
-      label(LINE_TEXT[RIDE_LINE[key]], 6, 4, pal.spec);
-      ctx.font = FONT;
-      if (!rideMeasured(key)) {
-        label(`THE ORANGE LINE IS HOW FAR ${RIDE_NAME[key]} IS TURNED`, 6 + ctx.measureText(LINE_TEXT[RIDE_LINE[key]]).width + 16, 4, pal.spec);
-      }
+      ctx.font = FONT_WORD;
+      label(!rideMeasured(key) ? `Grey: how loud the song is. Orange: how far ${RIDE_NAME[key]} is up` : LINE_TEXT[RIDE_LINE[key]], 8, top + 6, pal.spec);
       if (line) {
         const unit = RIDE_LINE[key] === 'loudness' ? 'LUFS' : 'dB';
-        label(`${hi.toFixed(0).replace('-', '−')} ${unit}`, w - 6, 4, pal.spec, true);
-        label(lo.toFixed(0).replace('-', '−'), w - 6, h - 14, pal.spec, true);
+        ctx.font = FONT;
+        label(`${hi.toFixed(0).replace('-', '−')} ${unit}`, w - 8, top + 6, pal.spec, true);
+        label(lo.toFixed(0).replace('-', '−'), w - 8, h - 18, pal.spec, true);
       } else {
-        label(s.tempo === null ? 'MEASURING THE SONG…' : 'NOT MEASURED FOR THIS SONG', w - 6, 4, pal.spec, true);
+        label(s.tempo === null ? 'Measuring the song…' : 'This song could not be measured', w - 8, top + 6, pal.spec, true);
       }
 
       // the readout: what is under the pointer, or in the hand
-      if (hover) {
+      if (hover && named < 0) {
         const px = grab?.kind === 'point' ? xOf((lane ?? grab.lane)[Math.min(grab.i, (lane ?? grab.lane).length - 2)]) : hover.x;
         const sec = secOf(px);
         const offset = rideAt(lane, sec);
         const lift = rideLift(effect, key, base, offset);
-        let text = timecode(sec, 1);
-        if (!grab) text += ` · ${partAt(sec)[2]}`;
-        text += ` · ${RIDE_NAME[key]} ${rideText(key, offset)}`;
-        if (key !== 'level' && rideMeasured(key) && Math.abs(lift) >= 0.05) text += ` · ${lift > 0 ? '+' : '−'}${Math.abs(lift).toFixed(1)} dB`;
-        if (!grab) text += hot !== null ? ' · DOUBLE-CLICK TAKES THE POINT OFF' : '';
+        const facts = [timecode(sec, 1)];
+        if (!grab) facts.push(partAt(sec).name);
+        facts.push(`${RIDE_NAME[key]} ${rideText(key, offset)}`);
+        if (key !== 'level' && rideMeasured(key) && Math.abs(lift) >= 0.05) facts.push(`${lift > 0 ? '+' : '−'}${Math.abs(lift).toFixed(1)} dB`);
+        if (!grab) facts.push(hot !== null ? 'double-click removes the point' : 'drag up or down');
+        const text = facts.join(', ');
         ctx.font = FONT_READ;
         const tw = ctx.measureText(text).width;
-        const tx = Math.max(6, Math.min(w - tw - 6, px + 14 + tw > w ? px - tw - 14 : px + 14));
-        const ty = Math.max(18, Math.min(h - 20, hover.y - 24));
+        const tx = Math.max(8, Math.min(w - tw - 8, px + 14 + tw > w ? px - tw - 14 : px + 14));
+        const ty = Math.max(top + 24, Math.min(h - 24, hover.y - 28));
         ctx.fillStyle = pal.well;
         ctx.globalAlpha = 0.9;
-        ctx.fillRect(tx - 6, ty - 4, tw + 12, 19);
+        ctx.fillRect(tx - 7, ty - 4, tw + 14, 22);
         ctx.globalAlpha = 1;
         ctx.fillStyle = pal.text;
         ctx.fillText(text, tx, ty);
@@ -391,6 +419,7 @@ export function RideStrip({ view }: { view: RefObject<ViewRange> }) {
     };
     const cursor = () => {
       canvas.style.cursor = grab ? (grab.kind === 'point' ? 'grabbing' : 'ns-resize')
+        : hover && nameHere(hover.x, hover.y) >= 0 ? 'pointer'
         : hover && pointHere(st().rideLane, hover.x, hover.y) !== null ? 'grab' : 'ns-resize';
     };
     const drop = (pointerId?: number) => {
@@ -411,6 +440,12 @@ export function RideStrip({ view }: { view: RefObject<ViewRange> }) {
       const p = place(e);
       hover = p;
       const s = st(), key = s.rideLane;
+      const named = nameHere(p.x, p.y);
+      if (named >= 0) {
+        // Its start may be cut off the front.
+        s.seekSec(Math.max(s.tempo!.sections[named].startSec, s.trimStartSec));
+        return;
+      }
       const i = pointHere(key, p.x, p.y);
       gesture = `strip-${++gestures}`;
       if (i !== null) {
@@ -418,7 +453,7 @@ export function RideStrip({ view }: { view: RefObject<ViewRange> }) {
         press = { ...p, grab: { kind: 'point', key, i, lane, dx: xOf(lane[i]) - p.x, dy: pointY(key, lane, i) - p.y } };
       } else {
         const sec = secOf(p.x);
-        const [a, b] = partAt(sec);
+        const { a, b } = partAt(sec);
         press = { ...p, grab: { kind: 'part', key, lane: s.rides[key], a, b, y: p.y, travel: 0, from: rideAt(s.rides[key], sec), sec } };
       }
     };
@@ -439,7 +474,7 @@ export function RideStrip({ view }: { view: RefObject<ViewRange> }) {
         const sec = snap(secOf(p.x + g.dx), e.altKey);
         const [rlo, rhi] = rideRange(g.key);
         // Where on the scale the pointer is, less the line under it: what the ride has to add.
-        const db = lo + (1 - (p.y + g.dy - PAD_TOP) / plateH()) * (hi - lo) - ground(sec);
+        const db = lo + (1 - (p.y + g.dy - padTop()) / plateH()) * (hi - lo) - ground(sec);
         const offset = Math.max(rlo - base, Math.min(rhi - base, rideFor(effect, g.key, base, db) - base));
         s.drawRide(g.key, movePoint(g.key, g.lane, g.i, sec, offset, dur), gesture);
       } else {
@@ -460,6 +495,7 @@ export function RideStrip({ view }: { view: RefObject<ViewRange> }) {
     const onDbl = (e: MouseEvent) => {
       if (e.button !== 0) return;
       const p = place(e), s = st(), key = s.rideLane, lane = s.rides[key];
+      if (nameHere(p.x, p.y) >= 0) return;
       const i = pointHere(key, p.x, p.y);
       gesture = `strip-${++gestures}`;
       if (i !== null && lane) s.drawRide(key, dropPoint(lane, i), gesture);
@@ -468,6 +504,9 @@ export function RideStrip({ view }: { view: RefObject<ViewRange> }) {
     const onCancel = (e: PointerEvent) => drop(e.pointerId);
     const onLost = () => drop();
     const onLeave = () => { hover = null; };
+    // The wheel zooms here as it does over the waveform: both show the same stretch.
+    const onWheel = (e: WheelEvent) => { if (e.ctrlKey || !pageScrollsUnder(canvas)) waveWheel.handle?.(e); };
+    canvas.addEventListener('wheel', onWheel, { passive: false });
     canvas.addEventListener('pointerdown', onDown);
     canvas.addEventListener('pointermove', onMove);
     canvas.addEventListener('pointerup', onUp);
@@ -485,13 +524,14 @@ export function RideStrip({ view }: { view: RefObject<ViewRange> }) {
       canvas.removeEventListener('lostpointercapture', onLost);
       canvas.removeEventListener('pointerleave', onLeave);
       canvas.removeEventListener('dblclick', onDbl);
+      canvas.removeEventListener('wheel', onWheel);
     };
-  }, [source, view]);
+  }, [source]);
 
   return (
-    <div className="ridestrip frame">
+    <div className="ridestrip">
       <canvas ref={canvasRef} role="img"
-        aria-label="The ride along the song: the measured line, and where the ride takes it. The fader and REC beside it, and the suggestions above, do the same from the keyboard." />
+        aria-label="The setting along the song. The chorus is usually one of the loud parts. The slider and the suggestions under it do the same from the keyboard." />
     </div>
   );
 }

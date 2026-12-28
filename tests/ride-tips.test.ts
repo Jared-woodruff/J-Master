@@ -1,4 +1,4 @@
-// What RIDE measures along a song, what a knob does to it, and what it
+// What Part by part measures along a song, what a knob does to it, and what it
 // offers from the two: every suggestion has to be about something real, and
 // the ride it lays has to do what it says.
 import { test } from 'node:test';
@@ -89,15 +89,17 @@ test('the knob for a number of dB is the one that gives them', () => {
   assert.equal(rideText('level', 0.01), '0.0 dB');
 });
 
-test('a peak that lost its top end gets AIR, sized to what is missing', () => {
+test('a peak that lost its top end gets Air, sized to what is missing', () => {
   const { l, r } = bed(duller(3));
   const m = measureTrack(l, r, FS);
   // (Noise is as wide in one part as in the next, which is a thing to say too: see below.)
   const tips = rideTips(PARTS, m, swell, FLAT, FS, false);
   assert.deepEqual(tips.map((t) => t.id), ['top']);
   const [t] = tips;
-  assert.equal(t.name, 'LAST PEAK DULL');
-  assert.equal(tipWhere(t), '0:40-1:00');
+  assert.equal(t.name, 'The last loud part is dull');
+  assert.match(t.found, /^The last loud part has \d\.\d dB less top end than the others$/);
+  assert.equal(t.does, `Air ${rideText('air', t.offset)}`);
+  assert.equal(tipWhere(t), '0:40 to 1:00');
   assert.ok(t.fault && t.offset > 0.3 && t.offset <= 0.7, `${t.offset}`);
   const laid = layShape('air', undefined, ...t.stretches[0], t.offset, t.rampSec, SEC)!;
   assert.ok(tipLaid(t, { air: laid }) && !tipLaid(t, {}));

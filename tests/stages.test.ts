@@ -94,8 +94,8 @@ test('oversampler: harmonics made at 4x do not fold back', () => {
   assert.ok(toneDb(naive, 13000, FS, 4800) > -25, 'the same clip without oversampling folds audibly');
 });
 
-// ── CHARACTER ──────────────────────────────────────────────────────────
-test('CHARACTER: the first step of the knob is as small as any other', () => {
+// ── Character ──────────────────────────────────────────────────────────
+test('Character: the first step of the knob is as small as any other', () => {
   // 2 kHz: far above the stage's 5 Hz DC blocker, whose phase would
   // otherwise be all the null shows.
   const x = sine(2000, 0.5, FS, -1);
@@ -116,7 +116,7 @@ test('CHARACTER: the first step of the knob is as small as any other', () => {
   assert.ok(h3[1] < h3[2] && h3[2] < h3[3], `H3 rises with drive: ${h3.map((v) => v.toFixed(1)).join(', ')}`);
 });
 
-test('CHARACTER: waking mid-stream carries on from the resting delay', () => {
+test('Character: waking mid-stream carries on from the resting delay', () => {
   const sat = new Saturator(FS);
   const x = bandOnly(whiteNoise(1, FS, -30, 5), 1000, 16000);
   const l = new Float32Array(x), r = new Float32Array(x);
@@ -130,8 +130,8 @@ test('CHARACTER: waking mid-stream carries on from the resting delay', () => {
   assert.ok(nullDb(ref, l, 23000, 26000) < -50, `join nulls to ${nullDb(ref, l, 23000, 26000).toFixed(1)} dB`);
 });
 
-// ── CLIP ───────────────────────────────────────────────────────────────
-test('CLIP: untouched under the knee, bounded above it', () => {
+// ── Clipping ───────────────────────────────────────────────────────────
+test('clipping: untouched under the knee, bounded above it', () => {
   for (const [mode, topDb] of [['soft', 3], ['hard', 1]] as const) {
     const quiet = sine(1000, 0.5, FS, -4);
     const c = new Clipper();
@@ -153,7 +153,7 @@ test('CLIP: untouched under the knee, bounded above it', () => {
   }
 });
 
-test('CLIP: the same result whatever the block size, resting or working', () => {
+test('clipping: the same result whatever the block size, resting or working', () => {
   // Quiet stretches (resting) between loud hits (working): the stage must
   // wake and rest at the same samples in a preview block and an export block.
   const s = song(6);
@@ -172,7 +172,7 @@ test('CLIP: the same result whatever the block size, resting or working', () => 
   assert.equal(nullDb(a.r, c.r), -Infinity);
 });
 
-test('CLIP: takes the limiter\'s work, at the same loudness', () => {
+test('clipping: takes the limiter\'s work, at the same loudness', () => {
   const src = song(16);
   const lufs = measureIntegratedLufs(src.l, src.r, FS);
   const base = { ...defaultParams(), targetLufs: -9, ceilingDb: -1, songLengthSec: 16 };
@@ -189,8 +189,8 @@ test('CLIP: takes the limiter\'s work, at the same loudness', () => {
   assert.ok(soft.clipMaxGrDb > 1 && off.clipMaxGrDb === 0);
 });
 
-// ── AIR RESTORE ────────────────────────────────────────────────────────
-test('AIR RESTORE: fills the band above the cut, leaves the rest alone', () => {
+// ── Rebuild the top end ────────────────────────────────────────────────
+test('Rebuild the top end: fills the band above the cut, leaves the rest alone', () => {
   const cut = 16000;
   const src = bandLimit(pinkNoise(6, FS, -20, 11), cut * 0.93);
   const before = bandDb(src, cut * 1.03, 21000);
@@ -209,7 +209,7 @@ test('AIR RESTORE: fills the band above the cut, leaves the rest alone', () => {
   }
 });
 
-test('AIR RESTORE: off is a pure delay, and block size does not matter', () => {
+test('Rebuild the top end: off is a pure delay, and block size does not matter', () => {
   const src = song(3);
   const ex = new AirRestore(FS);
   ex.setAmount(0);
@@ -228,8 +228,8 @@ test('AIR RESTORE: off is a pure delay, and block size does not matter', () => {
   assert.equal(nullDb(run(4096).l, run(128).l), -Infinity);
 });
 
-// ── WIDTH ──────────────────────────────────────────────────────────────
-test('WIDTH: widening never narrows any frequency', () => {
+// ── Width ──────────────────────────────────────────────────────────────
+test('Width: widening never narrows any frequency', () => {
   for (const width of [1.3, 1.45, 2]) {
     const wMid = 1 + (width - 1) * 0.7, wHigh = 1 + (width - 1) * 1.15;
     for (const f of [40, 100, 140, 180, 300, 1000, 2000, 3000, 6000, 12000]) {
@@ -247,8 +247,8 @@ test('WIDTH: widening never narrows any frequency', () => {
   }
 });
 
-// ── DENSITY ────────────────────────────────────────────────────────────
-test('DENSITY: the first hit after silence is compressed like any other', () => {
+// ── Density ────────────────────────────────────────────────────────────
+test('Density: the first hit after silence is compressed like any other', () => {
   const settle = (lead: Float32Array) => {
     const comp = new GlueCompressor(FS);
     comp.setAmount(1);
@@ -269,7 +269,7 @@ test('DENSITY: the first hit after silence is compressed like any other', () => 
   close(fromSilence, fromBed, 0.6, 'after silence vs after a quiet bed');
 });
 
-test('DENSITY: its make-up comes in with the knob, not all at once', () => {
+test('Density: its make-up comes in with the knob, not all at once', () => {
   const level = (density: number) => {
     const comp = new GlueCompressor(FS);
     comp.setAmount(density);
@@ -328,7 +328,7 @@ test('chain: a master with every stage working lines up with its source', () => 
   assert.equal(best, 0, `master lags its source by ${best} samples`);
 });
 
-test('TRIM: silent outside, the fades inside, the export only the kept part', () => {
+test('start and end: silent outside, the fades inside, the export only the kept part', () => {
   const tone = sine(1000, 10, FS, -12);
   const s = { l: tone, r: new Float32Array(tone) };
   const params = { trimStartSec: 2, trimEndSec: 8, fadeInSec: 1, fadeOutSec: 2, fadeInCurve: 'linear' as const, fadeOutCurve: 'linear' as const };
@@ -349,7 +349,7 @@ test('TRIM: silent outside, the fades inside, the export only the kept part', ()
   assert.ok(Math.abs(kept.L[0]) < 1e-4 && Math.abs(kept.L[kept.L.length - 1]) < 1e-3, 'starts and ends at silence');
 });
 
-test('TRIM: a cut with no fade gets a 3 ms edge instead of a click', () => {
+test('start and end: a cut with no fade gets a 3 ms edge instead of a click', () => {
   const p = { ...defaultParams(), trimStartSec: 1, trimEndSec: 3, songLengthSec: 5 };
   assert.equal(trimFadeGain(0.99, p), 0);
   assert.equal(trimFadeGain(1, p), 0);
@@ -406,11 +406,11 @@ test('solve: a target out of reach stops early and says so', () => {
   const lufs = measureIntegratedLufs(pk, pk2, FS);
   const params = { ...defaultParams(), targetLufs: -6, ceilingDb: -1, songLengthSec: 12 };
   let passes = 0;
-  const heard = renderMaster(pk, pk2, FS, params, lufs, (phase) => { if (phase.startsWith('LIMITING')) passes++; });
+  const heard = renderMaster(pk, pk2, FS, params, lufs, (phase) => { if (phase.startsWith('Working out the loudness')) passes++; });
   assert.equal(heard.reached, false);
   assert.ok(heard.lufs < -6.5, `landed at ${heard.lufs.toFixed(2)} LUFS`);
   assert.ok(heard.appliedGainDb < 25, `gain ${heard.appliedGainDb.toFixed(1)} dB`);
-  assert.ok(passes <= 9, `${passes} passes`);
+  assert.ok(passes > 0 && passes <= 9, `${passes} passes`);
   // Nobody listening to the progress: the same master.
   const silent = renderMaster(pk, pk2, FS, params, lufs);
   assert.equal(silent.appliedGainDb, heard.appliedGainDb);
@@ -434,7 +434,7 @@ test('render: delivered at 44.1 kHz, loudness and ceiling hold at that rate', ()
   assert.ok(tp8 <= -0.9, `independent 8x reading ${tp8.toFixed(3)} dBTP`);
 });
 
-test('SOURCE FIX: a dead side is filled, an inverted side is turned back', () => {
+test('stereo faults: a dead side is filled, an inverted side is turned back', () => {
   const x = sine(1000, 1, FS, -20);
   const dead = { l: x, r: new Float32Array(x.length) };
   const filled = runChain(dead, { sourceFix: 'left' }, 4096, { limiter: false, clipper: false }).out;

@@ -1,4 +1,4 @@
-// RIDE: a knob that moves with the song. The lines themselves, then what
+// Part by part: a knob that moves with the song. The lines themselves, then what
 // the chain makes of them: the same samples in any block size, the right
 // value at the right place, and no jump when a ride changes under it.
 import { test } from 'node:test';
@@ -104,7 +104,7 @@ test('lifting a stretch keeps its shape, and a line taken past its end stops the
   for (const t of [22, 24, 27, 30, 31.4]) close(rideAt(up, t), rideAt(old, t) + 0.3, 0.009, `${t} s`);
   for (const t of [0, 10, 21, 33, 50]) close(rideAt(up, t), rideAt(old, t), 0.009, `${t} s`);
   assert.equal(liftRide('air', up, 22, 32, 5, 0.5, 60)!.reduce((m, v, i) => (i % 2 ? Math.max(m, v) : m), 0), 1);
-  close(rideAt(shiftLane('level', [0, 2, 10, 5], 3)!, 10), 6, 1e-9, 'LEVEL stops at its end');
+  close(rideAt(shiftLane('level', [0, 2, 10, 5], 3)!, 10), 6, 1e-9, 'Volume stops at its end');
   // Lifted back down, it is gone.
   assert.equal(liftRide('air', liftRide('air', undefined, 5, 9, 0.3, 0.1, 60), 5, 9, -0.3, 0.1, 60), undefined);
 });
@@ -179,7 +179,7 @@ test('every knob rides: a line that holds still is the knob turned that far', ()
   }
 });
 
-test('LEVEL: the gain lands on the sample it was drawn for, and REF never hears it', () => {
+test('Volume: the gain lands on the sample it was drawn for, and Before never hears it', () => {
   const tone = sine(1000, 4, FS, -20);
   const src = { l: tone, r: new Float32Array(tone) };
   const rides: Rides = { level: [1, 0, 1.001, -6, 3, -6, 3.001, 3] };
@@ -200,7 +200,7 @@ test('LEVEL: the gain lands on the sample it was drawn for, and REF never hears 
   assert.ok(rmsDb(out.l, edge + 144, edge + 480) - rmsDb(flat.l, edge + 144, edge + 480) < -5.8, 'not late');
   const ref = run(src, { rides, bypass: true }, 128);
   const refFlat = run(src, { bypass: true }, 128);
-  assert.equal(nullDb(ref.l, refFlat.l), -Infinity, 'REF');
+  assert.equal(nullDb(ref.l, refFlat.l), -Infinity, 'Before');
 });
 
 test('a loop that wraps mid-block rides where the song does', () => {
@@ -239,7 +239,7 @@ test('a ride that changes while it plays: the knob glides on from where it is', 
   const chain = new MasterChain(FS, 128, { limiter: false, clipper: false });
   const base = { ...defaultParams(), songLengthSec: 3, air: 0.2 };
   const L = new Float32Array(tone), R = new Float32Array(tone);
-  // A pass holds AIR at 0.8; then it lands as a ride that says 0.8 here and lets go later.
+  // A pass holds Air at 0.8; then it lands as a ride that says 0.8 here and lets go later.
   chain.setParams({ ...base, air: 0.8, levelDb: -3 });
   chain.snapParams();
   const at = 1.5;

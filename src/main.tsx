@@ -1,7 +1,11 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles/theme.css';
-import './styles/app.css';
+import './styles/controls.css';
+import './styles/shell.css';
+import './styles/tabs.css';
+import './styles/sheets.css';
+import './styles/meters.css';
 import { App } from './App';
 import { useStore, chainParamsFrom, reportHtml } from './state/store';
 import { engine } from './audio/engine';

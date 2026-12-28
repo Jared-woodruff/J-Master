@@ -19,7 +19,7 @@ const atlas = JSON.parse(readFileSync(new URL('./banner-glyphs.json', import.met
 const C = {
   g950: '#0D0E10', g900: '#17191C', g800: '#222528', g700: '#33373C', g600: '#4A4F55',
   g500: '#63696F', g400: '#878D93', g300: '#AFB3B8', paper: '#FBFAF7', signal: '#FF4D00',
-  well: '#0A0B0D', hair: '#26292E', bar: '#3D4248', run: '#1F9D55',
+  well: '#0A0B0D', hair: '#26292E', bar: '#3D4248', run: '#1F9D55', warn: '#E8A200',
 };
 const EASE = 'cubic-bezier(.2,0,0,1)';
 const MINUS = '−';
@@ -139,11 +139,11 @@ function hero() {
     const h = Math.max(1.5, Math.min(1, a) * amp * 2);
     bars += `<rect x="${L + i * 4}" y="${f1(cy - h / 2)}" width="2" height="${f1(h)}"/>`;
   }
-  const sections = [[0, 'INTRO'], [0.24, 'PEAK'], [0.52, 'MID'], [0.64, 'PEAK'], [0.9, 'OUTRO']];
+  const sections = [[0, 'INTRO'], [0.24, 'LOUD'], [0.52, 'MEDIUM'], [0.64, 'LOUD'], [0.9, 'OUTRO']];
   const markers = sections.map(([p, label]) => {
     const x = L + p * (R - L);
-    return (p > 0 ? `<rect x="${f1(x)}" y="212" width="1" height="62" fill="${C.signal}" opacity=".55"/>` : '')
-      + type('mono', label, x + 4, 222, 8, { tracking: 0.12, fill: p > 0 ? C.g400 : C.g500 }).svg;
+    return (p > 0 ? `<rect x="${f1(x)}" y="210" width="1" height="64" fill="${C.signal}" opacity=".55"/>` : '')
+      + type('mono', label, x + 4, 218, 8, { tracking: 0.12, fill: p > 0 ? C.g400 : C.g500 }).svg;
   }).join('');
   const times = [['0:00', L, 'start'], ['1:04', (L + R) / 2, 'middle'], ['2:08', R, 'end']]
     .map(([t, x, a]) => type('mono', t, x, 290, 9, { anchor: a, fill: C.g500, tracking: 0.05 }).svg).join('');
@@ -153,7 +153,8 @@ function hero() {
     tracking: 0.02, perGlyph: true, cls: 'rise', stagger: 55, fills: { 1: C.signal },
   });
 
-  const meterRows = [['M', 0.62, 0.84, 1.1, -0.2], ['S', 0.66, 0.8, 1.7, -0.9], ['I', 0.73, 0.76, 2.4, -0.3], ['TP', 0.7, 0.9, 0.8, -0.5]];
+  // This moment, the last three seconds, the song so far, and the peaks.
+  const meterRows = [['NOW', 0.62, 0.84, 1.1, -0.2], ['3 S', 0.66, 0.8, 1.7, -0.9], ['ALL', 0.73, 0.76, 2.4, -0.3], ['PEAK', 0.7, 0.9, 0.8, -0.5]];
   const mx = 752, mw = 100;
   const meters = meterRows.map(([label, lo, hi, dur, delay], k) => {
     const y = 96 + k * 22;
@@ -203,7 +204,7 @@ ${crosshair(10, 10)}${crosshair(W - 10, 10)}${crosshair(10, H - 10)}${crosshair(
 const W = 880, H = 116;
 const WELL = { x: 596, y: 22, w: 256, h: 72 };
 
-function section({ id, n, kicker, title, spec, motif }) {
+function section({ id, n, fig = n, kicker, title, spec, motif }) {
   const t = type('display', title.replace(/\.$/, ''), 28, 76, 34, { tracking: 0.01, maxWidth: 520 });
   const dot = type('display', '.', 28 + t.width + 1, 76, t.size, { fill: C.signal });
   const m = motif(WELL.x, WELL.y, WELL.w, WELL.h);
@@ -219,77 +220,141 @@ ${type('mono', spec, 28, 98, 9.5, { tracking: 0.16, fill: C.g400, maxWidth: 548 
 <clipPath id="well-${id}"><rect x="${WELL.x}" y="${WELL.y}" width="${WELL.w}" height="${WELL.h}"/></clipPath>
 <rect x="${WELL.x}" y="${WELL.y}" width="${WELL.w}" height="${WELL.h}" fill="${C.well}" stroke="${C.hair}"/>
 <g clip-path="url(#well-${id})">${m.svg}</g>
-${type('mono', `FIG. ${n}`, WELL.x, WELL.y + WELL.h + 12, 7.5, { tracking: 0.2, fill: C.g500 }).svg}
+${type('mono', `FIG. ${fig}`, WELL.x, WELL.y + WELL.h + 12, 7.5, { tracking: 0.2, fill: C.g500 }).svg}
 ${type('mono', m.caption, WELL.x + WELL.w, WELL.y + WELL.h + 12, 7.5, { tracking: 0.2, fill: C.g500, anchor: 'end' }).svg}
 ${crosshair(10, H - 10)}${crosshair(W - 10, H - 10)}`;
   const label = `${title.replace(/\.$/, '')}: ${spec.toLowerCase()}`;
   writeFileSync(`${OUT}/banner-${id}.svg`, svgDoc(W, H, label, css, body));
 }
 
-// FIG: a file drops into the frame, the frame lights, the track appears.
-function motifDrop(x, y, w, h) {
-  const fx = x + w / 2 - 50, fy = y + 12, fw = 100, fh = h - 24;
-  let bars = '';
-  for (let i = 0; i < 20; i++) {
-    const a = 0.35 + 0.65 * Math.sin((i / 19) * Math.PI) * (0.6 + 0.4 * rnd(i + 7));
-    const bh = 4 + a * (fh - 14);
-    bars += `<rect x="${f1(fx + 9 + i * 4.3)}" y="${f1(fy + fh / 2 - bh / 2)}" width="2.2" height="${f1(bh)}"/>`;
+/** A small tick, its box `s` wide with the top left corner at (x, y). */
+const tick = (x, y, s, colour) =>
+  `<path d="M${f1(x)} ${f1(y + s * 0.55)}l${f1(s * 0.36)} ${f1(s * 0.36)}l${f1(s * 0.64)} ${f1(-s * 0.76)}" fill="none" stroke="${colour}" stroke-width="1.5"/>`;
+
+// FIG: a file drops in, one press, and the song is mastered. What was done
+// to it stands beside it.
+function motifOpen(x, y, w, h) {
+  const fx = x + 10, fy = y + 10, fw = 128, fh = h - 20, mid = fy + fh / 2;
+  const n = 29;
+  let was = '', now = '';
+  for (let i = 0; i < n; i++) {
+    const p = i / (n - 1);
+    const song = p < 0.1 || p > 0.92 ? 0.12 : p < 0.3 ? 0.4 : p < 0.55 ? 0.8 : p < 0.7 ? 0.45 : 0.85;
+    const a = song * (0.6 + 0.4 * rnd(i + 7));
+    const bx = f1(fx + 7 + i * 4), low = 2 + a * 20, high = 2 + a * 44;
+    was += `<rect x="${bx}" y="${f1(mid - low / 2)}" width="2.2" height="${f1(low)}"/>`;
+    now += `<rect x="${bx}" y="${f1(mid - high / 2)}" width="2.2" height="${f1(high)}"/>`;
   }
-  const tx = x + w / 2 - 11, ty = fy + 6;
+  const tx = fx + fw / 2 - 11, ty = mid - 14;
+  const bx = x + 150, bw = w - 160;
+  const done = ['SILENCE CUT', 'CENTRED', '5.5 DB LOUDER'].map((label, k) =>
+    `<g class="did d${k}">${tick(bx, y + 34.5 + k * 11, 6.5, C.signal)}${type('mono', label, bx + 12, y + 40.5 + k * 11, 7, { fill: C.g300, tracking: 0.08 }).svg}</g>`).join('');
   return {
-    caption: 'DROP · DECODE · ANALYSE',
-    svg: `<rect class="df" x="${fx}" y="${fy}" width="${fw}" height="${fh}" fill="none" stroke="${C.signal}" stroke-dasharray="3 3"/>
-<g class="dw" fill="${C.signal}">${bars}</g>
+    caption: 'DROP · PRESS · MASTERED',
+    svg: `<rect class="df" x="${fx}" y="${fy}" width="${fw}" height="${fh}" fill="none" stroke="${C.g600}" stroke-dasharray="3 3"/>
+<g class="was" fill="${C.g500}">${was}</g>
+<g class="now" fill="${C.signal}"><rect x="${fx}" y="${fy}" width="${fw}" height="${fh}" fill="none"/>${now}</g>
 <g class="tile">
 <path d="M${tx} ${ty}h15l7 7v21h-22z" fill="${C.g800}" stroke="${C.g400}"/>
 <path d="M${tx + 15} ${ty}v7h7" fill="none" stroke="${C.g400}"/>
-${type('monoMedium', 'WAV', tx + 11, ty + 23, 6.5, { anchor: 'middle', tracking: 0.05 }).svg}
-</g>`,
-    css: `.df{animation:df 4.8s infinite}
-@keyframes df{0%,40%{stroke:${C.g600}}46%,82%{stroke:${C.signal}}100%{stroke:${C.g600}}}
-.tile{opacity:0;animation:tile 4.8s ${EASE} infinite}
-@keyframes tile{0%{opacity:0;transform:translateY(-40px)}14%{opacity:1;transform:translateY(-26px)}40%{opacity:1;transform:translateY(0)}50%,100%{opacity:0;transform:translateY(3px)}}
-.dw{transform-box:fill-box;transform-origin:50% 50%;animation:dw 4.8s ${EASE} infinite}
-@keyframes dw{0%,46%{opacity:0;transform:scaleY(0)}60%,88%{opacity:1;transform:scaleY(1)}100%{opacity:0;transform:scaleY(1)}}`,
+${type('monoMedium', 'WAV', tx + 11, ty + 22, 6.5, { anchor: 'middle', tracking: 0.05 }).svg}
+</g>
+<rect class="go" x="${bx}" y="${y + 10}" width="${bw}" height="17" fill="${C.signal}"/>
+${type('monoMedium', 'MASTER IT FOR ME', bx + bw / 2, y + 21.2, 7, { anchor: 'middle', fill: C.g950, tracking: 0.08 }).svg}
+${done}`,
+    css: `.df{animation:df 8s infinite}
+@keyframes df{0%,10%{stroke:${C.g600}}13%,24%{stroke:${C.signal}}30%,100%{stroke:${C.g600}}}
+.tile{opacity:0;animation:tile 8s ${EASE} infinite}
+@keyframes tile{0%{opacity:0;transform:translateY(-38px)}5%{opacity:1;transform:translateY(-30px)}14%{opacity:1;transform:translateY(0)}20%,100%{opacity:0;transform:translateY(2px)}}
+.was{transform-box:fill-box;transform-origin:50% 50%;animation:was 8s ${EASE} infinite}
+@keyframes was{0%,16%{opacity:0;transform:scaleY(0)}25%,94%{opacity:1;transform:scaleY(1)}100%{opacity:0;transform:scaleY(1)}}
+.go{animation:go 8s infinite}
+@keyframes go{0%,34%{fill:${C.signal}}36%,38%{fill:${C.paper}}43%,100%{fill:${C.signal}}}
+.now{animation:now 8s linear infinite}
+@keyframes now{0%,39%{opacity:1;clip-path:inset(0 100% 0 0)}54%,94%{opacity:1;clip-path:inset(0 0 0 0)}100%{opacity:0;clip-path:inset(0 0 0 0)}}
+${[0, 1, 2].map((k) => `.d${k}{animation:d${k} 8s infinite}
+@keyframes d${k}{0%,${54 + k * 5}%{opacity:0}${57 + k * 5}%,94%{opacity:1}100%{opacity:0}}`).join('\n')}`,
   };
 }
 
-// FIG: three console knobs; needle and value arc move together.
-function motifKnobs(x, y, w, h) {
-  const knobs = [
-    { label: 'TONE', offs: [62, 30, 48, 22, 62] },
-    { label: 'DENSITY', offs: [70, 45, 26, 52, 70] },
-    { label: 'WIDTH', offs: [50, 24, 58, 34, 50] },
-  ];
-  const r = 17;
-  const cy = y + h / 2 - 5;
-  const stops = [0, 25, 50, 75, 100];
-  let svg = '';
+// FIG: the song is looked through, what is wrong with it is marked, and
+// one press puts it right: the silence at both ends goes, the flicker too.
+function motifCleanUp(x, y, w, h) {
+  const L = x + 10, R = x + w - 10, span = R - L, top = y + 24, foot = y + h - 9, mid = (top + foot) / 2;
+  const SCAN = 44, FIX = 60;
+  const ends = [0.13, 0.86], flicker = [0.52, 0.68];
+  const n = 59;
+  let bars = '';
+  for (let i = 0; i < n; i++) {
+    const p = i / (n - 1);
+    const inside = p > ends[0] && p < ends[1];
+    const e = !inside ? 0 : p < 0.3 ? 0.45 : p < 0.7 ? 0.95 : 0.6;
+    const bh = inside ? 3 + e * (0.6 + 0.4 * rnd(i + 31)) * (foot - top - 4) : 1;
+    bars += `<rect x="${f1(L + p * (span - 2))}" y="${f1(mid - bh / 2)}" width="2" height="${f1(bh)}"/>`;
+  }
+  const marks = [[0, ends[0]], flicker, [ends[1], 1]];
   let css = '';
-  knobs.forEach((k, i) => {
-    const cx = x + 48 + i * 80;
-    const pol = (a) => [cx + r * Math.sin((a * Math.PI) / 180), cy - r * Math.cos((a * Math.PI) / 180)];
-    const [sx, sy] = pol(-135);
-    const [ex, ey] = pol(135);
-    const arc = `M${f1(sx)} ${f1(sy)}A${r} ${r} 0 1 1 ${f1(ex)} ${f1(ey)}`;
-    const angle = (o) => -135 + 270 * (1 - o / 100);
-    svg += `<path d="${arc}" pathLength="100" fill="none" stroke="${C.g700}" stroke-width="3"/>
-<path class="ka${i}" d="${arc}" pathLength="100" fill="none" stroke="${C.signal}" stroke-width="3" stroke-dasharray="100 100" stroke-dashoffset="${k.offs[0]}"/>
-<circle cx="${cx}" cy="${cy}" r="${r - 7}" fill="${C.g900}" stroke="${C.hair}"/>
-<rect class="kn${i}" x="${cx - 1}" y="${cy - r + 5}" width="2" height="${r - 5}" fill="${C.signal}"/>
-<rect x="${cx - 2.5}" y="${cy - 2.5}" width="5" height="5" fill="${C.signal}"/>
-${type('mono', k.label, cx, cy + r + 13, 7, { anchor: 'middle', fill: C.g400, tracking: 0.14 }).svg}`;
-    css += `.ka${i}{animation:ka${i} 7s ${EASE} infinite}
-@keyframes ka${i}{${stops.map((s, j) => `${s}%{stroke-dashoffset:${k.offs[j]}}`).join('')}}
-.kn${i}{transform-origin:${cx}px ${cy}px;transform:rotate(${f1(angle(k.offs[0]))}deg);animation:kn${i} 7s ${EASE} infinite}
-@keyframes kn${i}{${stops.map((s, j) => `${s}%{transform:rotate(${f1(angle(k.offs[j]))}deg)}`).join('')}}
+  const washes = marks.map(([a, b], k) => {
+    const seen = f1(((a + b) / 2) * SCAN);
+    css += `.w${k}{opacity:0;animation:w${k} 8s infinite}
+@keyframes w${k}{0%,${seen}%{opacity:0}${f1(+seen + 2)}%,${FIX}%{opacity:1}${FIX + 4}%,100%{opacity:0}}
 `;
-  });
-  return { caption: 'EIGHT MACROS · YOUR PRESETS', svg, css };
+    return `<rect class="w${k}" x="${f1(L + a * span)}" y="${top}" width="${f1((b - a) * span)}" height="${foot - top}" fill="${C.warn}" fill-opacity=".34"/>`;
+  }).join('');
+  const cut = [[0, ends[0]], [ends[1], 1]].map(([a, b]) => {
+    let lines = '';
+    for (let q = L + a * span; q < L + b * span - 1; q += 6) lines += `M${f1(q)} ${foot}L${f1(Math.min(q + 12, L + b * span))} ${top}`;
+    return lines;
+  }).join('');
+  return {
+    caption: 'LISTEN · FIND · FIX ALL',
+    svg: `<g fill="${C.g400}">${bars}</g>${washes}
+<g class="cut"><path d="${cut}" stroke="${C.g600}" fill="none"/><path d="M${f1(L + ends[0] * span)} ${top - 3}v${foot - top + 6}M${f1(L + ends[1] * span)} ${top - 3}v${foot - top + 6}" stroke="${C.paper}" stroke-width="1.5"/></g>
+<rect class="scan" x="${L}" y="${top - 4}" width="1.5" height="${foot - top + 8}" fill="${C.paper}"/>
+<g class="found">${type('monoMedium', '3 PROBLEMS TO FIX', L, y + 15, 8, { fill: C.warn, tracking: 0.08 }).svg}</g>
+<g class="fixed">${tick(L, y + 8, 7.5, C.signal)}${type('monoMedium', '3 PROBLEMS FIXED', L + 13, y + 15, 8, { tracking: 0.08 }).svg}</g>`,
+    css: `${css}.cut{animation:cut 8s infinite}
+@keyframes cut{0%,${FIX}%{opacity:0}${FIX + 4}%,95%{opacity:1}100%{opacity:0}}
+.scan{opacity:0;animation:scan 8s linear infinite}
+@keyframes scan{0%{opacity:1;transform:translateX(0)}${SCAN}%{opacity:1;transform:translateX(${f1(span - 1.5)}px)}${SCAN + 2}%,100%{opacity:0;transform:translateX(${f1(span - 1.5)}px)}}
+.found{opacity:0;animation:found 8s infinite}
+@keyframes found{0%,${SCAN}%{opacity:0}${SCAN + 2}%,${FIX}%{opacity:1}${FIX + 1}%,100%{opacity:0}}
+.fixed{animation:fixed 8s infinite}
+@keyframes fixed{0%,${FIX + 1}%{opacity:0}${FIX + 4}%,95%{opacity:1}100%{opacity:0}}`,
+  };
 }
 
-// FIG: a hand rides the fader and its line is written into the song; under
-// it lie the stems, and the take you sing over them.
+// FIG: three of the sliders, each with a word at both ends. The colour
+// goes from where a slider rests to where the hand has it.
+function motifSliders(x, y, w, h) {
+  const rows = [
+    { name: 'TONE', ends: ['WARM', 'BRIGHT'], at: [-0.55, 0.35, 0.7, -0.2, -0.55] },
+    { name: 'IMPACT', ends: ['SOFT', 'PUNCHY'], at: [0.6, 0.15, -0.35, 0.75, 0.6] },
+    { name: 'WIDTH', ends: ['NARROW', 'WIDE'], at: [0.4, 0.8, 0.1, 0.55, 0.4] },
+  ];
+  const L = x + 92, R = x + w - 52, half = (R - L) / 2, rest = L + half;
+  const stops = [0, 25, 50, 75, 100];
+  let svg = '', css = '';
+  rows.forEach((r, i) => {
+    const cy = y + h / 2 + (i - 1) * 20;
+    svg += `${type('monoMedium', r.name, x + 12, cy + 2.6, 7.5, { tracking: 0.08 }).svg}
+${type('mono', r.ends[0], L - 7, cy + 2.4, 6.5, { anchor: 'end', fill: C.g400, tracking: 0.06 }).svg}
+<rect x="${L}" y="${cy - 1.5}" width="${R - L}" height="3" fill="${C.g700}"/>
+<rect class="sf${i}" x="${rest}" y="${cy - 1.5}" width="${half}" height="3" fill="${C.signal}"/>
+<rect x="${rest - 0.5}" y="${cy - 4}" width="1" height="8" fill="${C.g500}"/>
+<rect class="sg${i}" x="${rest - 2.5}" y="${cy - 6.5}" width="5" height="13" fill="${C.paper}"/>
+${type('mono', r.ends[1], R + 7, cy + 2.4, 6.5, { fill: C.g400, tracking: 0.06 }).svg}`;
+    css += `.sf${i}{transform-origin:${rest}px 0;transform:scaleX(${r.at[0]});animation:sf${i} 8s ${EASE} infinite}
+@keyframes sf${i}{${stops.map((s, j) => `${s}%{transform:scaleX(${r.at[j]})}`).join('')}}
+.sg${i}{transform:translateX(${f1(r.at[0] * half)}px);animation:sg${i} 8s ${EASE} infinite}
+@keyframes sg${i}{${stops.map((s, j) => `${s}%{transform:translateX(${f1(r.at[j] * half)}px)}`).join('')}}
+`;
+  });
+  return { caption: '30 STYLES · 9 SLIDERS', svg, css };
+}
+
+// FIG: a hand on the volume while the song plays, and its moves are written
+// into the song; under it lie the stems, and what you sing over them.
 function motifYours(x, y, w, h) {
   const names = x + 10, L = x + 46, R = x + w - 44, span = R - L;
   const fx = x + w - 21, mid = y + 20, reach = 11;
@@ -324,8 +389,8 @@ function motifYours(x, y, w, h) {
   // The whole pass long, however little of it there is to see: what uncovers a group goes by its width.
   const wide = (top, tall) => `<rect x="${L}" y="${top}" width="${span}" height="${tall}" fill="none"/>`;
   return {
-    caption: 'RIDE · STEMS · YOUR TAKE',
-    svg: `${name('LEVEL', mid, C.g400)}${name('DRUMS', y + 39, C.g500)}${name('BASS', y + 48, C.g500)}${name('YOU', y + 61.5, C.paper)}
+    caption: 'PART BY PART · STEMS · YOUR VOICE',
+    svg: `${name('VOLUME', mid, C.g400)}${name('DRUMS', y + 39, C.g500)}${name('BASS', y + 48, C.g500)}${name('YOU', y + 61.5, C.paper)}
 <rect x="${L}" y="${mid - 0.5}" width="${span}" height="1" fill="${C.g600}"/>
 <g fill="${C.bar}">${drums}${bass}</g>
 <rect x="${x}" y="${y + 53}" width="${R - x}" height="1" fill="${C.g500}"/>
@@ -347,82 +412,83 @@ function motifYours(x, y, w, h) {
   };
 }
 
-// FIG: the stereo image, collapsing to a line when the monitor goes MONO.
+// FIG: the switch between the song as it came and the master, with the
+// stereo picture of each. Both play equally loud.
 function motifListen(x, y, w, h) {
   const cx = x + 52, cy = y + h / 2, s = 27;
-  let cloud = '', line = '';
-  for (let i = 0; i < 64; i++) {
-    const a = rnd(i) * Math.PI * 2;
-    const rr = Math.sqrt(rnd(i + 99));
-    const dx = Math.cos(a) * rr * 13;
-    const dy = Math.sin(a) * rr * 22;
-    cloud += `<rect x="${f1(cx + dx - 0.8)}" y="${f1(cy + dy - 0.8)}" width="1.6" height="1.6"/>`;
-    line += `<rect x="${f1(cx - 0.8)}" y="${f1(cy + dy * 1.1 - 0.8)}" width="1.6" height="1.6"/>`;
-  }
+  const cloud = (wide, tall, seed) => {
+    let dots = '';
+    for (let i = 0; i < 64; i++) {
+      const a = rnd(i + seed) * Math.PI * 2, r = Math.sqrt(rnd(i + seed + 99));
+      dots += `<rect x="${f1(cx + Math.cos(a) * r * wide - 0.8)}" y="${f1(cy + Math.sin(a) * r * tall - 0.8)}" width="1.6" height="1.6"/>`;
+    }
+    return dots;
+  };
   const guides = `<path d="M${cx} ${cy - s}V${cy + s}M${cx - s} ${cy}H${cx + s}M${f1(cx - s * 0.7)} ${f1(cy - s * 0.7)}L${f1(cx + s * 0.7)} ${f1(cy + s * 0.7)}M${f1(cx + s * 0.7)} ${f1(cy - s * 0.7)}L${f1(cx - s * 0.7)} ${f1(cy + s * 0.7)}" stroke="${C.g700}" stroke-width="1"/>`;
-  const chipX = x + 112;
-  const chips = ['ST', 'MONO', 'SIDE'].map((label, k) => {
-    const cxk = chipX + k * 46;
-    return `<rect class="chip c${k}" x="${cxk}" y="${y + 12}" width="42" height="16" stroke="${C.g600}"/>`
-      + type('monoMedium', label, cxk + 21, y + 23.5, 7.5, { anchor: 'middle', tracking: 0.08 }).svg;
-  }).join('');
-  const vu = [0, 1].map((k) => {
-    const vx = chipX + k * 18;
-    return `<rect x="${vx}" y="${y + 36}" width="12" height="26" fill="${C.g800}"/>`
-      + `<rect class="vu" x="${vx}" y="${y + 36}" width="12" height="26" fill="${C.signal}" style="animation-duration:${k ? 0.9 : 1.2}s;animation-delay:-${k * 0.4}s"/>`;
-  }).join('');
+  const sx = x + 108, half = 68, sy = y + 12, sh = 19;
+  const side = (k, label, colour) => {
+    const left = sx + k * half;
+    const word = (fill) => type('monoMedium', label, left + 24, sy + 12.3, 7.5, { fill, tracking: 0.08 }).svg;
+    return `<rect x="${left + 10}" y="${sy + 6.5}" width="6" height="6" fill="${colour}"/><g class="off${k}">${word(C.g300)}</g><g class="on${k}">${word(C.g950)}</g>`;
+  };
+  const bar = (cls, fill) => `<g class="${cls}"><rect class="vu" x="${sx}" y="${y + 43}" width="${half * 2}" height="6" fill="${fill}"/></g>`;
+  const level = `<rect x="${sx}" y="${y + 43}" width="${half * 2}" height="6" fill="${C.g800}"/>${bar('before', C.g300)}${bar('after', C.signal)}`;
   return {
-    caption: 'MON · NORM · VECTORSCOPE',
-    svg: `${guides}<g class="cloud" fill="${C.signal}">${cloud}</g><g class="mono" fill="${C.signal}">${line}</g>${chips}${vu}
-${type('mono', 'NORM', chipX + 44, y + 47, 7.5, { fill: C.g400, tracking: 0.14 }).svg}
-${type('monoMedium', `${num(-3, 1)} DB`, chipX + 44, y + 60, 8.5, { fill: C.signal, tracking: 0.08 }).svg}`,
-    css: `.cloud{transform-box:fill-box;transform-origin:50% 50%;animation:cloud 6s ${EASE} infinite}
-@keyframes cloud{0%,38%{opacity:1;transform:scale(1,1)}46%,78%{opacity:0;transform:scale(.08,1.05)}86%,100%{opacity:1;transform:scale(1,1)}}
-.mono{opacity:0;animation:mono 6s ${EASE} infinite}
-@keyframes mono{0%,40%{opacity:0}46%,78%{opacity:1}84%,100%{opacity:0}}
-.chip{fill:${C.g900}}
-.c0{fill:${C.signal};animation:chip0 6s infinite}
-.c1{animation:chip1 6s infinite}
-@keyframes chip0{0%,40%{fill:${C.signal}}44%,82%{fill:${C.g900}}86%,100%{fill:${C.signal}}}
-@keyframes chip1{0%,40%{fill:${C.g900}}44%,82%{fill:${C.signal}}86%,100%{fill:${C.g900}}}
-.vu{transform-box:fill-box;transform-origin:50% 100%;transform:scaleY(.7);animation:vu 1s ease-in-out infinite alternate}
-@keyframes vu{from{transform:scaleY(.45)}to{transform:scaleY(.9)}}`,
+    caption: 'BEFORE · AFTER · EQUALLY LOUD',
+    svg: `${guides}<g class="before" fill="${C.g300}">${cloud(7, 19, 0)}</g><g class="after" fill="${C.signal}">${cloud(15, 23, 5)}</g>
+<rect x="${sx}" y="${sy}" width="${half * 2}" height="${sh}" fill="${C.g900}" stroke="${C.g600}"/>
+<rect class="pick" x="${sx}" y="${sy}" width="${half}" height="${sh}" fill="${C.paper}"/>
+${side(0, 'BEFORE', C.g500)}${side(1, 'AFTER', C.signal)}
+${level}
+${type('mono', 'EQUALLY LOUD', sx, y + 61, 6.5, { fill: C.g400, tracking: 0.1 }).svg}`,
+    css: `.pick{transform:translateX(${half}px);animation:pick 7s infinite}
+@keyframes pick{0%,45%{transform:translateX(0)}46%,95%{transform:translateX(${half}px)}96%,100%{transform:translateX(0)}}
+.before,.on0,.off1{opacity:0;animation:first 7s infinite}
+@keyframes first{0%,45%{opacity:1}46%,95%{opacity:0}96%,100%{opacity:1}}
+.after,.on1,.off0{animation:then 7s infinite}
+@keyframes then{0%,45%{opacity:0}46%,95%{opacity:1}96%,100%{opacity:0}}
+.vu{transform-box:fill-box;transform-origin:0 50%;transform:scaleX(.74);animation:vu 1.75s ease-in-out infinite alternate}
+@keyframes vu{from{transform:scaleX(.7)}to{transform:scaleX(.78)}}`,
   };
 }
 
-// FIG: analysis reads the track; sections and the tempo appear behind it.
-function motifAnalysis(x, y, w, h) {
-  const L = x + 10, R = x + w - 10, cy = y + h / 2 + 7;
-  const n = 58;
-  const SCAN = 62;
-  let bars = '';
-  for (let i = 0; i < n; i++) {
-    const p = i / n;
-    const e = p < 0.2 ? 0.35 : p < 0.55 ? 0.95 : p < 0.72 ? 0.45 : p < 0.9 ? 1 : 0.4;
-    const bh = 3 + e * (0.6 + 0.4 * rnd(i + 31)) * 34;
-    bars += `<rect x="${f1(L + p * (R - L))}" y="${f1(cy - bh / 2)}" width="2" height="${f1(bh)}"/>`;
-  }
+// FIG: say where the song will be played, and the loudness goes there.
+function motifLoudness(x, y, w, h) {
+  const L = x + 12, R = x + w - 12, lo = -24, hi = -6, before = -19;
+  const X = (v) => L + ((v - lo) / (hi - lo)) * (R - L);
+  const places = [['SPOTIFY', -14, 'NORMAL'], ['APPLE MUSIC', -16, 'NORMAL'], ['CLUB', -9, 'LOUD']];
+  const cw = (R - L - 8) / 3, ty = y + 46;
+  // Each place has its third of the loop: when it is up, and when the slider has moved on.
+  const from = [0, 34, 67], to = [31, 64, 96];
+  const show = (k, off, on) => (k === 0
+    ? `0%,${to[0]}%{${on}}${to[0] + 1}%,${to[2]}%{${off}}${to[2] + 1}%,100%{${on}}`
+    : `0%,${from[k] - 1}%{${off}}${from[k]}%,${to[k]}%{${on}}${to[k] + 1}%,100%{${off}}`);
   let css = '';
-  const marks = [[0.2, 'PEAK'], [0.55, 'MID'], [0.72, 'PEAK'], [0.9, 'OUTRO']].map(([p, label], k) => {
-    const mx = L + p * (R - L);
-    const at = f1(p * SCAN);
-    css += `.mk${k}{animation:mk${k} 6s infinite}
-@keyframes mk${k}{0%,${at}%{opacity:0}${f1(p * SCAN + 1.5)}%,94%{opacity:1}100%{opacity:0}}
+  const cards = places.map(([name, at, word], k) => {
+    const px = L + k * (cw + 4);
+    css += `.p${k}{${k ? 'opacity:0;' : ''}animation:p${k} 9s infinite}
+@keyframes p${k}{${show(k, 'opacity:0', 'opacity:1')}}
 `;
-    return `<g class="mk${k}"><rect x="${f1(mx)}" y="${y + 18}" width="1" height="${h - 24}" fill="${C.signal}"/>`
-      + type('mono', label, mx + 3, y + 24, 6.5, { fill: C.g400, tracking: 0.12 }).svg + '</g>';
+    return `<rect x="${f1(px)}" y="${y + 6}" width="${f1(cw)}" height="17" fill="${C.g900}"/>
+${type('monoMedium', name, px + cw / 2, y + 17.2, 7, { anchor: 'middle', fill: C.g300, tracking: 0.06 }).svg}
+<g class="p${k}"><rect x="${f1(px)}" y="${y + 6}" width="${f1(cw)}" height="17" fill="none" stroke="${C.paper}" stroke-width="1.4"/>
+${type('display', word, L, y + 36, 10, { tracking: 0.02 }).svg}${type('monoMedium', `${num(at, 1)} LUFS`, R, y + 36, 8, { anchor: 'end', tracking: 0.04 }).svg}</g>`;
   }).join('');
+  const steps = [[0, 0], [31, 0], [36, 1], [64, 1], [69, 2], [96, 2], [100, 0]];
+  const full = R - L;
   return {
-    caption: 'TEMPO · SECTIONS · DIAGNOSIS',
-    svg: `<g fill="${C.bar}">${bars}</g><g class="lit" fill="${C.signal}" fill-opacity=".85">${bars}</g>${marks}
-<rect class="scan" x="${L}" y="${y + 4}" width="1.5" height="${h - 8}" fill="${C.paper}"/>
-<g class="bpm">${type('monoMedium', '110.2 BPM', R, y + 12, 8, { anchor: 'end', tracking: 0.1 }).svg}</g>`,
-    css: `${css}.lit{animation:lit 6s linear infinite}
-@keyframes lit{0%{opacity:1;clip-path:inset(0 100% 0 0)}${SCAN}%{clip-path:inset(0 0 0 0)}94%{opacity:1;clip-path:inset(0 0 0 0)}100%{opacity:0;clip-path:inset(0 0 0 0)}}
-.scan{opacity:0;animation:scan 6s linear infinite}
-@keyframes scan{0%{opacity:1;transform:translateX(0)}${SCAN}%{opacity:1;transform:translateX(${R - L}px)}66%,100%{opacity:0;transform:translateX(${R - L}px)}}
-.bpm{animation:bpm 6s infinite}
-@keyframes bpm{0%,62%{opacity:0}66%,94%{opacity:1}100%{opacity:0}}`,
+    caption: 'WHERE WILL IT BE PLAYED?',
+    svg: `${cards}
+<rect x="${L}" y="${ty}" width="${full}" height="4" fill="${C.g700}"/>
+<rect class="lf" x="${L}" y="${ty}" width="${full}" height="4" fill="${C.signal}"/>
+<rect x="${f1(X(before) - 0.5)}" y="${ty - 3}" width="1" height="10" fill="${C.g300}"/><rect x="${f1(X(-14) - 0.5)}" y="${ty - 3}" width="1" height="10" fill="${C.g500}"/>
+<rect class="lg" x="${L - 2.5}" y="${ty - 4.5}" width="5" height="13" fill="${C.paper}"/>
+${type('mono', 'BEFORE', X(before), y + 64, 6.5, { anchor: 'middle', fill: C.g400, tracking: 0.08 }).svg}
+${type('mono', 'STREAMING', X(-14), y + 64, 6.5, { anchor: 'middle', fill: C.g400, tracking: 0.08 }).svg}`,
+    css: `${css}.lf{transform-origin:${L}px 0;transform:scaleX(${((X(-14) - L) / full).toFixed(3)});animation:lf 9s ${EASE} infinite}
+@keyframes lf{${steps.map(([p, k]) => `${p}%{transform:scaleX(${((X(places[k][1]) - L) / full).toFixed(3)})}`).join('')}}
+.lg{transform:translateX(${f1(X(-14) - L)}px);animation:lg 9s ${EASE} infinite}
+@keyframes lg{${steps.map(([p, k]) => `${p}%{transform:translateX(${f1(X(places[k][1]) - L)}px)}`).join('')}}`,
   };
 }
 
@@ -570,17 +636,19 @@ ${type('mono', '© JAMWARE RECORDS', x + 90, y + 56, 7.5, { fill: C.g400, tracki
 }
 
 writeFileSync(`${OUT}/banner-hero.svg`, hero());
+// Numbered as the app numbers them: 0 is the overview, 1 to 4 are its steps.
 const SECTIONS = [
-  { id: 'drop', n: '01', kicker: 'WORKFLOW', title: 'Drop it in.', spec: 'ANY WAV · FLAC · MP3 · DROP ANYWHERE · TAKES COMPARED BLIND', motif: motifDrop },
-  { id: 'console', n: '02', kicker: 'THE CONSOLE', title: 'Shape it.', spec: 'EIGHT MACROS · YOUR PRESETS · 6-BAND EQ · DE-SHIMMER · A/B · UNDO', motif: motifKnobs },
-  { id: 'yours', n: '03', kicker: 'HANDS ON', title: 'Make it yours.', spec: 'RIDE THE KNOBS · STEMS ON FADERS · RECORD OVER THE TOP', motif: motifYours },
-  { id: 'listen', n: '04', kicker: 'MONITORING', title: 'Hear it honestly.', spec: 'SPLIT COMPARE · LOOP · REF · MON MATRIX · NORM · VECTORSCOPE', motif: motifListen },
-  { id: 'intelligence', n: '05', kicker: 'ANALYSIS', title: 'Let it listen.', spec: 'TEMPO · SECTIONS · DIAGNOSIS · AUTO-MASTER · HOUSE SOUND', motif: motifAnalysis },
-  { id: 'formats', n: '06', kicker: 'DELIVERY', title: 'Ship it.', spec: 'WAV · FLAC · MP3 · OPUS · COVER ART · CROSSFADES · CD IMAGE', motif: motifFormats },
-  { id: 'architecture', n: '07', kicker: 'ENGINE', title: 'Under the hood.', spec: 'ONE DSP CORE · PREVIEW = EXPORT · BS.1770-4 METERING', motif: motifEngine },
-  { id: 'verification', n: '08', kicker: 'PROOF', title: 'Measured, not claimed.', spec: 'EVERY NUMBER BELOW CAME FROM THE RUNNING APP', motif: motifProof },
-  { id: 'start', n: '09', kicker: 'INSTALL', title: 'Get it.', spec: 'WINDOWS INSTALLER + PORTABLE · OR BUILD FROM SOURCE', motif: motifInstall },
-  { id: 'license', n: '10', kicker: 'OPEN SOURCE', title: 'License.', spec: `GPL-3.0 · © JMW SOFTWARE · JAMWARE RECORDS`, motif: motifLicense },
+  { id: 'open', n: '00', kicker: 'OVERVIEW', title: 'Open a song.', spec: 'DROP IT ANYWHERE · MASTER IT FOR ME · COMPARE VERSIONS', motif: motifOpen },
+  { id: 'clean-up', n: '01', kicker: 'CLEAN UP', title: 'Fix what is wrong.', spec: 'TWELVE CHECKS · FIX ALL · START AND END · STEADY THE TEMPO', motif: motifCleanUp },
+  { id: 'sound', n: '02', fig: '02A', kicker: 'SOUND', title: 'Pick a style.', spec: '30 STYLES · 9 SLIDERS WITH WORDS ON THEM · EQUALISER', motif: motifSliders },
+  { id: 'yours', n: '02', fig: '02B', kicker: 'SOUND', title: 'Make it yours.', spec: 'STEMS · SING OVER IT · PART BY PART · MATCH A SONG', motif: motifYours },
+  { id: 'loudness', n: '03', kicker: 'LOUDNESS', title: 'Say where it plays.', spec: 'SPOTIFY · APPLE MUSIC · YOUTUBE · CLUB · CD', motif: motifLoudness },
+  { id: 'export', n: '04', kicker: 'EXPORT', title: 'Save the master.', spec: 'WAV · FLAC · MP3 · OPUS · COVER · SEVERAL SONGS · ALBUMS', motif: motifFormats },
+  { id: 'listen', n: '05', kicker: 'LISTENING', title: 'Hear it honestly.', spec: 'BEFORE AND AFTER · LOOP · MONO · AS ON SPOTIFY · METERS', motif: motifListen },
+  { id: 'architecture', n: '06', kicker: 'ENGINE', title: 'Under the hood.', spec: 'ONE DSP CORE · PREVIEW = EXPORT · BS.1770-4 METERING', motif: motifEngine },
+  { id: 'verification', n: '07', kicker: 'PROOF', title: 'Measured, not claimed.', spec: 'EVERY NUMBER BELOW CAME FROM THE RUNNING APP', motif: motifProof },
+  { id: 'start', n: '08', kicker: 'INSTALL', title: 'Get it.', spec: 'WINDOWS INSTALLER + PORTABLE · OR BUILD FROM SOURCE', motif: motifInstall },
+  { id: 'license', n: '09', kicker: 'OPEN SOURCE', title: 'License.', spec: `GPL-3.0 · © JMW SOFTWARE · JAMWARE RECORDS`, motif: motifLicense },
 ];
 for (const s of SECTIONS) section(s);
 console.log(`banners written to ${OUT}/: hero + ${SECTIONS.length} sections`);

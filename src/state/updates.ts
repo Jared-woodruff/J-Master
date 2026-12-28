@@ -1,7 +1,7 @@
 // The update check, as the window sees it. Off until the person turns it
 // on; then once a day, or whenever they ask. The main process does the
 // asking and the checking (electron/updates.ts): this keeps the answer and
-// says it in the console's words.
+// says it in words.
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { useStore } from './store';
@@ -56,21 +56,23 @@ interface UpdateState {
 const bridge = () => (window as any).jmaster as Record<string, any> | undefined;
 const toast = (text: string, kind: 'info' | 'run' | 'warn' | 'fault') => useStore.getState().pushToast(text, kind);
 
+// Each stands in a row by itself, and closes a sentence in a message.
+// (scripts/smoke.mjs looks for some of them: change both at once.)
 const CHECK_PROBLEM: Record<string, string> = {
-  offline: 'GITHUB DID NOT ANSWER',
-  missing: 'THE LATEST RELEASE HAS NO SIGNED FILE LIST',
-  unreadable: 'GITHUB SENT SOMETHING THAT IS NOT A RELEASE LIST',
-  unsigned: 'THE RELEASE LIST IS NOT SIGNED BY JAMWARE RECORDS · IGNORED',
-  invalid: 'THE RELEASE LIST IS SIGNED BUT DAMAGED · IGNORED',
+  offline: 'GitHub didn’t answer',
+  missing: 'The latest release has no signed file list',
+  unreadable: 'What GitHub sent is not a release list',
+  unsigned: 'The release list is not signed by Jamware Records, so it was ignored',
+  invalid: 'The release list is signed but damaged, so it was ignored',
 };
 
 const DOWNLOAD_PROBLEM: Record<string, string> = {
-  nothing: 'CHECK FOR UPDATES FIRST',
-  busy: 'ALREADY DOWNLOADING',
-  offline: 'THE DOWNLOAD STOPPED · GITHUB DID NOT ANSWER',
-  mismatch: 'THE DOWNLOAD DID NOT MATCH THE SIGNED RELEASE · DELETED',
-  cancelled: 'DOWNLOAD CANCELLED',
-  disk: 'THE DOWNLOAD COULD NOT BE SAVED',
+  nothing: 'Check for updates first',
+  busy: 'The download is running already',
+  offline: 'The download stopped, because GitHub didn’t answer',
+  mismatch: 'The download did not match the signed release, so it was deleted',
+  cancelled: 'The download was cancelled',
+  disk: 'The download couldn’t be saved',
 };
 
 export const useUpdates = create<UpdateState>()(persist((set, get) => ({
@@ -102,14 +104,14 @@ export const useUpdates = create<UpdateState>()(persist((set, get) => ({
     } catch (err) {
       r = { status: 'failed', reason: 'offline', detail: String(err) };
     }
-    // Read again: INSTALL can run while the check is out.
+    // Read again: an install can start while the check is out.
     const s = get();
     if (r.status === 'current') {
       set({
         checking: false, phase: 'current', latest: r.latest, date: null, notes: null, file: null,
         readyName: null, readyKind: null, received: 0, problem: null, lastCheck: Date.now(),
       });
-      if (manual) toast(`J-MASTER IS UP TO DATE · ${r.latest}`, 'run');
+      if (manual) toast(`J-Master is up to date. ${r.latest} is the latest version.`, 'run');
     } else if (r.status === 'available') {
       // A verified download of this very version stays ready.
       const keepReady = s.phase === 'ready' && s.latest === r.latest;
@@ -118,9 +120,9 @@ export const useUpdates = create<UpdateState>()(persist((set, get) => ({
         file: r.file, problem: null, lastCheck: Date.now(),
         ...(keepReady ? {} : { readyName: null, readyKind: null, received: 0 }),
       });
-      if (!keepReady) toast(`J-MASTER ${r.latest} IS OUT · SIGNED BY JAMWARE RECORDS`, 'info');
+      if (!keepReady) toast(`J-Master ${r.latest} is out. You can get it under About.`, 'info');
     } else {
-      const words = CHECK_PROBLEM[r.reason] ?? 'UPDATE CHECK FAILED';
+      const words = CHECK_PROBLEM[r.reason] ?? 'Something went wrong';
       // A list that fails its signature is worth saying even unasked;
       // GitHub out of reach, or a Wi-Fi sign-in page in its place, is not
       // (and the next hour tries again).
@@ -130,7 +132,7 @@ export const useUpdates = create<UpdateState>()(persist((set, get) => ({
       const known = s.phase === 'available' || s.phase === 'ready';
       set({ checking: false, problem: words, ...(known ? {} : { phase: 'failed' }), ...(passing ? {} : { lastCheck: Date.now() }) });
       if (manual || r.reason === 'unsigned' || r.reason === 'invalid') {
-        toast(`UPDATE CHECK · ${words}`, passing || r.reason === 'missing' ? 'warn' : 'fault');
+        toast(`Can’t check for updates. ${words}.`, passing || r.reason === 'missing' ? 'warn' : 'fault');
       }
     }
   },
@@ -156,11 +158,11 @@ export const useUpdates = create<UpdateState>()(persist((set, get) => ({
     }
     if (r.status === 'ready') {
       set({ phase: 'ready', readyName: r.name, readyKind: r.kind, received: s.file.size });
-      toast(`VERIFIED · ${r.name.toUpperCase()} MATCHES THE SIGNED RELEASE`, 'run');
+      toast(`${r.name} is in your Downloads folder. It matches the signed release.`, 'run');
     } else {
-      const words = DOWNLOAD_PROBLEM[r.reason] ?? 'THE DOWNLOAD FAILED';
+      const words = DOWNLOAD_PROBLEM[r.reason] ?? 'The download failed';
       set({ phase: 'available', received: 0, problem: r.reason === 'cancelled' ? null : words });
-      toast(words, r.reason === 'mismatch' ? 'fault' : r.reason === 'cancelled' ? 'info' : 'warn');
+      toast(`${words}.`, r.reason === 'mismatch' ? 'fault' : r.reason === 'cancelled' ? 'info' : 'warn');
     }
   },
 
@@ -173,14 +175,14 @@ export const useUpdates = create<UpdateState>()(persist((set, get) => ({
     if (!b?.installUpdate || get().phase !== 'ready') return;
     const r: string = await b.installUpdate().catch(() => 'failed');
     if (r === 'started') {
-      toast('INSTALLER STARTED · J-MASTER IS CLOSING', 'run');
+      toast('The installer is starting. J-Master closes now.', 'run');
     } else if (r === 'busy') {
-      toast('FINISH OR STOP THE RENDER FIRST, THEN INSTALL', 'warn');
+      toast('Something is still running. Let it finish or stop it, then install.', 'warn');
     } else if (r === 'mismatch') {
-      set({ phase: 'available', readyName: null, readyKind: null, received: 0, problem: 'THE DOWNLOADED FILE CHANGED · DOWNLOAD IT AGAIN' });
-      toast('THE DOWNLOADED FILE CHANGED SINCE IT WAS CHECKED · NOT RUN', 'fault');
+      set({ phase: 'available', readyName: null, readyKind: null, received: 0, problem: 'The downloaded file has changed. Download it again' });
+      toast('The downloaded file has changed since it was checked, so it wasn’t run. Download it again.', 'fault');
     } else {
-      toast('THE INSTALLER DID NOT START', 'warn');
+      toast('The installer didn’t start. Open it from your Downloads folder.', 'warn');
     }
   },
 

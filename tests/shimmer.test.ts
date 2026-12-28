@@ -1,4 +1,4 @@
-// DE-SHIMMER's ear: flicker is found and evened out, and what only moves as
+// The ear of Remove shimmer: flicker is found and evened out, and what only moves as
 // real sound does is left alone.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -93,17 +93,19 @@ test('a long song is read in stretches that join without a seam', () => {
   assert.ok(Math.max(...all) < 1.35 * mean, `worst second ${Math.max(...all).toFixed(2)} dB, mean ${mean.toFixed(2)}`);
 });
 
-test('the check sheet: a number on every song, a fix only where the shimmer is plain', () => {
+test('Problems: a number on every song, a fix only where the shimmer is plain', () => {
   const d = { sideBassRelDb: -30, harshRelDb: -20, corrMean: 0.8, corrWorst: 0.5, deadChannel: null };
   const c = { cutoffHz: null, cutoffDropDb: 0, headSilenceSec: 0, tailSilenceSec: 0, startLevelDb: -90, endLevelDb: -90, abruptStart: false, abruptEnd: false, clippedRuns: 0, dcOffset: 0 };
   const sheet = (flick?: number | null) => deriveDiagnosis(d, 0, { ...c, flicker: flick }, 100);
-  const row = (s: ReturnType<typeof sheet>) => s.checks.find((x) => x.label === 'SHIMMER');
-  assert.equal(row(sheet(undefined)), undefined, 'not measured, not on the sheet');
-  assert.deepEqual([row(sheet(null))!.spec, row(sheet(null))!.pass], ['NO TOP END TO JUDGE', true]);
-  assert.deepEqual([row(sheet(0.44))!.spec, row(sheet(0.44))!.pass, sheet(0.44).issues.length], ['44% FLICKER · SHIMMER FROM 60%', true, 0]);
+  const row = (s: ReturnType<typeof sheet>) => s.checks.find((x) => x.id === 'shimmer');
+  assert.equal(row(sheet(undefined)), undefined, 'not measured, not in the list');
+  assert.deepEqual([row(sheet(null))!.detail, row(sheet(null))!.pass], ['There is no top end to judge', true]);
+  const fine = row(sheet(0.44))!;
+  assert.deepEqual([fine.spec, fine.pass, sheet(0.44).issues.length], ['None you would hear', true, 0]);
+  assert.match(fine.detail, /^44% .* from 60% on you hear it$/);
   const bad = sheet(0.81);
   assert.equal(row(bad)!.pass, false);
-  assert.deepEqual(bad.issues.map((i) => [i.id, i.fixLabel, i.checked]), [['shimmer', 'DE-SHIMMER 100%', true]]);
+  assert.deepEqual(bad.issues.map((i) => [i.id, i.fixLabel, i.recommended]), [['shimmer', 'Remove the shimmer', true]]);
   const now = { macros: { width: 1, smooth: 0 }, bassMono: false, balanceDb: 0, sourceFix: 'none' as const, airRestore: 0, deshimmer: 0, trimStartSec: 0, trimEndSec: 0, fadeInSec: 0, fadeOutSec: 0, rides: {} };
   assert.equal(fixApplied(bad.issues[0], now, 0), false);
   assert.equal(fixApplied(bad.issues[0], { ...now, deshimmer: 0.4 }, 0), true, 'the knob where you want it counts');

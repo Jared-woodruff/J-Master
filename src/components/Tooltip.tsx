@@ -1,4 +1,4 @@
-// One tooltip for the whole app, in the Jamware style. It reads the plain
+// One tooltip for the whole app. It reads the plain
 // `title` attributes components already set. While an element is hovered
 // its text moves to data-tip and its title is left EMPTY: an empty title
 // shows no native tooltip and also stops an ancestor's from showing through,
@@ -6,7 +6,9 @@
 // or takes away mid-hover is seen (and followed) instead of going stale.
 // On keyboard focus the title stays put: a screen reader reads the focused
 // control's description from it.
-// Segments after " · " render as a meta line, with key names as key caps.
+// Segments after " · " stand on a line of their own, with key names as key
+// caps. It is a pop-over the browser keeps on top of everything, an open
+// pop-over included.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 interface Tip {
@@ -29,7 +31,6 @@ function renderTip(text: string) {
         <span className="tipmeta">
           {rest.map((seg, i) => (
             <span key={i}>
-              {i > 0 && <span className="tipsep"> · </span>}
               {KEY_RE.test(seg.trim()) ? <kbd>{seg.trim()}</kbd> : seg}
             </span>
           ))}
@@ -47,6 +48,8 @@ export function Tooltip() {
     let current: HTMLElement | null = null;
     let timer = 0;
     let lastHidden = 0;
+    /** Where the pointer was last seen, and whether what is under it came to it by itself. */
+    let atX = NaN, atY = NaN, cameToIt = false;
 
     const strip = (el: HTMLElement) => {
       const t = el.getAttribute('title');
@@ -112,6 +115,17 @@ export function Tooltip() {
       if (el === current) return;
       if (!el) { if (current) hide(); return; }
       arm(el, SHOW_MS, true);
+      // The page changed under a pointer at rest: nobody pointed at this. Its
+      // tip waits for the pointer to move.
+      cameToIt = e.clientX === atX && e.clientY === atY;
+      if (cameToIt) window.clearTimeout(timer);
+    };
+    const onMove = (e: PointerEvent) => {
+      if (e.clientX === atX && e.clientY === atY) return;
+      atX = e.clientX;
+      atY = e.clientY;
+      if (cameToIt && current && e.buttons === 0) arm(current, SHOW_MS, true);
+      cameToIt = false;
     };
     const onFocusIn = (e: FocusEvent) => {
       const target = e.target as Element;
@@ -122,6 +136,7 @@ export function Tooltip() {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') hide(); };
 
     document.addEventListener('pointerover', onOver, true);
+    document.addEventListener('pointermove', onMove, { capture: true, passive: true });
     document.addEventListener('pointerdown', hide, true);
     document.addEventListener('focusin', onFocusIn);
     document.addEventListener('focusout', hide);
@@ -134,6 +149,7 @@ export function Tooltip() {
       hide();
       watcher.disconnect();
       document.removeEventListener('pointerover', onOver, true);
+      document.removeEventListener('pointermove', onMove, true);
       document.removeEventListener('pointerdown', hide, true);
       document.removeEventListener('focusin', onFocusIn);
       document.removeEventListener('focusout', hide);
@@ -149,6 +165,8 @@ export function Tooltip() {
   useLayoutEffect(() => {
     const box = boxRef.current;
     if (!box || !tip) return;
+    // Shown last, it stands on top.
+    if (!box.matches(':popover-open')) box.showPopover();
     const w = box.offsetWidth;
     const h = box.offsetHeight;
     const margin = 8;
@@ -161,7 +179,7 @@ export function Tooltip() {
 
   if (!tip) return null;
   return (
-    <div ref={boxRef} className="tip" role="tooltip" style={{ visibility: 'hidden' }}>
+    <div ref={boxRef} popover="manual" className="tip" role="tooltip" style={{ visibility: 'hidden' }}>
       {renderTip(tip.text)}
     </div>
   );

@@ -1,0 +1,337 @@
+/* What is behind each tab of a step. The page scrolls when it has to; what
+   is drawn along the song keeps to the song's own columns. */
+
+/* ── two columns, or one under the other ─────────────────────────────── */
+.cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px clamp(28px, 4.5cqi, 64px); }
+.cols.wide-first { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
+.cols.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.col { display: grid; align-content: start; gap: 14px; min-width: 0; }
+.col > section { display: grid; gap: 8px; margin-top: 10px; }
+.colhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 36px; }
+.stagebody h3 { font-size: 17px; font-weight: 600; line-height: 1.3; }
+.stagebody h4 { font-size: var(--text-small); font-weight: 600; line-height: 1.3; color: var(--text-secondary); }
+@container stage (max-width: 860px) { .cols, .cols:is(.wide-first, .three) { grid-template-columns: minmax(0, 1fr); } }
+@media (max-height: 899px) { .col { gap: 12px; } }
+
+/* ── clean up: problems ──────────────────────────────────────────────── */
+/* Nothing left to do is worth saying out loud. */
+.colhead.clear { justify-content: flex-start; gap: 14px; }
+.colhead.clear .icon { color: var(--run-500); }
+.colhead.clear h3 { font-size: 30px; line-height: 1.1; }
+.checks { display: grid; font-size: 14px; }
+.checks li { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 27px; color: var(--text-secondary); }
+@media (max-height: 899px) { .checks li { min-height: 24px; } }
+.checks .icon { color: var(--run-500); }
+.checks b { font-size: var(--text-small); font-weight: 500; text-align: right; }
+.checks .open, .checks .open b { color: var(--text-body); }
+.checks .open .icon { color: var(--warn-500); }
+.checks .yours .icon { color: var(--text-secondary); }
+.twosliders { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px 32px; }
+.checks .wait .lamp { justify-self: center; }
+.yourcall { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 14px; }
+/* What else there is to do here, in one line until it is opened. */
+.besides { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 2px 32px; }
+.besides > details[open] { flex: 1 0 100%; }
+.besides > .tick { min-height: 32px; }
+
+/* ── clean up: start and end ─────────────────────────────────────────── */
+.stagebody > .edges { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px clamp(28px, 4cqi, 56px); }
+.edge { display: grid; align-content: start; gap: 16px; min-width: 0; }
+.edgerow { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.edgerow .seg button { width: 44px; padding: 0; }
+.cuthere, .cuthow { width: 180px; }
+.cuthow { align-self: center; margin-top: 22px; line-height: 1.35; }
+.closeup { position: relative; height: clamp(120px, 22vh, 220px); background: var(--surface-well); outline: 1px solid var(--border-hairline); }
+.closeup canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+@container stage (max-width: 760px) { .stagebody > .edges { grid-template-columns: minmax(0, 1fr); } }
+
+/* ── sound: style ────────────────────────────────────────────────────── */
+.styletab { display: grid; grid-template-columns: minmax(320px, 0.82fr) minmax(0, 1fr); gap: 24px clamp(28px, 3.5cqi, 52px); min-height: 100%; }
+.styles { display: flex; flex-direction: column; gap: 14px; min-width: 0; min-height: 0; }
+.styles .colhead { flex-wrap: nowrap; }
+.styles h3 { white-space: nowrap; }
+.styles .search { flex: 0 1 260px; }
+/* The style itself: a row that keeps its height, whatever it holds. */
+.stylehow { display: flex; align-items: center; min-height: 36px; }
+.stylehow > .slider { flex: 1; }
+.nameit { flex: 1; display: flex; gap: 8px; min-width: 0; }
+.nameit input { flex: 1; min-width: 0; }
+.settings h3 { flex: 1 1 120px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* small beside a style's name */
+.print { display: block; width: 54px; height: 26px; flex: none; }
+.print rect { fill: var(--text-secondary); }
+.print rect.rest { fill: var(--border-mid); }
+.search { position: relative; display: block; }
+.search > .icon { position: absolute; left: 11px; top: 9px; color: var(--text-spec); pointer-events: none; }
+.search input { width: 100%; padding-inline: 38px; }
+.search .tool { position: absolute; right: 2px; top: 2px; }
+/* It takes the height there is, and no less than a few of them. */
+.stylelist { position: relative; flex: 1 1 0; display: grid; align-content: start; gap: 14px; min-height: 230px; margin-right: -10px; overflow-y: auto; scrollbar-gutter: stable; }
+.stylelist h4 { margin-bottom: 6px; }
+.stylegrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; }
+/* Scrolled to, it brings the heading over it along. */
+.stylecard { position: relative; scroll-margin-block: 32px 8px; background: var(--surface-raised); box-shadow: inset 0 0 0 1px var(--card-line); }
+.stylecard:hover { background: var(--surface-control); }
+.stylecard.on { box-shadow: inset 0 0 0 2px var(--text-body); }
+.stylepick { display: grid; grid-template-columns: 54px minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: 14px; width: 100%; height: 100%; min-height: 64px; padding: 11px 14px; text-align: left; }
+.stylepick:focus-visible { outline-offset: -2px; }
+.stylepick .print { grid-area: 1 / 1 / 3 / 2; align-self: center; }
+.stylecard.on .print rect:not(.rest) { fill: var(--signal-500); }
+.stylename { grid-area: 1 / 2; padding-right: 28px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 600; line-height: 21px; }
+.styletext { grid-area: 2 / 2; font-size: var(--text-small); line-height: 18px; color: var(--text-secondary); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.styleacts { position: absolute; right: 4px; top: 4px; display: flex; }
+.styleacts .tool { width: 28px; height: 28px; opacity: 0; }
+.stylecard:hover .styleacts .tool, .styleacts:focus-within .tool, .stylecard.pinned .pinit, .styleacts .sure { opacity: 1; }
+.styleacts .pinit { box-shadow: none; }
+.styleacts .sure { width: auto; padding: 0 10px; background: var(--fault-500); color: #fff; }
+.settings { display: grid; align-content: start; gap: 14px; min-width: 0; }
+.abswitch { display: flex; align-items: center; gap: 10px; }
+.settinggroups { display: grid; grid-template-columns: repeat(auto-fit, minmax(176px, 1fr)); gap: 24px clamp(20px, 3cqi, 40px); }
+.settinggroups section { display: grid; align-content: start; gap: 12px; min-width: 0; }
+.settinggroups h4 { padding-bottom: 6px; border-bottom: 1px solid var(--border-hairline); }
+.repair { display: grid; gap: 4px; }
+@media (max-height: 899px) { .settings { gap: 8px; } .settinggroups section { gap: 6px; } }
+@container stage (max-width: 900px) {
+  .styletab { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+  .stylelist { flex: none; min-height: 0; max-height: 280px; }
+}
+
+/* ── sound: equaliser ────────────────────────────────────────────────── */
+.stagebody > .eq { display: flex; flex-direction: column; gap: 14px; height: 100%; min-height: 300px; }
+.eqcurve { position: relative; flex: 1; min-height: 160px; background: var(--surface-well); outline: 1px solid var(--border-hairline); }
+.eqhint { position: absolute; left: 0; right: 0; top: 34px; padding: 0 60px; font-size: 14px; text-align: center; color: var(--well-text); pointer-events: none; }
+.eqcurve canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+.eqask { flex: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+.eqask .btn { margin: -4px 0 -4px auto; }
+/* Over the ranges of the curve: as wide as they are on its scale of octaves. */
+.eqwords { flex: none; display: grid; grid-template-columns: minmax(0, 25.94fr) minmax(0, 20.66fr) minmax(0, 20.07fr) minmax(0, 18.13fr) minmax(0, 15.2fr); }
+.eqwords > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.eqinspect { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; min-height: 36px; }
+.eqfield { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
+.eqfield > span { color: var(--text-secondary); }
+.eqfield input { width: 72px; text-align: right; }
+@container stage (max-width: 760px) { .stagebody > .eq { min-height: 420px; } }
+
+/* ── sound: part by part ─────────────────────────────────────────────── */
+.overtime { display: grid; gap: 18px; }
+.alongsong { display: grid; grid-template-columns: var(--side) minmax(0, 1fr); gap: var(--gutter); }
+.ridekeys { display: grid; align-content: start; }
+.ridekey { display: flex; align-items: center; gap: 9px; height: 27px; padding: 0 10px; font-size: 14px; text-align: left; color: var(--text-secondary); }
+@media (max-height: 760px) { .ridekey { height: 23px; } }
+.ridekey:hover { background: var(--surface-control); color: var(--text-body); }
+.ridekey[aria-checked='true'] { background: var(--fill-primary); color: var(--fill-primary-text); font-weight: 500; }
+.ridekey:focus-visible { outline-offset: -2px; }
+.ridekey .lamp { margin-left: auto; }
+.ridestrip { position: relative; min-height: 180px; background: var(--surface-well); outline: 1px solid var(--border-hairline); }
+.ridestrip canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; cursor: ns-resize; }
+.ridehand { display: grid; grid-template-columns: var(--side) minmax(200px, 420px) minmax(0, 1fr); align-items: center; gap: 10px var(--gutter); }
+.ridesay { display: grid; justify-items: start; gap: 6px; }
+.ridesay .note { text-wrap: pretty; }
+.ridesay .btn { margin-left: -10px; }
+.ridesay .recbtn:is(.on, .rolling) { margin-left: 0; }
+.ridepart { min-width: 0; overflow: hidden; font-size: 13px; color: var(--text-secondary); text-overflow: ellipsis; white-space: nowrap; }
+.recorder .recbtn > .icon { color: var(--fault-500); }
+:root[data-theme='plate'] .recorder .recbtn > .icon { color: #FF5A45; }
+.recbtn.on { background: var(--surface-control); border-color: var(--text-body); }
+.recbtn.rolling { background: var(--fill-accent); border-color: var(--fill-accent); color: #fff; }
+.recbtn.rolling > .icon { color: #fff !important; }
+.recbtn .num { font-weight: 500; }
+.ridetips { display: grid; gap: 6px; }
+@container stage (max-width: 980px) { .ridehand { grid-template-columns: var(--side) minmax(0, 1fr); } .ridesay { grid-column: 1 / -1; grid-template-columns: auto auto; justify-content: start; align-items: center; column-gap: 24px; } }
+
+/* ── sound: match a song ─────────────────────────────────────────────── */
+.stagebody > .match { display: grid; justify-items: start; gap: 18px; }
+.match > .cols { width: 100%; }
+.ask { display: grid; justify-items: start; gap: 8px; }
+.ask .note { max-width: 640px; font-size: 14px; }
+.ask > .btn, .ask > .reading { margin-top: 10px; }
+.matchplot { display: block; width: 100%; height: clamp(180px, 27vh, 320px); background: var(--surface-well); outline: 1px solid var(--border-hairline); }
+.matchkey { display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: var(--text-small); color: var(--text-secondary); }
+.matchkey li { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.matchkey i { flex: none; width: 14px; height: 3px; background: var(--graphite-400); }
+.matchkey i.to { background: var(--text-body); }
+.matchkey i.change { background: var(--signal-500); }
+.matchkey i.spread { height: 11px; background: var(--graphite-400); opacity: 0.4; }
+.matchgo { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+/* The button first, and what it goes by in the same row: neither is ever under the fold. */
+.matchuse { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; }
+.matchuse .facts { display: flex; flex-wrap: wrap; gap: 6px 28px; }
+.matchuse .facts > div { display: grid; gap: 1px; padding: 0; border: 0; }
+.matchuse .facts dd { text-align: left; font-size: 14px; }
+.housename { flex: 1; font-weight: 600; font-size: 16px; }
+.housename:not(:focus, :hover) { border-color: transparent; background: transparent; }
+.colhead .housename { margin-left: -11px; }
+.reading { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px 14px; width: min(440px, 100%); font-size: 14px; }
+.reading .progress-track { grid-column: 1 / -1; }
+.releases { max-height: 260px; margin-right: -10px; padding-right: 0; overflow-y: auto; scrollbar-gutter: stable; }
+.releases li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto 32px; align-items: center; gap: 12px; min-height: 36px; border-top: 1px solid var(--border-hairline); font-size: 14px; }
+.releases li:first-child { border-top: 0; }
+.releases li > .cut { grid-column: 1; }
+.releases li > .num { grid-column: 3; font-size: var(--text-small); color: var(--text-secondary); }
+.releases li > .tool { grid-column: 4; }
+
+/* ── sound: vocals, drums, bass ──────────────────────────────────────── */
+.lanestab { display: grid; gap: 16px; }
+.lanes { --lane: 66px; position: relative; display: grid; gap: 4px; }
+.lane { display: grid; grid-template-columns: var(--side) minmax(0, 1fr); column-gap: var(--gutter); }
+.lanectl { display: grid; align-content: center; gap: 2px; min-width: 0; height: var(--lane); }
+.lanehead { display: flex; align-items: center; min-width: 0; }
+.lanehead > .lamp { margin-right: 9px; }
+.lanename { flex: 1; min-width: 0; margin-right: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
+.lanehead .tool { width: 28px; height: 28px; }
+.lanehead .tool[aria-pressed] { box-shadow: none; color: var(--text-secondary); }
+.lanehead .tool:last-child { margin-right: -6px; }
+.lanehead .tool:hover:not(:disabled, [aria-hidden]) { color: var(--text-body); }
+.lanehead .tool[aria-pressed='false']:first-of-type { background: var(--fill-primary); color: var(--fill-primary-text); }
+.lanehead .tool.lit { background: var(--fill-accent); color: #fff; }
+.lanehead .tool[aria-hidden] { visibility: hidden; }
+.lanelevel { display: flex; align-items: center; gap: 8px; height: 26px; }
+.lanelevel > .num { flex: none; min-width: 62px; text-align: right; font-size: var(--text-small); }
+.lanes.many { --lane: 50px; }
+.lanes.many .lanectl { gap: 0; }
+.lanes.many .lanehead .tool { width: 26px; height: 26px; }
+.lanes.many .lanelevel { height: 23px; }
+.lane.unheard .lanename, .lane.unheard .lanelevel > .num { color: var(--text-spec); }
+.lanewave { position: relative; min-width: 0; height: var(--lane); background: var(--surface-well); outline: 1px solid var(--border-hairline); cursor: pointer; touch-action: none; }
+.lanewave canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; transition: opacity var(--dur-fast) var(--ease-mech); }
+.lane.own .lanewave { cursor: ew-resize; }
+.lane.live .lanewave, .lane.missing .lanewave { cursor: default; }
+/* A recording has a head of its own, over the song's. */
+.lane.live .lanewave { z-index: 2; }
+.lane.unheard canvas { opacity: 0.22; }
+.lanestate { position: absolute; left: 50%; top: 50%; z-index: 2; transform: translate(-50%, -50%); padding: 4px 10px; font-size: var(--text-small); white-space: nowrap; color: var(--well-text); background: var(--graphite-800); pointer-events: none; }
+.lanestate.missing { color: var(--warn-500); }
+.laneplay, .laneahead { position: absolute; left: calc(var(--side) + var(--gutter)); top: 0; bottom: 0; z-index: 1; pointer-events: none; }
+.laneplay { width: 1px; background: var(--well-text); }
+.laneahead { transform-origin: right; background: var(--surface-well); opacity: 0; transition: opacity var(--dur-med) var(--ease-mech); }
+.lfader { position: relative; flex: 1; min-width: 0; height: 100%; margin-left: -7px; cursor: ew-resize; touch-action: none; }
+.lfader > i { position: absolute; top: 50%; pointer-events: none; }
+.lrail { left: 7px; right: 7px; height: 4px; margin-top: -2px; background: var(--border-mid); }
+.lzero { width: 1px; height: 14px; margin-top: -7px; background: var(--graphite-500); }
+.lfill { height: 4px; margin-top: -2px; background: var(--signal-500); }
+.lcap { width: 10px; height: 18px; margin: -9px 0 0 -5px; background: var(--text-body); }
+.lfader:hover .lcap { box-shadow: 0 0 0 1px var(--surface-page), 0 0 0 2px var(--text-body); }
+.lfader.quiet .lcap { background: var(--graphite-500); }
+.lfader.quiet .lfill { background: var(--graphite-600); }
+.lfader.held .lcap { box-shadow: 0 0 0 1px var(--surface-page), 0 0 0 3px var(--signal-500); }
+.lfader:focus-visible { outline-offset: -2px; }
+.lfader[aria-disabled] { cursor: default; }
+.lanesfoot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding-left: calc(var(--side) + var(--gutter)); }
+/* The parts of the finished song, one beside the other, under the waves. */
+.sliders.across { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 32px; padding-left: calc(var(--side) + var(--gutter)); }
+@container stage (max-width: 860px) { .sliders.across { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.addstems { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.addstems .lamp { margin-right: 9px; }
+/* the recorder: a row under the lanes, a column where there are none yet */
+.recorder { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
+.lanestab .recorder { z-index: 3; margin-bottom: calc(-1 * var(--foot)); padding: 14px 0 var(--foot); background: var(--surface-page); box-shadow: inset 0 1px 0 var(--border-hairline); }
+/* However many lanes there are, Stop is never out of sight. */
+.lanestab .recorder.rolling { position: sticky; bottom: calc(-1 * var(--foot)); }
+@media (min-height: 760px) { .lanestab .recorder { position: sticky; bottom: calc(-1 * var(--foot)); } }
+.recorder.rolling :is(.mic select, .mic .tool, .recopts) { display: none; }
+/* What is scrolled to stays clear of the bar at the bottom. */
+.stagebody:is(.parts, .export) { scroll-padding-bottom: 96px; }
+.lanestab .recorder > .recbtn { width: var(--side); margin-right: calc(var(--gutter) - 24px); }
+.recorder .recbtn { min-width: 160px; }
+.col .recorder { align-items: stretch; flex-direction: column; }
+.col .recorder > .recbtn { align-self: flex-start; }
+.recopts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+.mic { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
+.mic select { width: 230px; max-width: 100%; }
+.mic .note { flex-basis: 100%; }
+.miclevel { display: flex; align-items: center; gap: 10px; }
+.miclane { position: relative; width: 150px; height: 10px; overflow: hidden; background: var(--meter-track); }
+/* Paper white: it is you. */
+.micbar { position: absolute; inset: 0; transform: scaleX(0); transform-origin: left; background: var(--well-text); }
+.miclane i { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--graphite-500); }
+.miclevel.hot .micbar { background: var(--warn-500); }
+.miclevel.over .micbar { background: var(--fault-500); }
+.micdb { min-width: 56px; font-size: var(--text-small); color: var(--text-secondary); }
+.beats { display: flex; gap: 8px; }
+.beats b { display: grid; place-items: center; width: 26px; height: 26px; font-family: var(--font-mono); font-size: 16px; color: var(--text-spec); }
+.beats b.gone { color: var(--text-disabled); }
+.beats b.now { color: #fff; background: var(--signal-500); }
+
+/* ── loudness ────────────────────────────────────────────────────────── */
+.loudword h3 { font-size: 30px; line-height: 36px; }
+/* As tall as its longest sentence, so that nothing under it moves. */
+.loudword p { min-height: 2.9em; margin-top: 4px; font-size: 14px; line-height: 1.45; color: var(--text-secondary); text-wrap: pretty; }
+.placegrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(212px, 1fr)); gap: 8px; }
+.placecard { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: center; column-gap: 13px; min-height: 72px; padding: 12px 14px; text-align: left; background: var(--surface-raised); box-shadow: inset 0 0 0 1px var(--card-line); }
+.placecard:hover:not(:disabled) { background: var(--surface-control); }
+.placecard[aria-pressed='true'] { box-shadow: inset 0 0 0 2px var(--text-body); }
+.placecard:disabled { cursor: default; opacity: 0.5; }
+.placecard > svg { grid-row: 1 / 3; align-self: center; color: var(--text-secondary); }
+.placecard[aria-pressed='true'] > svg { color: var(--text-body); }
+.placename { font-size: 15px; font-weight: 600; line-height: 21px; }
+.placetext { font-size: var(--text-small); line-height: 18px; color: var(--text-secondary); }
+.landing { font-size: 14px; line-height: 1.45; text-wrap: pretty; }
+.landing.warn { color: var(--text-warn); }
+
+/* ── export ──────────────────────────────────────────────────────────── */
+.exporttab { display: flex; flex-direction: column; gap: 18px; min-height: 100%; }
+.exporttab .col { gap: 15px; }
+.formats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+@container stage (min-width: 861px) and (max-width: 1180px) { .formats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.formats .placecard { grid-template-columns: minmax(0, 1fr); }
+.formatoptions { display: flex; flex-wrap: wrap; gap: 14px 24px; }
+.ticks { display: flex; flex-wrap: wrap; gap: 4px 22px; }
+.hearit { display: flex; align-items: center; gap: 10px; }
+.field.hear { border: 0; background: none; }
+.details { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 20px; }
+.cover { display: grid; align-content: start; justify-items: start; gap: 8px; }
+.cover-tile { display: grid; place-content: center; justify-items: center; gap: 8px; width: 148px; height: 148px; overflow: hidden; font-size: 14px; color: var(--text-secondary); background: var(--surface-raised); box-shadow: inset 0 0 0 1px var(--border-mid); }
+.cover-tile:hover:not(:disabled) { background: var(--surface-control); color: var(--text-body); }
+.cover-tile.dragover { box-shadow: inset 0 0 0 3px var(--signal-500); }
+.cover-tile img { width: 148px; height: 148px; object-fit: cover; }
+.fields { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; align-content: start; }
+.fields .field { grid-column: span 3; }
+.fields .field:first-child { grid-column: 1 / -1; }
+.fields .field.short { grid-column: span 2; }
+.fields .field.short + .field { grid-column: span 4; }
+.fields .field.mid { grid-column: 1 / -1; }
+.fields .field.short > input { width: 100%; }
+/* It reaches down to the window's edge, over the page's own margin. */
+.exportbar { position: sticky; bottom: calc(-1 * var(--foot)); display: flex; align-items: center; justify-content: space-between; gap: 28px; margin-top: auto; margin-bottom: calc(-1 * var(--foot)); padding: 14px 0 20px; background: var(--surface-page); box-shadow: inset 0 1px 0 var(--border-hairline); }
+@media (max-height: 899px) { .exporttab { gap: 14px; } .exporttab .col { gap: 11px; } .exportbar { padding: 10px 0 14px; } }
+.exportbar .rendering { flex: 1; }
+.exportbar .btn { flex: none; }
+.recent { display: grid; }
+.recent li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 14px; min-height: 36px; font-size: 14px; }
+.recentname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent .num { font-size: var(--text-small); color: var(--text-secondary); }
+.savedtab { display: grid; justify-items: start; gap: 12px; }
+.savedtab > .icon { color: var(--run-500); }
+.savedtab h3.display { font-size: 44px; line-height: 1; font-weight: 800; }
+.savedfiles { font-size: 17px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
+.savedgo { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0; }
+.savedtab .facts { width: min(420px, 100%); }
+@container stage (max-width: 1080px) { .exporttab .details { grid-template-columns: minmax(0, 1fr); } }
+@container stage (max-width: 860px) { .exporttab .details { grid-template-columns: auto minmax(0, 1fr); } }
+
+/* ── a laptop's window ───────────────────────────────────────────────── */
+@media (max-height: 899px) { .fix { min-height: 60px; padding-block: 9px; } }
+/* A small one: 1366 × 768, or Full HD at 150%. Everything stands a little
+   closer together, so that a step still fits without a scroll. */
+@media (max-height: 799px) {
+  .col { gap: 8px; }
+  .col > section { gap: 4px; margin-top: 4px; }
+  .colhead { min-height: 32px; }
+  .fix { min-height: 54px; padding-block: 5px; }
+  .checks li { min-height: 20px; }
+  .settings { gap: 3px; }
+  .stylehow { min-height: 30px; }
+  .stylehow > .slider.line { height: 30px; }
+  .settinggroups section { gap: clamp(2px, (100vh - 660px) / 7, 8px); }
+  .settinggroups h4 { padding-bottom: 2px; }
+  .col > .sliders { gap: clamp(5px, (100vh - 640px) / 6, 16px); }
+  .sl-head, .sl-entry { height: 20px; }
+  .sl-ends { line-height: 14px; }
+  .exporttab { gap: 8px; }
+  .exporttab .col { gap: 8px; }
+  .exporttab .field { gap: 2px; }
+  .exporttab .field > input { height: 32px; }
+  .fields { gap: 6px 12px; }
+  .exportbar { padding: 5px 0 7px; }
+  .exportbar .btn-xl { height: 48px; padding: 0 24px; font-size: 17px; }
+}

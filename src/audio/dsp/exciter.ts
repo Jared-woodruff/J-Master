@@ -1,4 +1,4 @@
-// AIR RESTORE — rebuilds the top of a band-limited source.
+// Rebuilds the top end of a band-limited source.
 //
 // Generated tracks and lossy files often stop dead at 15 or 16 kHz: nothing
 // above the cut for a shelf to lift. This stage makes that band again from

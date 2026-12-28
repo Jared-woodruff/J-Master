@@ -1,4 +1,4 @@
-// The TIMING check: clicks played through the headphones and heard back by
+// The timing check: clicks played through the headphones and heard back by
 // the microphone say how long the way out and back really is. No driver's
 // own figure is as good (a Bluetooth pair can be a fifth of a second off it).
 import { fft } from '../dsp/fft';

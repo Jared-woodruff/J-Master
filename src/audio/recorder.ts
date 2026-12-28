@@ -1,4 +1,4 @@
-// SIT IN's microphone: opens it as it is (no echo canceller, no automatic
+// The microphone for your recordings: opens it as it is (no echo canceller, no automatic
 // gain: those are for calls, and ruin a voice), shows how loud it is, and
 // gathers what the audio thread recorded into one piece. The audio thread
 // does the recording itself, in step with the song (worklet/processor.ts).

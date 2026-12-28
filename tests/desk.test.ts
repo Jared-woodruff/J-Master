@@ -1,10 +1,10 @@
-// SIT IN: the desk's arithmetic, what a file's name says it is, stems laid
+// The desk: its arithmetic, what a file's name says it is, stems laid
 // over the song they are of, a recording cut to the song it was sung to, and
 // a zip read.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  asVersion, cleanDesk, cleanFaders, cutRecording, deskLost, deskMix, deskSummary, lookLikeStems, lostText, punchIn, readStemNames, versionName, versionOf, withFader,
+  asVersion, cleanDesk, cleanFaders, cutRecording, deskLost, deskMix, deskSummary, isPartName, lookLikeStems, lostText, nextTakeNumber, punchIn, readStemNames, versionName, versionOf, withFader,
   type DeskStem,
 } from '../src/lib/desk';
 import { unzip, zipEntries } from '../src/lib/unzip';
@@ -18,7 +18,7 @@ const stem = (id: number, name: string, kind: DeskStem['kind'] = 'part'): DeskSt
 
 // ── the faders ──────────────────────────────────────────────────────────
 test('faders at 0 ask for nothing: the file itself plays', () => {
-  const stems = [stem(1, 'VOCALS', 'vocal'), stem(2, 'DRUMS')];
+  const stems = [stem(1, 'Vocals', 'vocal'), stem(2, 'Drums')];
   assert.equal(deskMix(stems, [], {}), null);
   assert.equal(mixFor({ deshimmer: 0, mix: deskMix(stems, [], {}) }), null);
   // Moved and put back, it is as if it had never moved.
@@ -28,7 +28,7 @@ test('faders at 0 ask for nothing: the file itself plays', () => {
 });
 
 test('a stem is moved by its difference from the song, a take by itself', () => {
-  const stems = [stem(1, 'VOCALS', 'vocal'), stem(2, 'DRUMS')];
+  const stems = [stem(1, 'Vocals', 'vocal'), stem(2, 'Drums')];
   const take = [{ id: 'take:1' }];
   const near = (a: number | undefined, b: number) => assert.ok(a !== undefined && Math.abs(a - b) < 1e-12, `${a} is not ${b}`);
   const up = deskMix(stems, take, { 'stem:1': { db: 6 } })!;
@@ -37,7 +37,7 @@ test('a stem is moved by its difference from the song, a take by itself', () => 
   near(up.gains['take:1'], 1);
   assert.equal('stem:2' in up.gains, false);
   assert.equal(deskMix(stems, [], { 'stem:1': { db: 0, mute: true } })!.gains['stem:1'], -1);
-  // REST out: only the stems are left, each at its own level.
+  // The rest out: only the stems are left, each at its own level.
   const alone = deskMix(stems, [], { rest: { db: 0, mute: true }, 'stem:2': { db: -6 } })!;
   near(alone.base, 0);
   near(alone.gains['stem:1'], 1);
@@ -48,7 +48,7 @@ test('a stem is moved by its difference from the song, a take by itself', () => 
 });
 
 test('the versions are mutes, and read back from them', () => {
-  const stems = [stem(1, 'VOCALS', 'vocal'), stem(2, 'BACKING VOCALS', 'vocal'), stem(3, 'DRUMS')];
+  const stems = [stem(1, 'Vocals', 'vocal'), stem(2, 'Backing vocals', 'vocal'), stem(3, 'Drums')];
   const level = { 'stem:3': { db: 2 } };
   const inst = asVersion(stems, level, 'instrumental');
   assert.equal(versionOf(stems, inst), 'instrumental');
@@ -57,24 +57,24 @@ test('the versions are mutes, and read back from them', () => {
   assert.equal(versionOf(stems, voice), 'acapella');
   assert.deepEqual(asVersion(stems, voice, 'full'), level);
   assert.equal(versionOf(stems, { 'stem:1': { db: 0, mute: true } }), null, 'one of two singers out is neither');
-  assert.equal(versionOf([stem(3, 'DRUMS')], {}), 'full');
-  assert.deepEqual(deskSummary(stems, [], inst), ['VOCALS OUT', 'BACKING VOCALS OUT', 'DRUMS +2.0 dB']);
+  assert.equal(versionOf([stem(3, 'Drums')], {}), 'full');
+  assert.deepEqual(deskSummary(stems, [], inst), ['Vocals muted', 'Backing vocals muted', 'Drums +2.0 dB']);
 });
 
 test('what a master goes without is what its faders ask for in vain', () => {
-  const stems = [{ ...stem(1, 'VOCALS', 'vocal'), missing: true }, stem(2, 'DRUMS')];
-  const sung: any = { id: 'take:3', name: 'TAKE 1', status: 'missing' };
+  const stems = [{ ...stem(1, 'Vocals', 'vocal'), missing: true }, stem(2, 'Drums')];
+  const sung: any = { id: 'take:3', name: 'Recording 1', status: 'missing' };
   const of = (faders: any, takes: any[] = []) => deskLost(stems, takes, faders).map((x) => x.name);
   assert.deepEqual(of({}), [], 'at 0 a stem is in the file, found or not');
-  assert.deepEqual(of(asVersion(stems, {}, 'instrumental')), ['VOCALS'], 'the voice would still be there');
-  assert.deepEqual(of(asVersion(stems, {}, 'acapella')), ['VOCALS'], 'nothing would be there');
+  assert.deepEqual(of(asVersion(stems, {}, 'instrumental')), ['Vocals'], 'the voice would still be there');
+  assert.deepEqual(of(asVersion(stems, {}, 'acapella')), ['Vocals'], 'nothing would be there');
   assert.deepEqual(of({ 'stem:2': { db: -3 } }), [], 'a fader that works is no loss');
-  assert.deepEqual(of({}, [sung]), ['TAKE 1']);
+  assert.deepEqual(of({}, [sung]), ['Recording 1']);
   assert.deepEqual(of({ 'take:3': { db: 0, mute: true } }, [sung]), [], 'a take that is out is not missed');
   assert.equal(lostText([]), null);
-  assert.equal(lostText([sung]), 'TAKE 1 NOT FOUND · THE MASTER GOES OUT WITHOUT IT');
-  assert.equal(lostText([stems[0]]), 'VOCALS NOT FOUND · THE MASTER GOES OUT WITHOUT ITS FADER');
-  assert.equal(lostText([stems[0], sung]), 'VOCALS, TAKE 1 NOT FOUND · THE MASTER GOES OUT WITHOUT THEIR FADERS');
+  assert.equal(lostText([sung]), 'Not found: Recording 1. The master goes out without it.');
+  assert.equal(lostText([stems[0]]), 'Not found: Vocals. The master goes out without its volume change.');
+  assert.equal(lostText([stems[0], sung]), 'Not found: Vocals, Recording 1. The master goes out without their volume changes.');
 });
 
 test('a sound is known again by how it goes, not by its last bit', () => {
@@ -113,24 +113,36 @@ test('what comes from disk is checked before it reaches a fader', () => {
     stems: [{ id: 'stem:1', name: 'vocals', kind: 'vocal', path: 'C:\\a.zip', entry: 'v.wav', file: 'v.wav' }, { id: 'stem:1', path: 'C:\\b' }, 7],
     takes: [{ id: 'take:2', name: '', path: 'C:\\t.wav', at: 1.6, lengthSec: 3, mark: [-20, 'x', null, -12.5] }], songLength: 100.4,
   })!;
-  assert.deepEqual(d.stems, [{ id: 'stem:1', name: 'VOCALS', kind: 'vocal', file: 'v.wav', path: 'C:\\a.zip', entry: 'v.wav' }]);
-  assert.deepEqual(d.takes, [{ id: 'take:2', name: 'TAKE', path: 'C:\\t.wav', at: 2, lengthSec: 3, mark: [-20, -12.5], recorded: true }]);
+  assert.deepEqual(d.stems, [{ id: 'stem:1', name: 'vocals', kind: 'vocal', file: 'v.wav', path: 'C:\\a.zip', entry: 'v.wav' }]);
+  assert.deepEqual(d.takes, [{ id: 'take:2', name: 'Recording', path: 'C:\\t.wav', at: 2, lengthSec: 3, mark: [-20, -12.5], recorded: true }]);
   assert.equal(d.songLength, 100);
+});
+
+test('a project from when the desk spoke in capitals reads as the desk does now', () => {
+  const stems = ['VOCALS', 'BACKING VOCALS 2', 'FX', 'STEM', 'STEM 3', 'XYLO', 'Marimba', ''], takes = ['TAKE 1', 'TAKE 12', 'TAMBOURINE'];
+  const d = cleanDesk({
+    stems: stems.map((name, i) => ({ id: `stem:${i + 1}`, name, path: 'C:\\s.wav' })),
+    takes: takes.map((name, i) => ({ id: `take:${i + 20}`, name, path: 'C:\\t.wav' })),
+  })!;
+  assert.deepEqual(d.stems.map((s) => s.name), ['Vocals', 'Backing vocals 2', 'Effects', 'Stem', 'Stem 3', 'XYLO', 'Marimba', 'Stem']);
+  assert.deepEqual(d.takes.map((t) => t.name), ['Recording 1', 'Recording 12', 'TAMBOURINE']);
+  assert.equal(nextTakeNumber(d.takes), 13, 'and the next recording is counted on from there');
+  assert.ok(isPartName(d.stems[1].name) && !isPartName(d.stems[5].name));
 });
 
 // ── names ───────────────────────────────────────────────────────────────
 test('stems are known by their files’ names, whatever the song is called', () => {
   const names = (files: string[], songName: string | null = null) => readStemNames(files, songName).map((x) => x.name);
   assert.deepEqual(names(['Neon Rain (Vocals).wav', 'Neon Rain (Drums).wav', 'Neon Rain (Bass).wav', 'Neon Rain (Other).wav']),
-    ['VOCALS', 'DRUMS', 'BASS', 'OTHER']);
+    ['Vocals', 'Drums', 'Bass', 'Other']);
   assert.deepEqual(names(['0_Vocals.wav', '1_Backing_Vocals.wav', '2_Drums.wav', '3_FX.wav', '4_Guitar.wav', '5_Keyboard.wav']),
-    ['VOCALS', 'BACKING VOCALS', 'DRUMS', 'FX', 'GUITAR', 'KEYS']);
+    ['Vocals', 'Backing vocals', 'Drums', 'Effects', 'Guitar', 'Keys']);
   // A song about basses has a vocal all the same.
-  assert.deepEqual(names(['Bass Drums Forever-Vocals.mp3'], 'Bass Drums Forever.mp3'), ['VOCALS']);
-  assert.deepEqual(names(['song_no_vocals.wav', 'song_vocals.wav']), ['INSTRUMENTAL', 'VOCALS']);
-  assert.deepEqual(names(['Instrumental.wav', 'A Cappella.wav']), ['INSTRUMENTAL', 'VOCALS']);
-  assert.deepEqual(names(['Guitar L.wav', 'Guitar R.wav']), ['GUITAR', 'GUITAR 2']);
-  assert.deepEqual(names(['xylo.wav']), ['XYLO']);
+  assert.deepEqual(names(['Bass Drums Forever-Vocals.mp3'], 'Bass Drums Forever.mp3'), ['Vocals']);
+  assert.deepEqual(names(['song_no_vocals.wav', 'song_vocals.wav']), ['Instrumental', 'Vocals']);
+  assert.deepEqual(names(['Instrumental.wav', 'A Cappella.wav']), ['Instrumental', 'Vocals']);
+  assert.deepEqual(names(['Guitar L.wav', 'Guitar R.wav']), ['Guitar', 'Guitar 2']);
+  assert.deepEqual(names(['xylo.wav', 'Harp.wav', 'harp.flac']), ['xylo', 'Harp', 'harp 2'], 'a name of its own stays as it is written');
   assert.equal(readStemNames(['Back Vox.wav'], null)[0].kind, 'vocal');
 });
 
@@ -216,7 +228,7 @@ test('stems of the song are found in it, and at the level they have there', () =
   assert.ok(rmsDb(m.l.map((v, i) => v - band.l[i])) - rmsDb(band.l) < -50);
 });
 
-test('one stem alone is enough, and REST is everything else', () => {
+test('one stem alone is enough, and the rest is everything else', () => {
   const f = fitStems(full.l, full.r, [layer('stem:1', vox)], [], FS);
   assert.deepEqual(f.inSong, [true]);
   const m = mixdown(full.l, full.r, new Map([['stem:1', f.layers[0]]]), { base: 0, gains: { 'stem:1': 1 } });
@@ -225,7 +237,7 @@ test('one stem alone is enough, and REST is everything else', () => {
   assert.equal(rest.maxs.length, Math.ceil(full.l.length / LANE_SPB));
   let off = 0;
   rest.maxs.forEach((v, i) => { off = Math.max(off, Math.abs(v - own.maxs[i]), Math.abs(rest.mins[i] - own.mins[i])); });
-  assert.ok(off < 0.06, `REST is drawn ${off.toFixed(3)} off what is left`);
+  assert.ok(off < 0.06, `the rest is drawn ${off.toFixed(3)} off what is left`);
 });
 
 /** `x` later by `by` samples, part of one included. */
@@ -304,17 +316,17 @@ test('a zip of stems is read file by file, packed or not', async () => {
     assert.deepEqual(new Uint8Array(await unzip(zip, list[1])), b);
   }
   const zip = await pack(false), list = await zipEntries(zip);
-  await assert.rejects(zipEntries(new Blob([new Uint8Array(500)])), /not a zip/);
+  await assert.rejects(zipEntries(new Blob([new Uint8Array(500)])), /isn’t a ZIP file/);
   // One that says it is smaller than what comes out of it is not unpacked past what it said.
   await assert.rejects(unzip(zip, { ...list[0], size: 1000 }), /damaged/);
   await assert.rejects(unzip(zip, { ...list[0], at: 5 }), /damaged/);
   // Cut short, or with a list that points past its end: said so, in words.
   const long = new Uint8Array(await (await pack(true)).arrayBuffer());
   long[long.length - 22 - 20 + 8 + 3] = 0x7f;
-  await assert.rejects(zipEntries(new Blob([long])), /the zip is damaged/);
+  await assert.rejects(zipEntries(new Blob([long])), /the ZIP is damaged/);
 });
 
-// ── a take's file, and the TIMING check ─────────────────────────────────
+// ── a recording's file, and the timing check ────────────────────────────
 test('a recording’s file says where in the song it goes', async () => {
   const { encodeTake, takePlace, encodeWavFloat } = await import('../src/audio/wav');
   const l = pinkNoise(0.2, FS, -20, 1), r = pinkNoise(0.2, FS, -20, 2);
@@ -331,7 +343,7 @@ test('a recording’s file says where in the song it goes', async () => {
   assert.equal(new DataView(two).getUint16(22, true), 2);
 });
 
-test('the TIMING check hears the clicks through a room, and says so when it can’t', async () => {
+test('the timing check hears the clicks through a room, and says so when it can’t', async () => {
   const { clickLag } = await import('../src/audio/analysis/click-lag');
   const { makeClick } = await import('../src/audio/dsp/click');
   const click = makeClick(FS, false), at = [0.3, 0.75, 1.2, 1.65, 2.1].map((s) => Math.round(s * FS));

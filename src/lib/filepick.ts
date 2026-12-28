@@ -12,7 +12,7 @@ export async function pickAndLoadFile(): Promise<void> {
       res = await bridge.openFile();
     } catch (err) {
       // The dialog gave a file that then couldn't be read (gone, locked, too large).
-      useStore.getState().pushToast(`CAN'T OPEN THAT FILE · ${fileErrorText(err)}`, 'fault');
+      useStore.getState().pushToast(`Can’t open that file: ${fileErrorText(err)}.`, 'fault');
       return;
     }
     if (res) await useStore.getState().loadFile(res.data, res.name, res.path ?? null);

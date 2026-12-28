@@ -1,129 +1,107 @@
-// Keyboard cheat sheet, opened with ? or the KEYS button in the status bar.
+// Every keyboard shortcut, opened with ? or from Help.
 import { useStore } from '../state/store';
-import { useSheetFocus } from '../lib/use-sheet-focus';
+import { STEPS } from '../lib/places';
+import { Sheet } from './Sheet';
 
-const GROUPS: { title: string; rows: [string, string][] }[] = [
+/** What it does, and the keys for it: a key cap each, or words for what the mouse does. */
+type Row = readonly [does: string, keys: readonly string[], or?: string];
+
+const GROUPS: readonly { title: string; rows: readonly Row[] }[] = [
   {
-    title: 'TRANSPORT',
+    title: 'Play',
     rows: [
-      ['PLAY / PAUSE', 'SPACE'],
-      ['RETURN TO START', 'HOME'],
-      ['SEEK 5 S / 30 S', '← → / SHIFT ← →'],
-      ['GO TO A SECTION', 'CLICK ITS TAB'],
-      ['LOOP THE SECTION', 'L · DOUBLE-CLICK WAVE'],
-      ['LOOP ANY STRETCH', 'SHIFT+DRAG ON THE WAVE'],
+      ['Play or pause', ['Space']],
+      ['Back to the start', ['Home']],
+      ['5 seconds back or on', ['←', '→']],
+      ['30 seconds back or on', ['Shift', '← →']],
+      ['Loop this part', ['L'], 'or double-click the waveform'],
+      ['Loop any part', [], 'drag along the times'],
     ],
   },
   {
-    title: 'LISTEN',
+    title: 'Listen',
     rows: [
-      ['SOURCE / MASTER', 'R · HOLD = MOMENTARY'],
-      ['A/B CONSOLE', 'A'],
-      ['MONO FOLD-DOWN', 'M'],
+      ['Before or after', ['R'], 'hold it for a quick listen'],
+      ['Settings A or B', ['A']],
+      ['Mono', ['M']],
     ],
   },
   {
-    title: 'CONSOLE',
+    title: 'Go to',
     rows: [
-      ['EVERY ACTION, BY NAME', 'CTRL+K'],
-      ['UNDO', 'CTRL+Z'],
-      ['REDO', 'CTRL+Y · CTRL+SHIFT+Z'],
-      ['FINE KNOB DRAG', 'SHIFT+DRAG'],
-      ['SWITCH A MODULE OUT / IN', 'CLICK ITS LAMP'],
-      ['RESET A KNOB', 'DOUBLE-CLICK · HOME'],
-      ['TYPE A KNOB VALUE', 'CLICK THE READOUT'],
-      ['RIDE THE KNOBS, THEN REC ON / OFF', 'W'],
-      ['RIDE ONE PART OF THE SONG', 'DRAG IT UP OR DOWN IN RIDE'],
-      ['WALK THE PRESETS', '↑ ↓ IN THE RACK'],
-      ['TRIM START / END AT THE PLAYHEAD', '[ / ]'],
+      ['Overview', ['0']],
+      ...STEPS.map((s, i): Row => [s.name, [String(i + 1)]]),
+      ['Problems', ['D']],
+      ['Export', ['E']],
+      ['Vocals, drums, bass', ['S'], 'again to record'],
+      ['Part by part', ['W'], 'again to record your moves'],
+      ['Search', ['Ctrl', 'K']],
+      ['These shortcuts', ['?']],
+      ['Close a window', ['Esc']],
     ],
   },
   {
-    title: 'SIT IN',
+    title: 'Settings',
     rows: [
-      ['A FADER PER STEM, YOU ON TOP', 'S'],
-      ['RECORD FROM THE PLAYHEAD / STOP', 'S AGAIN'],
-      ['MOVE A TAKE IN TIME', 'DRAG ITS WAVE'],
-      ['FADER BACK TO 0 dB', 'DOUBLE-CLICK · HOME'],
+      ['Undo', ['Ctrl', 'Z']],
+      ['Redo', ['Ctrl', 'Y']],
+      ['Move a slider', ['←', '→'], 'or drag it'],
+      ['Move it in fine steps', ['Shift'], 'while you do'],
+      ['Reset a slider', ['Home'], 'or double-click it'],
+      ['Type a value', [], 'click the number'],
+      ['Start the master here', ['[']],
+      ['End the master here', [']']],
     ],
   },
   {
-    title: 'TAKES',
+    title: 'Waveform',
     rows: [
-      ['COMPARE VERSIONS, NAMES HIDDEN', 'T'],
-      ['SWITCH TAKE', 'A TO F · 1 TO 6 · ↑ ↓'],
-      ['SAME TIME / HOOK / ENDING', 'S / H / N'],
-      ['KEEP / KILL', 'K / X'],
-      ['REVEAL THE NAMES', 'R'],
+      ['Zoom', [], 'mouse wheel'],
+      ['Move along', ['Shift'], 'and mouse wheel'],
+      ['Bars and beats', ['G']],
+      ['Follow the song', ['F']],
     ],
   },
   {
-    title: 'VIEW',
+    title: 'Compare versions',
     rows: [
-      ['ZOOM / PAN THE WAVE', 'WHEEL / SHIFT+WHEEL'],
-      ['BEAT GRID', 'G'],
-      ['FOLLOW THE PLAYHEAD', 'F'],
-      ['SOURCE CHECK SHEET', 'D'],
+      ['Open it', ['T']],
+      ['Hear a version', ['A'], 'to F'],
+      ['Same time, loudest part, ending', ['S', 'H', 'N']],
+      ['Keep it, rule it out', ['K', 'X']],
+      ['Show the names', ['R']],
     ],
   },
   {
-    title: 'FILES',
+    title: 'Files',
     rows: [
-      ['EXPORT', 'E'],
-      ['BATCH', 'B'],
-      ['SAVE / OPEN PROJECT', 'CTRL+S / CTRL+O'],
-      ['LOAD A TRACK', 'DROP IT ANYWHERE'],
-      ['QUEUE AN ALBUM', 'DROP SEVERAL TRACKS'],
-      ['THIS SHEET', '?'],
-      ['CLOSE THE OPEN SHEET', 'ESC'],
+      ['Open a song', ['Ctrl', 'O'], 'or drop it in'],
+      ['Save the project', ['Ctrl', 'S']],
+      ['Several songs', ['B'], 'or drop them in'],
     ],
   },
 ];
 
 export function KeysDialog() {
   const open = useStore((s) => s.keysOpen);
-  const openKeys = useStore((s) => s.openKeys);
-
-  const sheetRef = useSheetFocus<HTMLDivElement>(open);
-
   if (!open) return null;
-
   return (
-    <div className="scrim" onPointerDown={(e) => { if (e.target === e.currentTarget) openKeys(false); }}>
-      <div className="dialog frame" role="dialog" aria-modal="true" tabIndex={-1} ref={sheetRef} aria-label="Keyboard shortcuts" style={{ width: 880 }}>
-        <span className="xh tl">+</span><span className="xh tr">+</span>
-        <span className="xh bl">+</span><span className="xh br">+</span>
-
-        <div>
-          <div className="display dtitle">Keys</div>
-          <div className="spec" style={{ marginTop: 4 }}>EVERY SHORTCUT ON THE CONSOLE</div>
-        </div>
-
-        {/* Two balanced columns where the window has room, so the whole
-            sheet reads at a glance; one column on a narrow window. */}
-        <div className="keycols">
+    <Sheet title="Keyboard shortcuts" className="keys" onClose={() => useStore.getState().openKeys(false)}>
+      <div className="keycols">
         {GROUPS.map((g) => (
-          <div key={g.title} className="keygroup">
-            <div className="boxlabel" style={{ borderTop: '1px solid var(--border-hairline)', paddingTop: 8, marginBottom: 4 }}>
-              <span className="spec" style={{ color: 'var(--text-body)' }}>{g.title}</span>
-            </div>
-            <div className="statgrid">
-              {g.rows.map(([label, keys]) => (
-                <div className="row" key={label}>
-                  <span className="spec">{label}</span>
-                  <span className="leader" />
-                  <span className="spec-value" style={{ fontSize: 11 }}>{keys}</span>
+          <section key={g.title}>
+            <h2>{g.title}</h2>
+            <dl>
+              {g.rows.map(([does, keys, or]) => (
+                <div key={does}>
+                  <dt>{does}</dt>
+                  <dd>{keys.map((k) => <kbd key={k}>{k}</kbd>)}{or && <span className="note">{or}</span>}</dd>
                 </div>
               ))}
-            </div>
-          </div>
+            </dl>
+          </section>
         ))}
-        </div>
-
-        <div className="drow" style={{ justifyContent: 'flex-end' }}>
-          <button className="btn btn-secondary" onClick={() => openKeys(false)}>DONE</button>
-        </div>
       </div>
-    </div>
+    </Sheet>
   );
 }
