@@ -24,7 +24,7 @@ import {
   num, cleanAdvEq, cleanConsole, cleanCorrections, cleanSnapshot, cleanUserPreset, cleanMeta,
 } from './console';
 import {
-  DiagIssue, DiagCheck, DriftRepair, deriveDiagnosis, tempoCheck, partsCheck, rideIssue, fixApplied,
+  DiagIssue, DiagCheck, DriftRepair, deriveDiagnosis, tempoCheck, partsCheck, rideIssue, fixApplied, silenceOut, silenceBack,
 } from './diagnosis';
 import { loudnessIn, ownTarget, styleChanged, styleIn } from './changes';
 import { FIRST_TABS, STEPS, stepOf, type Place, type StepId } from '../lib/places';
@@ -227,15 +227,19 @@ function swapTake(
   get: Getter,
 ): void {
   const { issues, checks } = deriveDiagnosis(info.diagnostics, info.balanceOffsetDb, info.checks, info.durationSec);
-  // The steps undo can go back to were made on the last take: their trims
-  // and rides move to the same moments of this one.
+  // What undo and "Undo everything" can go back to was set on the last take:
+  // its trims and rides move to the same moments of this one.
+  const moved = (c: ConsoleState): ConsoleState => fitToTrack({
+    ...c,
+    trimStartSec: c.trimStartSec > 0 ? map(c.trimStartSec) : 0,
+    trimEndSec: c.trimEndSec > 0 ? map(c.trimEndSec) : 0,
+    rides: mapRides(c.rides, map),
+  }, info.durationSec);
+  const movedReport = (r: MasterItReport | null): MasterItReport | null =>
+    r && { ...r, before: { ...r.before, console: moved(r.before.console) } };
   for (const e of [...undoStack, ...redoStack]) {
-    e.snap = fitToTrack({
-      ...e.snap,
-      trimStartSec: e.snap.trimStartSec > 0 ? map(e.snap.trimStartSec) : 0,
-      trimEndSec: e.snap.trimEndSec > 0 ? map(e.snap.trimEndSec) : 0,
-      rides: mapRides(e.snap.rides, map),
-    }, info.durationSec);
+    e.snap = moved(e.snap);
+    if (e.report) e.report = movedReport(e.report);
   }
   set((st) => {
     const trimStartSec = Math.max(0, Math.min(info.durationSec, at.trim[0]));
@@ -254,6 +258,7 @@ function swapTake(
       fadeInSec: Math.min(st.fadeInSec, half),
       fadeOutSec: Math.min(st.fadeOutSec, half),
       rides: fitRides(mapRides(st.rides, map), info.durationSec),
+      masterItReport: movedReport(st.masterItReport),
       diagIssues: issues,
       diagChecks: checks,
     };
@@ -1536,10 +1541,9 @@ function putFixesIn(issues: readonly DiagIssue[], set: Setter, get: Getter): str
         set({ deshimmer: a.amount });
         break;
       case 'trim': {
-        const trimStartSec = a.startSec > 0 ? a.startSec : get().trimStartSec;
-        const trimEndSec = a.endSec > 0 ? a.endSec : get().trimEndSec;
-        const half = keptLength({ trimStartSec, trimEndSec }, src.durationSec) / 2;
-        set((st) => ({ trimStartSec, trimEndSec, fadeInSec: Math.min(st.fadeInSec, half), fadeOutSec: Math.min(st.fadeOutSec, half) }));
+        const ends = silenceOut(a, get());
+        const half = keptLength(ends, src.durationSec) / 2;
+        set((st) => ({ ...ends, fadeInSec: Math.min(st.fadeInSec, half), fadeOutSec: Math.min(st.fadeOutSec, half) }));
         break;
       }
       case 'fadeIn':
@@ -1581,9 +1585,7 @@ function takeFixOut(issue: DiagIssue, set: Setter, get: Getter): void {
     case 'sourceFix': set({ sourceFix: 'none' }); break;
     case 'restoreAir': set({ airRestore: 0 }); break;
     case 'deshimmer': set({ deshimmer: 0, shimmerSolo: false }); break;
-    case 'trim':
-      set((st) => ({ trimStartSec: a.startSec > 0 ? 0 : st.trimStartSec, trimEndSec: a.endSec > 0 ? 0 : st.trimEndSec }));
-      break;
+    case 'trim': set(silenceBack(a, s)); break;
     case 'fadeIn': set({ fadeInSec: 0 }); break;
     case 'fadeOut': set({ fadeOutSec: 0 }); break;
     case 'ride':
@@ -1642,6 +1644,40 @@ async function diagnoseItem(
     feel: (song && songFeel(song.bpm, song.measures, durationSec)) ?? undefined,
     suits: suits({ bands: p?.bands ?? null, bpm: song?.bpm ?? 0, lufs: a.lufs, truePeakDb: a.truePeakDb, lra: a.lra, cutoffHz: a.checks.cutoffHz }),
   };
+}
+
+/** The style that suits the open song, from what is known of it already; nothing when another one has taken its place. */
+async function suitsOpen(get: Getter): Promise<Suit | undefined> {
+  const source = get().source;
+  if (!source) return undefined;
+  const tempo = await engine.requestTempo();
+  const prof = await engine.requestSourceProfile();
+  if (get().source !== source) return undefined;
+  return suits({
+    bands: prof?.bands ?? null, bpm: tempo?.bpm ?? 0,
+    lufs: source.lufs, truePeakDb: source.truePeakDb, lra: source.lra, cutoffHz: source.checks.cutoffHz,
+  });
+}
+
+/**
+ * What a run has to find out about a song the scan hasn't got to, so that a
+ * song comes out the same however early the run was started: its fixes, and
+ * the style that suits it. (The open song has its fixes on the console: it
+ * is only asked for its style, and only where it gets one.) A song that
+ * can't be read that way is mastered without.
+ */
+async function heardInRun(
+  get: Getter, item: BatchItem, src: { path?: string }, audio: { l: Float32Array; r: Float32Array; durationSec: number; clippedRuns?: number },
+): Promise<Partial<BatchItem>> {
+  if (item.scanned) return {};
+  const s = get();
+  try {
+    if (s.trackPath && src.path === s.trackPath) return s.batchSuits && !item.suits && soundAtRest(s) ? { suits: await suitsOpen(get) } : {};
+    const d = await diagnoseItem(audio.l, audio.r, audio.durationSec, audio.clippedRuns);
+    return { ...d, scanned: true, durationSec: audio.durationSec, fixesEnabled: (item.fixesEnabled ?? true) && d.fixes.some((f) => f.recommended) };
+  } catch {
+    return {};
+  }
 }
 
 /**
@@ -2843,19 +2879,16 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
           setPhase(`${trackAt(idx)}: mastering`, base);
           const audio = await itemAudio(get(), src);
           const { l, r, durationSec } = audio;
-          // Not scanned yet (the image was asked for first): diagnosed here, so its
-          // fixes go on the disc like its siblings'.
-          let cur = item;
-          if (!cur.scanned && !(get().trackPath && src.path === get().trackPath)) {
-            try {
-              const d = await diagnoseItem(l, r, durationSec, audio.clippedRuns);
-              cur = {
-                ...cur, ...d, scanned: true, durationSec, phase: cur.status === 'pending' ? '' : cur.phase,
-                fixesEnabled: (cur.fixesEnabled ?? true) && d.fixes.some((f) => f.recommended),
-              };
-              const done = cur;
-              set((st) => ({ batchItems: st.batchItems.map((it) => (it.id === done.id ? done : it)) }));
-            } catch { /* rendered without a diagnosis */ }
+          // Not scanned yet (the image was asked for first): listened to here.
+          const itNow = () => get().batchItems.find((it) => it.id === item.id) ?? item;
+          let cur = itNow();
+          if (!cur.scanned) {
+            const heard = await heardInRun(get, cur, src, audio);
+            set((st) => ({
+              batchItems: st.batchItems.map((it) => (it.id === item.id
+                ? { ...it, ...heard, phase: heard.scanned && it.status === 'pending' ? '' : it.phase } : it)),
+            }));
+            cur = itNow();
           }
           const lufs = audio.lufs ?? cur.lufs ?? (await engine.measureLufs(l, r));
           const itemParams = trackParams(get(), params, cur);
@@ -2985,18 +3018,12 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
     async masterIt() {
       const s = get();
       if (!s.loaded || s.loading || s.masterItBusy || !s.source) return;
-      // The track that is listened to: if another has loaded by the time the
-      // analysis is in, there is nothing here to apply it to.
-      const source = s.source;
       set({ masterItBusy: true });
       try {
-        const tempo = await engine.requestTempo();
-        const prof = await engine.requestSourceProfile();
-        if (get().source !== source) { set({ masterItBusy: false }); return; }
-        const { presetId: pick, why, amount } = suits({
-          bands: prof?.bands ?? null, bpm: tempo?.bpm ?? 0,
-          lufs: source.lufs, truePeakDb: source.truePeakDb, lra: source.lra, cutoffHz: source.checks.cutoffHz,
-        });
+        const suit = await suitsOpen(get);
+        // Another song has loaded meanwhile: there is nothing here to apply it to.
+        if (!suit) { set({ masterItBusy: false }); return; }
+        const { presetId: pick, why, amount } = suit;
         const preset = PRESETS.find((p) => p.id === pick)!;
         // Every fix that is recommended; what would change the music itself
         // (a fade-out) stays the user's call.
@@ -3220,7 +3247,8 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
       const next = Math.max(-24, Math.min(-6, +(get().targetLufs + delta).toFixed(1)));
       if (next === get().targetLufs) return;
       record(get, 'target');
-      set({ targetLufs: next, platformId: null });
+      // (On the album's sheet as well, where it goes into the image.)
+      set({ targetLufs: next, platformId: null, albumResult: null });
       pushParams(get);
     },
 
@@ -3769,7 +3797,8 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
       }
     },
     setMeta(field, value) {
-      set((s) => ({ meta: { ...s.meta, [field]: value } }));
+      // (The album's name and artist are in the image's track list.)
+      set((s) => ({ meta: { ...s.meta, [field]: value }, albumResult: null }));
     },
 
     startExport(fileName, title) {
@@ -3852,7 +3881,8 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
           }
           const st = get();
           set({
-            exporting: null, exportStats: stats, exportSavedTo: saved, exportExtrasSaved: extrasSaved,
+            // Called off in the dialog, nothing was saved: the form stays, to try again.
+            exporting: null, exportStats: saved ? stats : null, exportSavedTo: saved, exportExtrasSaved: extrasSaved,
             exportHistory: [...history, ...st.exportHistory].slice(0, 20),
             lastExport: saved
               ? exportRecord(s, source, consoleAtRender, stats, result.report ?? null, savedName, dir, title, when)
@@ -4061,20 +4091,12 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
           const audio = await itemAudio(get(), src, () => patch(id, { phase: 'Reading the audio', pct: 0.06 }));
           const { l, r, durationSec } = audio;
 
-          // Its own diagnosis, when the scan hasn't reached it: starting early
-          // must not cost the later tracks their fixes.
+          // Not scanned yet (it was started early): listened to here.
           item = get().batchItems.find((it) => it.id === id) ?? item;
-          const isLoaded = !!get().trackPath && src.path === get().trackPath;
-          if (!item.scanned && !isLoaded) {
+          if (!item.scanned) {
             patch(id, { phase: 'Listening', pct: 0.1 });
-            try {
-              const d = await diagnoseItem(l, r, durationSec, audio.clippedRuns);
-              patch(id, {
-                ...d, scanned: true, durationSec,
-                fixesEnabled: (item.fixesEnabled ?? true) && d.fixes.some((f) => f.recommended),
-              });
-              item = get().batchItems.find((it) => it.id === id) ?? item;
-            } catch { /* rendered without a diagnosis */ }
+            patch(id, await heardInRun(get, item, src, audio));
+            item = get().batchItems.find((it) => it.id === id) ?? item;
           }
           let lufs = audio.lufs ?? item.lufs;
           if (lufs === undefined) {

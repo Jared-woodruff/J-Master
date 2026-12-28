@@ -4,8 +4,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PRESETS } from '../src/audio/dsp/params';
+import { rideAt } from '../src/audio/dsp/ride';
 import { deriveDiagnosis } from '../src/state/diagnosis';
-import { boot, CLEAN_CHECKS, CLEAN_DIAG } from './lib/store-harness';
+import { boot, sleep, CLEAN_CHECKS, CLEAN_DIAG } from './lib/store-harness';
 
 const b = await boot();
 const st = () => b.useStore.getState();
@@ -173,6 +174,78 @@ test('it goes back in the settings it ran in', async () => {
   st().applyPreset('metal');
   st().undoMasterIt();
   assert.deepEqual([st().activeSlot, st().presetId], ['A', 'flat']);
+});
+
+test('Undo everything goes back to the same moments of the music when the tempo was steadied since', async () => {
+  // Steadied, this song runs half as long.
+  const steady = async () => {
+    const { repairDrift, repairBase, repair } = b.engine;
+    const info = { ...st().source, durationSec: st().source.durationSec / 2 };
+    b.engine.repairBase = () => null;
+    b.engine.repair = { originalDurationSec: st().source.durationSec };
+    b.engine.repairDrift = async () => ({ info, map: (sec: number) => sec / 2 });
+    try { await st().repairDrift(120); await sleep(5); } finally { Object.assign(b.engine, { repairDrift, repairBase, repair }); }
+    assert.equal(st().source, info);
+  };
+  const begin = async () => {
+    await open();   // 200 s
+    st().setTrim('end', 180);
+    st().drawRide('air', [100, 0, 101, 0.3, 120, 0.3, 121, 0], 'r');
+    b.tick(5000);
+    await st().masterIt();
+    b.tick(5000);
+  };
+  const back = (what: string) => {
+    st().undoMasterIt();
+    assert.equal(st().trimEndSec, 90, what);
+    assert.ok(Math.abs(rideAt(st().rides.air, 55) - 0.3) < 1e-6, what);
+    assert.ok(Math.abs(rideAt(st().rides.air, 100)) < 1e-6, what);
+  };
+  await begin();
+  await steady();
+  back('the report that stands');
+
+  // Taken back before the tempo was steadied: what it did is only in the history then.
+  await begin();
+  st().undoMasterIt();
+  await steady();
+  st().undo();
+  back('the report the history brings back');
+});
+
+test('cutting the silence, or putting it back, leaves an end alone that was cut into the music by hand', async () => {
+  const silent = { checks: { ...CLEAN_CHECKS, headSilenceSec: 3, tailSilenceSec: 6 } };
+  const ends = () => [st().trimStartSec, st().trimEndSec];
+  await open(silent);   // 200 s, the music from 3 to 194
+  await st().masterIt();
+  assert.deepEqual(ends(), [2.95, 194.5]);
+  st().setChange('trim', false);
+  assert.deepEqual(ends(), [0, 0]);
+
+  await open(silent);
+  st().setTrim('end', 150);
+  await st().masterIt();
+  assert.deepEqual(ends(), [2.95, 150]);
+  assert.equal(switches().trim, true);
+  st().setChange('trim', false);
+  assert.deepEqual([ends(), switches().trim], [[0, 150], false]);
+  st().setChange('trim', true);
+  assert.deepEqual(ends(), [2.95, 150]);
+  st().undoMasterIt();
+  assert.deepEqual(ends(), [0, 150]);
+
+  await open(silent);
+  st().setTrim('start', 40);
+  st().fixIssue('trim');
+  assert.deepEqual(ends(), [40, 194.5]);
+  st().unfixIssue('trim');
+  assert.deepEqual(ends(), [40, 0]);
+
+  // Both by hand: there is nothing else its Undo could mean.
+  st().setTrim('end', 150);
+  assert.deepEqual(problemsOf(st()).fixed.map((i: any) => i.id).includes('trim'), true);
+  st().unfixIssue('trim');
+  assert.deepEqual(ends(), [0, 0]);
 });
 
 test('a song that is as loud as its style, or too quiet to say, has no switch for loudness', async () => {

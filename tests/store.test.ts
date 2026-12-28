@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { boot, sleep, CLEAN_CHECKS, CLEAN_DIAG, type Booted } from './lib/store-harness';
 import { PRESETS } from '../src/audio/dsp/params';
 import { styleChanged } from '../src/state/changes';
+import { stepStatus } from '../src/lib/step-status';
 
 let b: Booted;
 before(async () => { b = await boot(); });
@@ -879,6 +880,9 @@ test('changing what goes on the disc takes back that its image is made', async (
     () => st().setItemIsrc(st().batchItems[0].id, 'AUJMW2600002'),
     () => st().setAlbumUpc('036000291452'),
     () => st().setAlbumGap(1),
+    () => st().nudgeTarget(-1),
+    () => st().setMeta('album', 'Another name'),
+    () => st().setMeta('artist', 'Somebody else'),
   ]) {
     b.useStore.setState({ albumResult: done });
     change();
@@ -981,6 +985,36 @@ test('an export keeps its tab: nothing else is in reach until it lands', async (
   b.useStore.setState({ exporting: null });
   st().goStep('clean');
   assert.equal(st().place, 'problems');
+});
+
+test('a save that was cancelled has saved nothing, and says so everywhere', async () => {
+  await fresh();
+  st().go('export');
+  const { startExport } = b.engine;
+  let answer: string | null = null;
+  b.bridge.saveFile = async () => answer;
+  b.engine.startExport = (_p: any, _to: any, _phase: any, done: (r: any) => void) => done({
+    data: new ArrayBuffer(8), mime: 'audio/wav', extras: [],
+    stats: {
+      integratedLufs: -14, truePeakDb: -1, samplePeakDb: -1.2, appliedGainDb: 1, limiterMaxGrDb: 0.5, durationSec: 200,
+      sampleRate: 48000, bitDepth: 24, format: 'wav', bytes: 8, targetReached: true,
+    },
+  });
+  const save = async () => { st().startExport('a.wav', 'a'); await settled(() => st().exporting === null); };
+  try {
+    await save();
+    assert.deepEqual([st().exportStats, st().exportSavedTo, st().lastExport], [null, null, null]);
+    assert.notEqual(stepStatus('export', st()).text, 'Saved');
+    assert.deepEqual(b.toasts(), ['[info] Export cancelled. Nothing was saved.']);
+    answer = 'C:\\out\\a.wav';
+    await save();
+    assert.equal(stepStatus('export', st()).text, 'Saved');
+    assert.equal(st().exportSavedTo, answer);
+  } finally {
+    b.engine.startExport = startExport;
+    delete b.bridge.saveFile;
+    st().clearExport();
+  }
 });
 
 // ── export settings ───────────────────────────────────────────────────

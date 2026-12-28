@@ -74,6 +74,8 @@ masters come out byte for byte as 3.3.0 made them.
   any more; any other still is, as in "Song - Master 44k16.wav".
 - Every step fits a laptop's window without scrolling, the smallest ones
   included. Only a long list of problems may still run over there.
+- An end that you cut into the song by hand stays there when the silence is
+  cut. AUTO and the check sheet used to move it back out.
 
 ### Under the hood
 - The path the sound takes is untouched: 20 masters compared, in four styles
@@ -81,7 +83,7 @@ masters come out byte for byte as 3.3.0 made them.
 - Settings and projects from earlier versions open as before.
 - The code scanning alert on the repository is fixed. It was in a test, which
   took the tags out of a page with a pattern that nested tags could get past.
-- 564 tests, up from 505. The README's pictures and films are all new, and
+- 568 tests, up from 505. The README's pictures and films are all new, and
   every step of its text follows the app.
 
 ## 3.3.0

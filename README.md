@@ -495,7 +495,7 @@ this repo: no WASM blobs, no native modules. Deeper details live in
 <img src="docs/assets/banner-verification.svg" alt="07 Measured, not claimed: every number below came from the running app" width="880"/>
 
 Every claim here is measured, most of them on every commit: `npm test`
-runs 564 tests on the real DSP, export path, worklet, codecs, analysis,
+runs 568 tests on the real DSP, export path, worklet, codecs, analysis,
 state and update check, and the rest come from a scriptable hook
 (`window.__jmaster`) that drives the real app.
 
@@ -586,7 +586,7 @@ in.
 
 ```bash
 npm install
-npm test           # 564 tests on the real DSP, codecs, analysis, state and update check
+npm test           # 568 tests on the real DSP, codecs, analysis, state and update check
 npm run dev        # renderer in a browser (http://localhost:5183)
 npm run dev:app    # full Electron app against the Vite dev server
 npm run dist       # Windows x64 installer + portable exe → release/

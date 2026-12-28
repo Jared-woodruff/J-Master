@@ -316,6 +316,25 @@ export function rideIssue(tip: RideTip): DiagIssue {
   };
 }
 
+interface Ends { trimStartSec: number; trimEndSec: number }
+type SilenceCut = Extract<DiagAction, { type: 'trim' }>;
+
+/** The silence cut, as far as it is still there: an end that was cut into the music by hand stays where it is. */
+export function silenceOut(a: SilenceCut, s: Ends): Ends {
+  const trimStartSec = Math.max(a.startSec, s.trimStartSec);
+  const trimEndSec = a.endSec > 0 && s.trimEndSec > 0 ? Math.min(a.endSec, s.trimEndSec) : a.endSec || s.trimEndSec;
+  // (An end that was cut before the music starts leaves nothing to keep.)
+  return trimEndSec > 0 && trimEndSec - trimStartSec < 1 ? { trimStartSec: a.startSec, trimEndSec: a.endSec } : { trimStartSec, trimEndSec };
+}
+
+/** The silence back. What was cut into the music by hand stays, unless there is nothing else to take back. */
+export function silenceBack(a: SilenceCut, s: Ends): Ends {
+  const start = a.startSec > 0 && s.trimStartSec <= a.startSec + HEAD_ROOM_SEC;
+  const end = a.endSec > 0 && s.trimEndSec >= a.endSec - TAIL_ROOM_SEC;
+  const both = !start && !end;
+  return { trimStartSec: start || (both && a.startSec > 0) ? 0 : s.trimStartSec, trimEndSec: end || (both && a.endSec > 0) ? 0 : s.trimEndSec };
+}
+
 /**
  * Whether a fix is already covered by the settings as they stand: whether
  * its problem is gone, not whether the figure is the one that was offered.

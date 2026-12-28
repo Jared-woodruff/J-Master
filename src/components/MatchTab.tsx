@@ -163,7 +163,7 @@ function HouseSide() {
         {reading && <Reading at={reading} />}
         <SongList songs={songs} />
         <Tick label="Do this for every new song" on={every} onChange={(on) => st().setHouseEvery(on)}
-          title="Every song you open, and every song in a batch or an album, gets its own curve. Loudness and width change only when you press the button" />
+          title="Every song you open, and every song in a list or an album, gets its own curve. Loudness and width change only when you press the button" />
       </div>
     </div>
   );

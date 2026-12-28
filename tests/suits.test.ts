@@ -135,6 +135,45 @@ test('the open song keeps the sound you gave it, and only without one gets what 
   assert.equal(b.mod.itemStyle(st(), st().batchItems[1]).preset.id, 'dnb');
 });
 
+test('the open song of a list comes out the same whether or not it was listened to before the start', async () => {
+  const { requestSourceProfile } = b.engine;
+  b.engine.requestSourceProfile = b.engine.profileBuffers;
+  b.tempo.value = { bpm: 126, firstBeatSec: 0, firstBarSec: 0, confidence: 1, sections: [], curve: null, beats: [], downbeat: 0, drift: null, measures: null };
+  const house = preset('house').macros.density;
+  const opened = async () => {
+    await fresh();
+    await st().loadFile(new ArrayBuffer(8), 'club.wav', 'C:\\q\\club.wav');
+    // The scan starts with the other one, and stops as soon as something runs.
+    await list('fast.wav', 'club.wav');
+    assert.equal(st().batchItems[1].suits, undefined);
+  };
+  await opened();
+  await st().startBatch();
+  assert.equal(b.renders[1].params.density, house);
+  assert.ok(b.renders[1].encode.tags.genre, 'its genre with it');
+  assert.equal(st().batchItems[1].suits.presetId, 'house', 'and its row says which');
+
+  // On a CD image as well.
+  await opened();
+  const { writeFileNew, appendFile, patchFile, commitFile } = b.bridge;
+  Object.assign(b.bridge, {
+    writeFileNew: async (dir: string, name: string) => `${dir}\\${name}`, appendFile: async () => undefined, patchFile: async () => undefined,
+    commitFile: async (p: string) => p,
+  });
+  await st().assembleAlbum();
+  assert.equal(b.renders[1].params.density, house, b.toasts?.().join(' | '));
+
+  // With a sound of its own it is asked nothing: it keeps that.
+  await opened();
+  st().setMacro('density', 0.33);
+  st().setBatchSuits(true);
+  await st().startBatch();
+  assert.equal(b.renders[1].params.density, 0.33);
+  Object.assign(b.bridge, { writeFileNew, appendFile, patchFile, commitFile });
+  b.engine.requestSourceProfile = requestSourceProfile;
+  b.tempo.value = null;
+});
+
 test('matched to your own releases, a list keeps to that', async () => {
   await fresh();
   b.useStore.setState({ houseEvery: true });

@@ -1,7 +1,8 @@
 // The Export step: what kind of file, what is written into it, and one
 // button that saves it. The line beside the button says how loud the file
 // will be before it is made; afterwards the same place says what was made.
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
+import { create } from 'zustand';
 import { useStore, encodeOptionsFrom, masterFileName, masterSourceName, withFormatExt } from '../state/store';
 import { effectiveBitDepth, type ExportFormat } from '../audio/encode';
 import type { ExportStats } from '../audio/engine';
@@ -25,33 +26,34 @@ function kindOf(s: ExportStats): string {
   return `${nameOf(s.format)}, ${s.bitDepth === 32 ? '32-bit float' : `${s.bitDepth}-bit`}, ${rate}`;
 }
 
+/** The names typed for a song. Looking at another step, or at what was saved, doesn't forget them; another song has its own. */
+interface Typed { song: string; file: string | null; title: string | null }
+const useTyped = create<Typed>(() => ({ song: '', file: null, title: null }));
+
 export function ExportTab() {
   const saved = useStore((s) => s.exportStats !== null);
-  // The names live here, so that looking at what was saved does not forget them.
-  const songName = useStore(masterSourceName);
-  const path = useStore((s) => s.trackPath);
   const format = useStore((s) => s.exportFormat);
-  const kind = useStore((s) => [s.exportFormat, s.exportBitDepth, s.exportRate, s.exportMp3Kbps, s.exportOpusKbps].join());
-  const [file, setFile] = useState(() => masterFileName(songName, encodeOptionsFrom(useStore.getState())));
-  const [typed, setTyped] = useState(false);
-  const [title, setTitle] = useState(() => songName.replace(/\.[^.]+$/, ''));
+  const name = useStore(masterSourceName);
+  // Until one is typed, the file is called after the song and its quality.
+  const usual = useStore((s) => masterFileName(masterSourceName(s), encodeOptionsFrom(s)));
+  // (Its tempo steadied, it is still the same song.)
+  const song = useStore((s) => `${s.trackPath ?? ''}|${masterSourceName(s)}`);
+  const file = useTyped((t) => (t.song === song ? t.file : null));
+  const title = useTyped((t) => (t.song === song ? t.title : null));
+  const type = (p: Partial<Typed>) => useTyped.setState((t) => ({ file: null, title: null, ...(t.song === song ? t : {}), song, ...p }));
 
-  // Another song: the names start over. (Not for a steadied tempo: that is
-  // the same song, and a name may be typed by then.)
+  // Another format: a name typed by hand only changes its ending. One that was emptied is the usual one again.
   useEffect(() => {
-    setTyped(false);
-    setFile(masterFileName(songName, encodeOptionsFrom(useStore.getState())));
-    setTitle(songName.replace(/\.[^.]+$/, ''));
-  }, [songName, path]);
-  // Another format: a name typed by hand only changes its ending.
-  useEffect(() => {
-    setFile((n) => (typed ? (n.trim() ? withFormatExt(n, format) : n) : masterFileName(songName, encodeOptionsFrom(useStore.getState()))));
-    // `typed` is read, not watched: typing must not rename.
+    if (file !== null) type({ file: file.trim() ? withFormatExt(file, format) : null });
+    // `file` is read, not watched: typing must not rename.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kind]);
+  }, [format]);
 
   if (saved) return <Saved />;
-  return <Form file={file} onFile={(v) => { setFile(v); setTyped(true); }} title={title} onTitle={setTitle} />;
+  return (
+    <Form file={file ?? usual} onFile={(v) => type({ file: v })}
+      title={title ?? name.replace(/\.[^.]+$/, '')} onTitle={(v) => type({ title: v })} />
+  );
 }
 
 function Form({ file, onFile, title, onTitle }: { file: string; onFile: (v: string) => void; title: string; onTitle: (v: string) => void }) {
