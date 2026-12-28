@@ -83,7 +83,7 @@ masters come out byte for byte as 3.3.0 made them.
 - Settings and projects from earlier versions open as before.
 - The code scanning alert on the repository is fixed. It was in a test, which
   took the tags out of a page with a pattern that nested tags could get past.
-- 568 tests, up from 505. The README's pictures and films are all new, and
+- 569 tests, up from 505. The README's pictures and films are all new, and
   every step of its text follows the app.
 
 ## 3.3.0

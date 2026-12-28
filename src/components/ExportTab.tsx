@@ -1,11 +1,10 @@
 // The Export step: what kind of file, what is written into it, and one
 // button that saves it. The line beside the button says how loud the file
 // will be before it is made; afterwards the same place says what was made.
-import { useEffect } from 'react';
-import { create } from 'zustand';
-import { useStore, encodeOptionsFrom, masterFileName, masterSourceName, withFormatExt } from '../state/store';
+import { useStore, encodeOptionsFrom } from '../state/store';
 import { effectiveBitDepth, type ExportFormat } from '../audio/encode';
 import type { ExportStats } from '../audio/engine';
+import { exportNames, typeName, useTyped } from '../lib/export-names';
 import { dbtpText, lufsText } from '../lib/level-text';
 import { baseName, folderOf, isPath } from '../state/files';
 import { Tick } from './Choice';
@@ -26,37 +25,15 @@ function kindOf(s: ExportStats): string {
   return `${nameOf(s.format)}, ${s.bitDepth === 32 ? '32-bit float' : `${s.bitDepth}-bit`}, ${rate}`;
 }
 
-/** The names typed for a song. Looking at another step, or at what was saved, doesn't forget them; another song has its own. */
-interface Typed { song: string; file: string | null; title: string | null }
-const useTyped = create<Typed>(() => ({ song: '', file: null, title: null }));
-
 export function ExportTab() {
   const saved = useStore((s) => s.exportStats !== null);
-  const format = useStore((s) => s.exportFormat);
-  const name = useStore(masterSourceName);
-  // Until one is typed, the file is called after the song and its quality.
-  const usual = useStore((s) => masterFileName(masterSourceName(s), encodeOptionsFrom(s)));
-  // (Its tempo steadied, it is still the same song.)
-  const song = useStore((s) => `${s.trackPath ?? ''}|${masterSourceName(s)}`);
-  const file = useTyped((t) => (t.song === song ? t.file : null));
-  const title = useTyped((t) => (t.song === song ? t.title : null));
-  const type = (p: Partial<Typed>) => useTyped.setState((t) => ({ file: null, title: null, ...(t.song === song ? t : {}), song, ...p }));
-
-  // Another format: a name typed by hand only changes its ending. One that was emptied is the usual one again.
-  useEffect(() => {
-    if (file !== null) type({ file: file.trim() ? withFormatExt(file, format) : null });
-    // `file` is read, not watched: typing must not rename.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [format]);
-
-  if (saved) return <Saved />;
-  return (
-    <Form file={file ?? usual} onFile={(v) => type({ file: v })}
-      title={title ?? name.replace(/\.[^.]+$/, '')} onTitle={(v) => type({ title: v })} />
-  );
+  const typed = useTyped();
+  const file = useStore((s) => exportNames(s, typed).file);
+  const title = useStore((s) => exportNames(s, typed).title);
+  return saved ? <Saved /> : <Form file={file} title={title} />;
 }
 
-function Form({ file, onFile, title, onTitle }: { file: string; onFile: (v: string) => void; title: string; onTitle: (v: string) => void }) {
+function Form({ file, title }: { file: string; title: string }) {
   const exporting = useStore((s) => s.exporting);
   const steadying = useStore((s) => s.repairing !== null);
   const format = useStore((s) => s.exportFormat);
@@ -72,7 +49,9 @@ function Form({ file, onFile, title, onTitle }: { file: string; onFile: (v: stri
           {(format === 'mp3' || format === 'opus') && !busy && <HearIt />}
           <label className="field">
             <span>File name</span>
-            <input type="text" value={file} disabled={busy} spellCheck={false} onChange={(e) => onFile(e.target.value)} />
+            {/* Left empty, it goes by its usual name again. */}
+            <input type="text" value={file} disabled={busy} spellCheck={false} onChange={(e) => typeName({ file: e.target.value })}
+              onBlur={() => { if (!file.trim()) typeName({ file: null }); }} />
           </label>
         </section>
         <section className="col">
@@ -82,7 +61,7 @@ function Form({ file, onFile, title, onTitle }: { file: string; onFile: (v: stri
             <div className="fields">
               <label className="field">
                 <span>Title</span>
-                <input type="text" value={title} disabled={busy} spellCheck={false} onChange={(e) => onTitle(e.target.value)} />
+                <input type="text" value={title} disabled={busy} spellCheck={false} onChange={(e) => typeName({ title: e.target.value })} />
               </label>
               <MetaFields disabled={busy} />
             </div>

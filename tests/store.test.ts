@@ -1017,6 +1017,38 @@ test('a save that was cancelled has saved nothing, and says so everywhere', asyn
   }
 });
 
+test('the names typed for a song are kept while something else is on screen, and only for that song', async () => {
+  const { exportNames, typeName, useTyped } = await import('../src/lib/export-names');
+  const names = () => { const { file, title } = exportNames(st(), useTyped.getState()); return [file, title]; };
+  const { exportFormat, exportBitDepth, exportRate } = b.useStore.getInitialState() as any;
+  b.useStore.setState({ exportFormat, exportBitDepth, exportRate });
+  await load('one.wav', {}, 'C:\\m\\one.wav');
+  assert.deepEqual(names(), ['one - Master.wav', 'one']);
+  typeName({ file: 'Mine' });
+  st().go('loudness');
+  st().go('export');
+  assert.deepEqual(names(), ['Mine', 'one']);
+
+  // Another format changes how it ends, and nothing else.
+  st().setExportFormat('flac');
+  assert.deepEqual(names(), ['Mine.flac', 'one']);
+  typeName({ title: 'My song' });
+  assert.deepEqual(names(), ['Mine.flac', 'My song']);
+  st().setExportFormat('wav');
+  assert.deepEqual(names(), ['Mine.wav', 'My song']);
+
+  // Emptied, it is empty until the field is left.
+  typeName({ file: '' });
+  assert.deepEqual(names(), ['', 'My song']);
+  typeName({ file: null });
+  assert.deepEqual(names(), ['one - Master.wav', 'My song']);
+
+  // Another song starts over, also one of the same name from another folder.
+  typeName({ file: 'Mine.wav' });
+  await load('one.wav', {}, 'C:\\other\\one.wav');
+  assert.deepEqual(names(), ['one - Master.wav', 'one']);
+});
+
 // ── export settings ───────────────────────────────────────────────────
 test('float is a WAV depth: another format falls back to 24-bit', () => {
   st().setExportFormat('wav');
