@@ -12,7 +12,6 @@ import {
 import { palette, type CanvasPalette } from '../lib/palette';
 import { Seg, Tick } from './Choice';
 import { Grip } from './Grip';
-import { HouseChip } from './MatchTab';
 import { PopChoice, Popover } from './Popover';
 import { Scrub } from './Scrub';
 import { Sheet } from './Sheet';
@@ -409,7 +408,7 @@ function SongLine({ r, no, of, out, codes, list, locked, busy, onHeld }: {
   return (
     <div className="arow" data-row={r.id}>
       <Grip id={r.id} no={no} of={of} name={r.name} list={list} locked={locked} onHeld={onHeld} />
-      <span className="atrack"><span className="cut" title={r.name}>{noExt(r.name)}</span><HouseChip item={item} /></span>
+      <span className="atrack cut" title={r.name}>{noExt(r.name)}</span>
       {r.unreadable ? <span className="fault aspan">Can’t read this file</span> : (
         <>
           <span className="num ain" title="How loud the song is as it came, in LUFS">{r.lufs === undefined ? '…' : level(r.lufs)}</span>

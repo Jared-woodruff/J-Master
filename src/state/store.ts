@@ -20,7 +20,7 @@ import { buildReport } from '../lib/report';
 import {
   ConsoleSnapshot, ConsoleState, TrackCorrections, UserPreset, StemTrims, SliderFixes,
   NO_CORRECTIONS, NEUTRAL_MACROS, MACRO_RANGE, AMOUNT_RANGE,
-  scaleMacros, findPreset, presetGenre, soundAtRest, styledMacros, heldTo, fixesIn, ownSliders,
+  scaleMacros, findPreset, presetGenre, soundAtRest, soundStep, styledMacros, heldTo, fixesIn, ownSliders,
   num, cleanAdvEq, cleanConsole, cleanCorrections, cleanSnapshot, cleanUserPreset, cleanMeta,
 } from './console';
 import {
@@ -158,6 +158,8 @@ interface HistoryEntry {
   id: number;
   /** The A/B slot the step was made in: undoing it goes back there first. */
   slot: Slot;
+  /** What had been done to the song before the step: undone, that is how it stands again. */
+  work: Work;
   /**
    * The genre tag to put back with `snap`, for steps that set it (a style,
    * "Master it for me"). The tag isn't console state, so without this an undo
@@ -213,6 +215,16 @@ function sayUnless(get: Getter, seen: readonly Place[], text: string, kind: Toas
   if (!seen.includes(get().place)) get().pushToast(text, kind);
 }
 
+/** What undo, redo and "Undo everything" go back to, moved along with the song under it. */
+function moveHistory(move: (c: ConsoleState) => ConsoleState, set: Setter): void {
+  const report = (r: MasterItReport | null): MasterItReport | null => r && { ...r, before: { ...r.before, console: move(r.before.console) } };
+  for (const e of [...undoStack, ...redoStack]) {
+    e.snap = move(e.snap);
+    if (e.report) e.report = report(e.report);
+  }
+  set((s) => ({ masterItReport: report(s.masterItReport) }));
+}
+
 /**
  * A different take of the same track now plays (a drift repair, or the
  * file back again): the source and its checks change, while the console,
@@ -227,20 +239,9 @@ function swapTake(
   get: Getter,
 ): void {
   const { issues, checks } = deriveDiagnosis(info.diagnostics, info.balanceOffsetDb, info.checks, info.durationSec);
-  // What undo and "Undo everything" can go back to was set on the last take:
-  // its trims and rides move to the same moments of this one.
-  const moved = (c: ConsoleState): ConsoleState => fitToTrack({
-    ...c,
-    trimStartSec: c.trimStartSec > 0 ? map(c.trimStartSec) : 0,
-    trimEndSec: c.trimEndSec > 0 ? map(c.trimEndSec) : 0,
-    rides: mapRides(c.rides, map),
-  }, info.durationSec);
-  const movedReport = (r: MasterItReport | null): MasterItReport | null =>
-    r && { ...r, before: { ...r.before, console: moved(r.before.console) } };
-  for (const e of [...undoStack, ...redoStack]) {
-    e.snap = moved(e.snap);
-    if (e.report) e.report = movedReport(e.report);
-  }
+  // What can be gone back to was set on the last take: its trims and rides
+  // move to the same moments of this one.
+  moveHistory((c) => fitToTrack(atMoments(c, map), info.durationSec), set);
   set((st) => {
     const trimStartSec = Math.max(0, Math.min(info.durationSec, at.trim[0]));
     const trimEndSec = at.trim[1] > 0 ? Math.max(trimStartSec, Math.min(info.durationSec, at.trim[1])) : 0;
@@ -258,7 +259,6 @@ function swapTake(
       fadeInSec: Math.min(st.fadeInSec, half),
       fadeOutSec: Math.min(st.fadeOutSec, half),
       rides: fitRides(mapRides(st.rides, map), info.durationSec),
-      masterItReport: movedReport(st.masterItReport),
       diagIssues: issues,
       diagChecks: checks,
     };
@@ -304,10 +304,14 @@ function busyWith(s: JMasterState): string | null {
   return null;
 }
 
-/** A master can't go out while something laid over the song is still on its way into it. */
-function heldByDesk(get: Getter): boolean {
-  const why = deskWaits(get());
-  if (why) get().pushToast(`${why}. Try again when that is done.`, 'warn');
+/** A master can't go out while the open song, or the sound a list shares, is about to change. */
+function heldBack(get: Getter): boolean {
+  const s = get();
+  const why = s.loading ? 'A song is still being opened'
+    : s.repairing ? 'The tempo is still being steadied'
+    : s.masterItBusy ? 'The open song is still being listened to'
+    : deskWaits(s);
+  if (why) s.pushToast(`${why}. Try again when that is done.`, 'warn');
   return !!why;
 }
 
@@ -348,63 +352,63 @@ function cleanCover(raw: unknown): JMasterState['coverArt'] {
   }
 }
 
-async function openProject(jsonText: string, set: Setter, get: Getter): Promise<void> {
-  const busy = busyWith(get());
-  if (busy) {
-    get().pushToast(`${busy}. Open the project when it is done.`, 'warn');
-    return;
-  }
+async function openProject(jsonText: string, token: number, set: Setter, get: Getter): Promise<void> {
   try {
     const proj = JSON.parse(jsonText) as ProjectFile;
     if (proj.app !== 'J-Master') throw new Error('not a J-Master project');
-    dropRide(set);
     const bridge = (window as any).jmaster;
-    const projConsole = cleanConsole(proj.console, captureConsole(get()));
     // A project names an audio file; one that names a project would open itself for ever.
     const track = proj.track && typeof proj.track.name === 'string' && !/\.jmaster$/i.test(proj.track.name)
       ? { name: proj.track.name, path: typeof proj.track.path === 'string' ? proj.track.path : null }
       : null;
+    const projConsole = cleanConsole(proj.console, captureConsole(get()));
     const savedRepair = cleanRepair(proj.track?.repair);
     const savedDesk = cleanDesk(proj.desk);
     const savedScale = [0.25, 0.5, 2, 4].find((k) => k === proj.track?.tempoScale) ?? 1;
+    const savedWork = cleanWork(proj.track?.work);
     // Presets the project's console or queue refer to come along with it.
     const incoming = (Array.isArray(proj.presets) ? proj.presets : [])
       .map((u) => cleanUserPreset(u, NEUTRAL_MACROS)).filter((u): u is UserPreset => !!u);
+    let bytes: ArrayBuffer | null = null;
+    if (track?.path && bridge?.readFileByPath) {
+      set({ loadingName: track.name });
+      bytes = await (bridge.readFileByPath(track.path) as Promise<ArrayBuffer>).catch(() => null);
+      if (token !== loadToken) return;
+      if (!bytes) get().pushToast(`Can’t find this project’s song, ${track.name}. Open it from where it is now.`, 'fault');
+    } else if (track) {
+      get().pushToast(`Open ${track.name} to go on with this project.`, 'info');
+    }
+    // Audio first, so loadFile's per-track resets don't clobber the console.
+    let trackLoaded = false;
+    if (track && bytes) {
+      ownSettings = true;
+      const opened = get().loadFile(bytes, track.name, track.path);
+      ownSettings = false;
+      const song = loadToken;
+      await opened;
+      if (song !== loadToken) return;
+      trackLoaded = get().trackPath === track.path;
+      if (trackLoaded && savedScale !== 1) {
+        // Usually ahead of the analysis, which then arrives already read this way.
+        const t = engine.setTempoScale(savedScale);
+        if (t) applyTempo(t, set, get);
+      }
+    } else set(NOTHING_OPENING);
+    // From here on nothing can come in between: what was there before goes.
+    dropRide(set);
+    set({ matchRef: null });
+    pendingProject = null;
     if (incoming.length > 0) {
       set((s) => ({
         userPresets: [...s.userPresets, ...incoming.filter((u) => !s.userPresets.some((p) => p.id === u.id))],
       }));
     }
-    // The reference belongs to the session that loaded it: left in place,
-    // the load below would re-fit the project's own match curve to it.
-    set({ matchRef: null });
-    // Audio first, so loadFile's per-track resets don't clobber the console.
-    pendingProject = null;
-    let trackLoaded = false;
-    if (track?.path && bridge?.readFileByPath) {
-      try {
-        const bytes: ArrayBuffer = await bridge.readFileByPath(track.path);
-        ownSettingsOnce = true;
-        await get().loadFile(bytes, track.name, track.path);
-        trackLoaded = get().trackPath === track.path;
-        if (trackLoaded && savedScale !== 1) {
-          // Usually ahead of the analysis, which then arrives already read this way.
-          const t = engine.setTempoScale(savedScale);
-          if (t) applyTempo(t, set, get);
-        }
-      } catch {
-        get().pushToast(`Can’t find this project’s song, ${track.name}. Open it from where it is now.`, 'fault');
-      } finally {
-        // The load may have failed or been overtaken before using it.
-        ownSettingsOnce = false;
-      }
-    } else if (track) {
-      get().pushToast(`Open ${track.name} to go on with this project.`, 'info');
-    }
     // Until its track is loaded, the project keeps that track (a save
     // still names it) and its per-track corrections for when it arrives.
     if (track && !trackLoaded) {
-      pendingProject = { track, tempoScale: savedScale, corrections: cleanCorrections(projConsole), repair: savedRepair, desk: savedDesk };
+      pendingProject = {
+        track, tempoScale: savedScale, corrections: cleanCorrections(projConsole), repair: savedRepair, desk: savedDesk, work: savedWork,
+      };
     }
     const fmt = proj.export?.format;
     const batchDir = typeof proj.batch?.dir === 'string' && !isNetworkPath(proj.batch.dir) ? proj.batch.dir : null;
@@ -443,7 +447,7 @@ async function openProject(jsonText: string, set: Setter, get: Getter): Promise<
     // Undo belongs to a console's own history: a project starts a new one.
     undoStack.length = 0;
     redoStack.length = 0;
-    set({ undoDepth: 0, redoDepth: 0 });
+    set({ undoDepth: 0, redoDepth: 0, masterItReport: null, work: trackLoaded ? savedWork : untouched(get()) });
     batchSources.clear();
     const items: BatchItem[] = [];
     for (const it of Array.isArray(proj.batch?.items) ? proj.batch.items : []) {
@@ -462,11 +466,22 @@ async function openProject(jsonText: string, set: Setter, get: Getter): Promise<
     set({ batchItems: items, batchSuits: proj.batch?.suits === true, ...NEW_QUEUE });
     void scanBatchItems(set, get);
     get().pushToast('Project opened', 'run');
-    if (trackLoaded && savedRepair) rerunRepair(savedRepair, get);
+    if (trackLoaded && savedRepair) rerunRepair(savedRepair, projConsole, set, get);
     if (trackLoaded && savedDesk) void desk.restore(savedDesk);
   } catch {
+    set(NOTHING_OPENING);
     get().pushToast('Can’t read this project. The file is damaged, or it isn’t a J-Master project.', 'fault');
   }
+}
+
+/** A console with its cuts and rides put where `map` says their moments are. */
+function atMoments(c: ConsoleState, map: (sec: number) => number): ConsoleState {
+  return {
+    ...c,
+    trimStartSec: c.trimStartSec > 0 ? map(c.trimStartSec) : 0,
+    trimEndSec: c.trimEndSec > 0 ? map(c.trimEndSec) : 0,
+    rides: mapRides(c.rides, map),
+  };
 }
 
 /** A console's trim and fades, held inside a track of this length. */
@@ -499,12 +514,13 @@ export interface BatchItem {
   suits?: Suit;
   /** ISRC for CD/album assembly (12 chars, e.g. AUJMW2600001). */
   isrc?: string;
-  /** Background pre-scan results. */
+  /** Background pre-scan results: of its file, also while it is open with a steadied tempo. */
   scanned?: boolean;
   lufs?: number;
   durationSec?: number;
   balanceOffsetDb?: number;
   fixes?: DiagIssue[];
+  /** Its tick, once somebody has pressed it: until then its fixes go in. */
   fixesEnabled?: boolean;
   /** Its spectrum, loudness and width: what a reference song or your own releases are fitted to. */
   profile?: SoundProfile;
@@ -528,6 +544,19 @@ const batchSources = new Map<number, { path?: string; file?: File }>();
 let batchSeq = 1;
 let batchCancelled = false;
 
+/** Whether a queued song is the one that is open. */
+const isOpen = (s: JMasterState, item: BatchItem): boolean => !!s.trackPath && batchSources.get(item.id)?.path === s.trackPath;
+
+/**
+ * The open song goes out of a list as it stands: somebody has worked on it,
+ * or it has what no other song there gets (a steadied tempo, something laid
+ * over it).
+ */
+const openStands = (s: JMasterState): boolean => worked(s) === 'yes' || !!s.driftRepair || deskPlays(s);
+
+/** The queued song that goes out as its console has it. Any other one, open or not, gets what the list gives its songs. */
+export const asItStands = (s: JMasterState, item: BatchItem): boolean => isOpen(s, item) && openStands(s);
+
 /** A fix for one of a song's problems, applied to a set of chain params. */
 function applyFixToParams(p: ChainParams, fix: DiagIssue, balanceOffsetDb: number): void {
   const a = fix.action;
@@ -535,7 +564,7 @@ function applyFixToParams(p: ChainParams, fix: DiagIssue, balanceOffsetDb: numbe
     case 'bassMono': p.bassMono = true; break;
     case 'width': p.width = Math.min(p.width, a.value); break;
     case 'smooth': p.smooth = Math.max(p.smooth, a.value); break;
-    case 'balance': p.balanceDb = Math.max(-3, Math.min(3, -balanceOffsetDb)); break;
+    case 'balance': p.balanceDb = Math.max(-3, Math.min(3, +(-balanceOffsetDb).toFixed(1))); break;
     case 'sourceFix': p.sourceFix = a.mode; break;
     case 'restoreAir': p.airRestore = a.amount; p.airRestoreHz = a.hz; break;
     case 'deshimmer': p.deshimmer = a.amount; break;
@@ -547,20 +576,25 @@ function applyFixToParams(p: ChainParams, fix: DiagIssue, balanceOffsetDb: numbe
   }
 }
 
+/** The fixes a list puts into a song. What changes the music itself is for you to decide, in the song. */
+export const itemFixes = (item: BatchItem): DiagIssue[] => (item.fixes ?? []).filter((f) => f.recommended);
+
 /**
  * The console for one batch or album track. The sound (macros, EQ, target,
  * a per-track preset) carries over. The corrections don't: they are fixes
  * to the loaded track's own faults, so every other track starts clean and
  * takes only the fixes its own scan found. The loaded track renders as the
- * console has it (what Clean up offered and you declined stays declined).
+ * console has it, or like the others while nobody has worked on it.
  */
 function trackParams(s: JMasterState, base: ChainParams, item: BatchItem): ChainParams {
-  const loaded = !!s.trackPath && batchSources.get(item.id)?.path === s.trackPath;
-  let p: ChainParams = loaded
+  const stands = asItStands(s, item);
+  let p: ChainParams = stands
     ? { ...base }
     : {
         ...base, ...ownSliders(s),
-        balanceDb: 0, bassMono: false, sourceFix: 'none', matchEqGains: [],
+        balanceDb: 0, bassMono: false, sourceFix: 'none',
+        // A curve that came onto the open song by itself is fitted to it already, and stays.
+        matchEqGains: isOpen(s, item) ? base.matchEqGains : [],
         airRestore: 0, deshimmer: 0, trimStartSec: 0, trimEndSec: 0, fadeInSec: 0, fadeOutSec: 0,
         rides: {}, mix: null, soloMix: null,
       };
@@ -568,15 +602,13 @@ function trackParams(s: JMasterState, base: ChainParams, item: BatchItem): Chain
   if (own) {
     const { preset, amount, picked } = own;
     p = {
-      ...p, ...heldTo(amount === 1 ? preset.macros : scaleMacros(preset.macros, amount), loaded ? fixesIn(s) : {}),
+      ...p, ...heldTo(amount === 1 ? preset.macros : scaleMacros(preset.macros, amount), stands ? fixesIn(s) : {}),
       ...(picked ? { targetLufs: preset.targetLufs, ceilingDb: preset.ceilingDb } : {}),
     };
   }
-  if (!loaded && item.fixesEnabled && item.fixes && item.fixes.length > 0) {
-    for (const fix of item.fixes) if (fix.recommended) applyFixToParams(p, fix, item.balanceOffsetDb ?? 0);
-  }
+  if (!stands && (item.fixesEnabled ?? true)) for (const fix of itemFixes(item)) applyFixToParams(p, fix, item.balanceOffsetDb ?? 0);
   // Every new song is matched to your own releases: each one by its own measure.
-  if (!loaded && s.houseEvery && item.profile) {
+  if (!stands && p.matchEqGains.length === 0 && s.houseEvery && item.profile) {
     p.matchEqGains = [...(houseFit(s.houseSound.songs, item.profile)?.deltaGains ?? [])];
   }
   // Where it lands: its own trim, and its place under the loudest song when
@@ -588,32 +620,33 @@ function trackParams(s: JMasterState, base: ChainParams, item: BatchItem): Chain
   return p;
 }
 
+/** A queued song that is to have the style that suits it: each is to have its own, and none is picked for it. */
+export const getsSuited = (s: JMasterState, item: BatchItem): boolean =>
+  s.batchSuits && !findPreset(s, item.presetId) && !asItStands(s, item);
+
 /**
  * The style a queued song gets of its own, and how much of it: the one picked
- * for it, or the one that suits it when each is to have its own. Null is the
- * settings as they stand. (The song that is open keeps the sound it was
- * given: only while it has none does it get one like the others.) A picked
- * one brings its loudness along; how loud a list with a style for each song
- * is, the list says.
+ * for it, or the one that suits it. Null is the settings as they stand. A
+ * picked one brings its loudness along; how loud a list with a style for each
+ * song is, the list says.
  */
 export function itemStyle(
   s: JMasterState, item: BatchItem,
 ): { preset: NonNullable<ReturnType<typeof findPreset>>; amount: number; picked: boolean } | null {
   const own = findPreset(s, item.presetId);
   if (own) return { preset: own, amount: 1, picked: true };
-  if (!s.batchSuits || !item.suits) return null;
-  if (s.trackPath && batchSources.get(item.id)?.path === s.trackPath && !soundAtRest(s)) return null;
+  if (!item.suits || !getsSuited(s, item)) return null;
   const preset = findPreset(s, item.suits.presetId);
   return preset ? { preset, amount: item.suits.amount, picked: false } : null;
 }
 
-/** What the levels go by for a queued song: the loaded one as it stands on the console, a repair and its desk included. */
+/** What the levels go by for a queued song: one that goes out as it stands is measured, a repair and its desk included. */
 function levelTrackOf(s: JMasterState, item: BatchItem): LevelTrack {
-  const loaded = !!s.trackPath && batchSources.get(item.id)?.path === s.trackPath ? s.source : null;
-  const lufs = loaded ? s.deskLufs ?? loaded.lufs : item.lufs;
+  const stands = asItStands(s, item);
   return {
-    lufs, trimDb: item.trimDb, ownTarget: findPreset(s, item.presetId)?.targetLufs,
-    unreadable: lufs === undefined && !!item.error,
+    lufs: stands ? s.deskLufs ?? s.source?.lufs : item.lufs, trimDb: item.trimDb, ownTarget: findPreset(s, item.presetId)?.targetLufs,
+    // Looked at, and there was nothing to measure.
+    unreadable: !stands && !!item.scanned && (item.lufs === undefined || item.durationSec === undefined),
   };
 }
 
@@ -627,8 +660,7 @@ let landingsFor: { deps: unknown[]; at: Map<number, number | null> } | null = nu
 /** Where each queued song is set to land, by its id. Worked out once for as long as nothing it hangs on changes. */
 function landingsOf(s: JMasterState, target: number): Map<number, number | null> {
   if (runLandings) return runLandings;
-  const deps = [s.batchItems, s.albumLevels, target, s.trackPath, s.source, s.deskLufs, s.userPresets,
-    s.batchSuits, s.macros, s.advEq, s.stems, s.rides, s.matchEqGains];
+  const deps = [s.batchItems, s.albumLevels, target, s.trackPath, s.source, s.deskLufs, s.userPresets, openStands(s)];
   if (!landingsFor || deps.some((dep, i) => dep !== landingsFor!.deps[i])) {
     const lands = planLevels(s.albumLevels, target, s.batchItems.map((it) => levelTrackOf(s, it)));
     landingsFor = { deps, at: new Map(s.batchItems.map((it, i) => [it.id, lands[i]])) };
@@ -656,21 +688,27 @@ export function matchOrigin(gains: readonly number[]): MatchOrigin | null {
   return gains.length > 0 ? curveFrom.get(gains.join(',')) ?? null : null;
 }
 
+/** The curve on the console is your own releases'. In a project nothing says so, but it is what fits the song to them. */
+function fromHouse(s: JMasterState, item: BatchItem): boolean {
+  const from = matchOrigin(s.matchEqGains);
+  if (from) return from.kind === 'house';
+  const fit = item.profile && houseFit(s.houseSound.songs, item.profile);
+  return !!fit && s.matchEqGains.length > 0 && fit.deltaGains.every((g, i) => Math.abs(g - s.matchEqGains[i]) < 0.05);
+}
+
 /** Whether a queued track goes out matched to your own releases: it does, it will once its scan is in, or it doesn't. */
 export function houseNote(s: JMasterState, item: BatchItem): 'fitted' | 'waits' | null {
-  if (s.trackPath && batchSources.get(item.id)?.path === s.trackPath) {
-    return matchOrigin(s.matchEqGains)?.kind === 'house' ? 'fitted' : null;
-  }
+  // The open song has the curve that is on its console.
+  if (isOpen(s, item) && (s.matchEqGains.length > 0 || openStands(s))) return fromHouse(s, item) ? 'fitted' : null;
   if (!s.houseEvery || s.houseSound.songs.length === 0) return null;
   return item.profile ? 'fitted' : item.scanned ? null : 'waits';
 }
 
 /** How long a queued track runs once its trims are taken; undefined until its length is known. */
 export function keptItemSec(s: JMasterState, item: BatchItem): number | undefined {
-  if (item.durationSec === undefined) return undefined;
-  // A drift repair plays in place of the loaded file, at its own length.
-  const repaired = s.driftRepair && s.trackPath && batchSources.get(item.id)?.path === s.trackPath;
-  return keptLength(trackParams(s, chainParamsFrom(s), item), repaired && s.source ? s.source.durationSec : item.durationSec);
+  // (A drift repair plays in place of the loaded file, at its own length.)
+  const sec = asItStands(s, item) ? s.source?.durationSec : item.durationSec;
+  return sec === undefined ? undefined : keptLength(trackParams(s, chainParamsFrom(s), item), sec);
 }
 
 /** One song as the album has it. */
@@ -710,7 +748,7 @@ let albumFor: { deps: unknown[]; view: AlbumView } | null = null;
 export function albumView(s: JMasterState): AlbumView {
   const deps = [
     s.batchItems, s.albumLevels, s.albumJoin, s.albumGapSec, s.albumFadeSec, s.targetLufs,
-    s.trimStartSec, s.trimEndSec, s.source, s.trackPath, s.driftRepair, s.deskLufs, s.deskStems, s.faders, s.userPresets,
+    s.trimStartSec, s.trimEndSec, s.source, s.trackPath, s.driftRepair, s.deskLufs, s.deskStems, s.faders, s.userPresets, openStands(s),
   ];
   if (!albumFor || deps.some((dep, i) => dep !== albumFor!.deps[i])) {
     const songs = s.batchItems.map((it) => ({ ...levelTrackOf(s, it), keptSec: keptItemSec(s, it), join: it.join }));
@@ -736,24 +774,28 @@ export function albumRuntimeSec(s: JMasterState): number {
   return albumView(s).runtimeSec;
 }
 
-/**
- * A batch or album track's audio: when it is the loaded track and a drift
- * repair plays in place of that file, the repair (with its own loudness);
- * otherwise the file, read and decoded.
- */
-async function itemAudio(
-  s: JMasterState,
-  src: { path?: string; file?: File },
-  onDecode?: () => void,
-): Promise<{ l: Float32Array; r: Float32Array; durationSec: number; lufs?: number; clippedRuns?: number }> {
-  if (s.driftRepair && src.path && src.path === s.trackPath) {
-    const cur = engine.currentAudio();
-    if (cur) return cur;
-  }
+interface FileSource { path?: string; file?: File }
+type FileAudio = Awaited<ReturnType<typeof engine.decodeOnly>>;
+
+/** A queued song's file, read and decoded. */
+async function fileAudio(src: FileSource, onDecode?: () => void): Promise<FileAudio> {
   const bridge = (window as any).jmaster;
   const bytes: ArrayBuffer = src.path ? await bridge.readFileByPath(src.path) : await src.file!.arrayBuffer();
   onDecode?.();
   return engine.decodeOnly(bytes);
+}
+
+/**
+ * A batch or album track's audio: when it is the loaded track and a drift
+ * repair plays in place of that file, the repair (with its own loudness);
+ * otherwise the file.
+ */
+async function itemAudio(s: JMasterState, src: FileSource, onDecode?: () => void): Promise<FileAudio & { lufs?: number }> {
+  if (s.driftRepair && src.path && src.path === s.trackPath) {
+    const cur = engine.currentAudio();
+    if (cur) return cur;
+  }
+  return fileAudio(src, onDecode);
 }
 
 /**
@@ -807,9 +849,12 @@ interface ProjectFile {
   savedAt: string;
   /**
    * `repair`: a drift repair to re-run when the project opens, with the
-   * length of the file it was made for (another file is left alone).
+   * length of the file it was made for (another file is left alone). The
+   * console's cuts and rides are where they are in the file, not in the
+   * repair: they move along when it is re-run. `work`: what has been done to
+   * the song (before 3.4 it isn't said).
    */
-  track: { name: string; path: string | null; repair?: SavedRepair; tempoScale?: number } | null;
+  track: { name: string; path: string | null; repair?: SavedRepair; tempoScale?: number; work?: Work } | null;
   console: ConsoleState;
   snapshots: { A: ConsoleSnapshot | null; B: ConsoleSnapshot | null };
   activeSlot: Slot;
@@ -842,9 +887,11 @@ function b64ToBytes(b64: string): Uint8Array {
   return out;
 }
 
-/** The next load brings a project's own settings: nothing is fixed or matched over them. */
-let ownSettingsOnce = false;
+/** Set while a load is asked for that brings a project's own settings: nothing is fixed or matched over them. */
+let ownSettings = false;
+/** The newest thing that was asked to be opened, a song or a project: whatever was asked for before it is dropped. */
 let loadToken = 0;
+const NOTHING_OPENING = { loading: false, loadingName: null, loadPhase: null } as const;
 /** Bumps per repair and per load: only the latest repair may land or clear the progress. */
 let repairToken = 0;
 /** A project opened without its audio: what to restore once it's loaded. */
@@ -857,43 +904,90 @@ let pendingProject: {
   repair: SavedRepair | null;
   /** Its stems and takes, laid over it again then. */
   desk: SavedDesk | null;
+  work: Work;
 } | null = null;
+
+/** What has been done to a project's song. One from before 3.4 doesn't say: it goes out as it was left. */
+function cleanWork(raw: unknown): Work {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const sound = (v: unknown): Worked => (v === 'no' || v === 'loudness' ? v : 'yes');
+  return { song: r.song !== false, A: sound(r.A), B: sound(r.B) };
+}
 
 interface SavedRepair {
   targetBpm: number;
   /** The file's length when it was repaired; null in a project that didn't record it. */
   fileSec?: number | null;
+  /** The project's cuts and rides are in the file's seconds. Before 3.4 they were in the repair's, and nothing said so. */
+  times?: 'file';
 }
 
 /** A drift repair from a project file: a plain tempo in a sane range (and a length), or null. */
 function cleanRepair(raw: unknown): SavedRepair | null {
-  const r = raw as { targetBpm?: unknown; fileSec?: unknown } | null;
+  const r = raw as { targetBpm?: unknown; fileSec?: unknown; times?: unknown } | null;
   const bpm = r?.targetBpm;
   if (typeof bpm !== 'number' || !Number.isFinite(bpm) || bpm < 40 || bpm > 300) return null;
   const sec = r?.fileSec;
-  return { targetBpm: bpm, fileSec: typeof sec === 'number' && Number.isFinite(sec) && sec > 0 ? sec : null };
+  return {
+    targetBpm: bpm, fileSec: typeof sec === 'number' && Number.isFinite(sec) && sec > 0 ? sec : null,
+    ...(r?.times === 'file' ? { times: 'file' } : {}),
+  };
 }
 
 /** The repair to save: the one being stretched, else the one in place (null without either). */
 function repairToSave(s: JMasterState): SavedRepair | null {
   const bpm = s.repairing?.targetBpm ?? s.driftRepair?.targetBpm;
   if (bpm === undefined || !s.source) return null;
-  return { targetBpm: bpm, fileSec: s.driftRepair?.originalDurationSec ?? s.source.durationSec };
+  return { targetBpm: bpm, fileSec: s.driftRepair?.originalDurationSec ?? s.source.durationSec, times: 'file' };
 }
 
 /**
  * A project's repair, re-run on the file it was made for: the same file
  * analyzes the same, so the same tempo gives the same stretch. A file of
- * another length is another take, and is left as it is.
+ * another length is another take, and is left as it is. `saved`: the cuts
+ * and rides as the project has them.
  */
-function rerunRepair(saved: SavedRepair, get: Getter): void {
+function rerunRepair(repair: SavedRepair, saved: TrackCorrections, set: Setter, get: Getter): void {
   const src = get().source;
   if (!src) return;
-  if (saved.fileSec != null && Math.abs(src.durationSec - saved.fileSec) > 0.01) {
+  if (repair.fileSec != null && Math.abs(src.durationSec - repair.fileSec) > 0.01) {
     get().pushToast('The song’s file has changed since its tempo was steadied, so it plays as it came.', 'warn');
     return;
   }
-  void get().repairDrift(saved.targetBpm);
+  void get().repairDrift(repair.targetBpm);
+  // Both wait for the tempo, but only one of them then has a song to stretch:
+  // these are in place by the time that is done and they move along with it.
+  // (Whatever becomes of them, a project can be saved.)
+  if (repair.times !== 'file') timesInFile = putInFile(repair.targetBpm, saved, set, get).catch(() => undefined);
+}
+
+/** Settles once the cuts and rides of a project from before 3.4 are in the file's seconds: until then a save waits, one at a time. */
+let timesInFile: Promise<void> = Promise.resolve();
+let saveWaits = false;
+
+/**
+ * The cuts and rides of a project from before 3.4, in the repaired song's
+ * seconds there, put where they are in the file. What you changed while the
+ * tempo was being measured is where you put it; the rest still moves, also
+ * in the steps that can be undone.
+ */
+async function putInFile(targetBpm: number, saved: TrackCorrections, set: Setter, get: Getter): Promise<void> {
+  const was = get();
+  const map = await engine.momentsOf(targetBpm).catch(() => null);
+  const s = get();
+  if (!map || !s.source || s.source !== was.source) return;
+  const { durationSec } = s.source;
+  const there = atMoments({ ...captureConsole(s), ...saved }, map);
+  const put = (c: ConsoleState): ConsoleState => {
+    const rides = Object.fromEntries((Object.keys(c.rides) as RideKey[])
+      .map((k) => [k, c.rides[k] === was.rides[k] ? there.rides[k] : c.rides[k]]).filter(([, lane]) => lane));
+    const own = (['trimStartSec', 'trimEndSec', 'fadeInSec', 'fadeOutSec'] as const).filter((k) => c[k] === was[k]).map((k) => [k, there[k]]);
+    return fitToTrack({ ...c, ...Object.fromEntries(own), rides }, durationSec);
+  };
+  moveHistory(put, set);
+  const { trimStartSec, trimEndSec, fadeInSec, fadeOutSec, rides } = put(captureConsole(s));
+  set({ trimStartSec, trimEndSec, fadeInSec, fadeOutSec, rides });
+  pushParams(get);
 }
 
 /** Bumped by every stop, so an audition still rendering never starts late. */
@@ -917,7 +1011,7 @@ export interface MasterItReport {
   /** The loudness it set, LUFS. */
   targetLufs: number;
   /** How things stood before: what "Undo everything" goes back to. */
-  before: { console: ConsoleState; genre: string; slot: Slot; fresh: boolean };
+  before: { console: ConsoleState; genre: string; slot: Slot; work: Work };
   /** The genre tag it set. */
   genre: string;
   /** The style and the loudness, as they were when they were switched off: switched on, they come back the same. */
@@ -926,6 +1020,36 @@ export interface MasterItReport {
     loudness?: Pick<ConsoleState, 'targetLufs' | 'ceilingDb' | 'platformId'>;
   };
 }
+
+/** What has been done to a song since it was opened: nothing, only how loud it goes out, or more than that. */
+export type Worked = 'no' | 'loudness' | 'yes';
+
+/**
+ * The same by what it was done to: the song itself (its problems, its ends,
+ * its lines, a curve), which is there in A and in B, and the sound that each
+ * of the two gives it.
+ */
+export interface Work extends Record<Slot, Worked> { song: boolean }
+
+/** What has been done to the open song, in the settings that are lit. */
+export const worked = (s: Pick<JMasterState, 'work' | 'activeSlot'>): Worked => (s.work.song ? 'yes' : s.work[s.activeSlot]);
+
+/** Nothing yet. The other settings, picked for it by hand, are as much as they differ from the ones it is opened in. */
+function untouched(s: JMasterState): Work {
+  const { A, B } = s.snapshots, there = s.activeSlot === 'A' ? B : A;
+  const other: Worked = there ? soundStep(captureSound(s), there) : 'no';
+  return { song: false, A: s.activeSlot === 'A' ? 'no' : other, B: s.activeSlot === 'B' ? 'no' : other };
+}
+
+/** The settings in `slot` are made these: whatever has been done to these has been done to them. A project that waits for its song has them too. */
+function workCopied(slot: Slot, { work, activeSlot }: JMasterState): Pick<JMasterState, 'work'> {
+  const copied = (w: Work): Work => ({ ...w, [slot]: w[activeSlot] });
+  if (pendingProject) pendingProject.work = copied(pendingProject.work);
+  return { work: copied(work) };
+}
+
+/** Taken back to how it stood in `slot` at an earlier time. What has become of the other settings since is theirs. */
+const workAsOf = (was: Work, slot: Slot, now: Work): Work => ({ ...now, song: was.song, [slot]: was[slot] });
 
 export interface JMasterState extends TrackCorrections, DeskState {
   /** Where you are: the overview, or a tab of one of the four steps. */
@@ -1012,11 +1136,11 @@ export interface JMasterState extends TrackCorrections, DeskState {
   /** What "Master it for me" did and why, for the overview. */
   masterItReport: MasterItReport | null;
   /**
-   * Nobody has worked on this song yet: whatever is set was left from the
-   * song before it, or was put in on opening because you asked for that on
-   * every song. (A project never is: it comes as it was left.)
+   * What somebody has done to this song. While that is nothing, whatever is
+   * set was left from the song before it, or went in by itself on opening
+   * because you asked for that on every song. Undo and projects keep it.
    */
-  fresh: boolean;
+  work: Work;
   masterItBusy: boolean;
   audition: { active: boolean; mode: 'codec' | 'master'; busy: boolean };
   metronome: boolean;
@@ -1500,15 +1624,19 @@ function layTip(tip: RideTip, lane: RideLane | undefined, songSec: number, on: b
   return lane;
 }
 
+/** The undo step for these fixes going in or out: every one its own, and two of them are a slider's. */
+const fixStep = (issues: readonly DiagIssue[]): string =>
+  `${issues.some(({ action: a }) => a.type === 'width' || a.type === 'smooth') ? 'sliderfix' : 'diagfix'}:${++fixSeq}`;
+
 /** Puts these fixes in where they aren't yet, as one undo step. The names of the ones it put in. */
-function putFixesIn(issues: readonly DiagIssue[], set: Setter, get: Getter): string[] {
+function putFixesIn(issues: readonly DiagIssue[], set: Setter, get: Getter, byItself = false): string[] {
   const s = get();
   const src = s.source;
   if (!src) return [];
   const todo = issues.filter((i) => !fixApplied(i, s, src.balanceOffsetDb));
   if (todo.length > 0) {
     landRide(set, get);
-    record(get, `diagfix:${++fixSeq}`);
+    record(get, fixStep(todo), { byItself });
   }
   // Two of them work through a slider of the style's, and stay in whichever
   // style is picked: also where the one in force has seen to it already.
@@ -1569,7 +1697,7 @@ function takeFixOut(issue: DiagIssue, set: Setter, get: Getter): void {
   const s = get();
   if (!s.source || !fixApplied(issue, s, s.source.balanceOffsetDb)) return;
   landRide(set, get);
-  record(get, `diagfix:${++fixSeq}`);
+  record(get, fixStep([issue]));
   const a = issue.action;
   switch (a.type) {
     case 'bassMono': set({ bassMono: false }); break;
@@ -1660,25 +1788,21 @@ async function suitsOpen(get: Getter): Promise<Suit | undefined> {
 }
 
 /**
- * What a run has to find out about a song the scan hasn't got to, so that a
- * song comes out the same however early the run was started: its fixes, and
- * the style that suits it. (The open song has its fixes on the console: it
- * is only asked for its style, and only where it gets one.) A song that
- * can't be read that way is mastered without.
+ * A run listens to this one itself: the scan hasn't got to it, or its file
+ * couldn't be read then. (Not to one that is open with a steadied tempo: what
+ * goes out there isn't the file.)
  */
-async function heardInRun(
-  get: Getter, item: BatchItem, src: { path?: string }, audio: { l: Float32Array; r: Float32Array; durationSec: number; clippedRuns?: number },
-): Promise<Partial<BatchItem>> {
-  if (item.scanned) return {};
-  const s = get();
-  try {
-    if (s.trackPath && src.path === s.trackPath) return s.batchSuits && !item.suits && soundAtRest(s) ? { suits: await suitsOpen(get) } : {};
-    const d = await diagnoseItem(audio.l, audio.r, audio.durationSec, audio.clippedRuns);
-    return { ...d, scanned: true, durationSec: audio.durationSec, fixesEnabled: (item.fixesEnabled ?? true) && d.fixes.some((f) => f.recommended) };
-  } catch {
-    return {};
-  }
-}
+const unheard = (s: JMasterState, item: BatchItem): boolean =>
+  !(isOpen(s, item) && s.driftRepair) && (!item.scanned || item.durationSec === undefined);
+
+/**
+ * What a run finds out about such a song, so that it comes out the same
+ * however early the run was started: its fixes, and the style that suits it.
+ * A song that can't be measured is mastered without.
+ */
+const heardInRun = (audio: FileAudio): Promise<Partial<BatchItem>> =>
+  diagnoseItem(audio.l, audio.r, audio.durationSec, audio.clippedRuns)
+    .then((d) => ({ ...d, scanned: true, durationSec: audio.durationSec }), () => ({}));
 
 /**
  * Measures every queued song nobody has measured yet (the scan is still on
@@ -1704,13 +1828,13 @@ async function measureQueue(
     try {
       const src = batchSources.get(id);
       if (!src) throw new Error('its file is no longer in the list');
-      const { l, r, durationSec, clippedRuns } = await itemAudio(get(), src);
+      const { l, r, durationSec, clippedRuns } = await fileAudio(src);
       const item = get().batchItems.find((it) => it.id === id);
       // The scan got there first.
       if (!item || (item.lufs !== undefined && item.durationSec !== undefined)) continue;
       const found = await diagnoseItem(l, r, durationSec, clippedRuns).catch(() => null);
       patch(found
-        ? { ...found, scanned: true, durationSec, fixesEnabled: (item.fixesEnabled ?? true) && found.fixes.some((f) => f.recommended) }
+        ? { ...found, scanned: true, durationSec }
         // Without a diagnosis it still has a length and a loudness.
         : { lufs: await engine.measureLufs(l, r), durationSec });
     } catch (err) {
@@ -1720,40 +1844,37 @@ async function measureQueue(
   }
 }
 
-/** Background pre-scan: analyze queued batch tracks for loudness + fixes. */
+/**
+ * Background pre-scan: analyze queued batch tracks for loudness + fixes. A
+ * song that a run got to first is measured too (the album goes by it), and
+ * its row keeps saying what became of it.
+ */
 async function scanBatchItems(set: Setter, get: Getter): Promise<void> {
   if (batchScanRunning) return;
   batchScanRunning = true;
-  const patch = (id: number, p: Partial<BatchItem>) =>
+  const patch = (id: number, found: Partial<BatchItem>, said: Pick<BatchItem, 'phase' | 'error'>) =>
     set((st) => ({
-      batchItems: st.batchItems.map((it) => (it.id === id ? { ...it, ...p } : it)),
+      batchItems: st.batchItems.map((it) => (it.id === id ? { ...it, ...found, ...(it.status === 'pending' ? said : {}) } : it)),
     }));
   try {
     for (;;) {
       // A run diagnoses what it renders itself; the scan picks up again
       // when it ends (see startBatch).
       if (get().batchRunning || get().albumAssembling) break;
-      const item = get().batchItems.find((it) => !it.scanned && it.status === 'pending');
+      const item = get().batchItems.find((it) => !it.scanned);
       if (!item) break;
       const src = batchSources.get(item.id);
-      if (!src) { patch(item.id, { scanned: true }); continue; }
       try {
-        patch(item.id, { phase: 'Listening' });
-        const bridge = (window as any).jmaster;
-        const bytes: ArrayBuffer = src.path
-          ? await bridge.readFileByPath(src.path)
-          : await src.file!.arrayBuffer();
-        const { l, r, durationSec, clippedRuns } = await engine.decodeOnly(bytes);
+        if (!src) throw new Error('its file is no longer in the list');
+        patch(item.id, {}, { phase: 'Listening' });
+        const { l, r, durationSec, clippedRuns } = await fileAudio(src);
         const d = await diagnoseItem(l, r, durationSec, clippedRuns);
         const still = get().batchItems.find((it) => it.id === item.id);
         // Rendered meanwhile by a run: its own diagnosis stands.
         if (!still || still.scanned) continue;
-        patch(item.id, {
-          scanned: true, phase: still.status === 'pending' ? '' : still.phase, error: undefined,
-          ...d, durationSec, fixesEnabled: (still.fixesEnabled ?? true) && d.fixes.some((f) => f.recommended),
-        });
+        patch(item.id, { ...d, scanned: true, durationSec }, { phase: '', error: undefined });
       } catch {
-        patch(item.id, { scanned: true, phase: '', error: 'Can’t read this file' });
+        patch(item.id, { scanned: true }, { phase: '', error: 'Can’t read this file' });
       }
     }
   } finally {
@@ -1807,12 +1928,18 @@ async function refitMatch(source: SourceInfo, apply: boolean, set: Setter, get: 
   if (!src || get().source !== source || get().matchRef !== ref) return;
   const fit = matchDelta(ref.bands, ref.sideRatioDb, src);
   set({ matchRef: { ...ref, ...fit } });
-  if (apply) {
-    nameCurve(fit.deltaGains, { kind: 'track', name: ref.name });
-    set({ matchEqGains: [...fit.deltaGains] });
-    pushParams(get);
-    get().pushToast(`This song is matched to ${ref.name} too`, 'info');
-  }
+  if (!apply || goesOutAsItWas(`matched to ${ref.name}`, get)) return;
+  nameCurve(fit.deltaGains, { kind: 'track', name: ref.name });
+  set({ matchEqGains: [...fit.deltaGains] });
+  pushParams(get);
+  get().pushToast(`This song is matched to ${ref.name} too`, 'info');
+}
+
+/** The song that has just loaded is going out already, without what was to be done to it: a console that changed under it would lie. */
+function goesOutAsItWas(done: string, get: Getter): boolean {
+  const busy = busyWith(get());
+  if (busy) get().pushToast(`${busy}, so this song wasn’t ${done}.`, 'warn');
+  return !!busy;
 }
 
 /**
@@ -1830,16 +1957,10 @@ async function fitNewTrack(source: SourceInfo, set: Setter, get: Getter): Promis
     if (s.houseSound.songs.length > 0) get().pushToast(`This song couldn’t be measured, so it wasn’t matched to ${houseInText(name)}.`, 'warn');
     return;
   }
-  const busy = busyWith(s);
-  if (busy) {
-    // It is going out as it stood: a console that changed under it would lie.
-    get().pushToast(`${busy}, so this song wasn’t matched to ${houseInText(name)}.`, 'warn');
-    return;
-  }
-  const { fresh } = s;
-  record(get, 'house');
+  if (goesOutAsItWas(`matched to ${houseInText(name)}`, get)) return;
+  record(get, 'house', { byItself: true });
   nameCurve(fit.deltaGains, { kind: 'house', name });
-  set({ matchEqGains: [...fit.deltaGains], fresh });
+  set({ matchEqGains: [...fit.deltaGains] });
   pushParams(get);
   get().pushToast(`Matched to ${houseInText(name)}. Ctrl+Z takes it off.`, 'run');
 }
@@ -1898,7 +2019,23 @@ async function readHouse(set: Setter, get: Getter): Promise<void> {
 let historySet: Setter | null = null;
 /** Set while one action ("Master it for me") makes several changes under a single entry. */
 let historyHeld = false;
-function record(get: Getter, field: string, opts: { genre?: boolean; report?: boolean } = {}): void {
+/** Steps that only say how loud a song goes out, which a list shares. */
+const LOUDNESS_STEPS = new Set(['platform', 'target', 'ceiling', 'clip']);
+/** Steps on the sound, which A and B each have their own of. (A slider that is switched on with its line says so itself.) */
+const SOUND_STEPS = new Set(['preset', 'amount', 'revert', 'macro', 'module', 'adveq', 'adveq-reset', 'stem']);
+/** Steps on the song that go through its sound as well: fixes that are a slider's, a match with its loudness, "Master it for me" and what is switched in its report. */
+const BOTH_STEPS = new Set(['sliderfix', 'match', 'masterit', 'masterit-out', 'change']);
+
+/** What has been done to the song once this step is made. */
+function workAfter(work: Work, slot: Slot, field: string): Work {
+  const [kind] = field.split(':');
+  if (LOUDNESS_STEPS.has(kind)) return work[slot] === 'yes' ? work : { ...work, [slot]: 'loudness' };
+  const sound = SOUND_STEPS.has(kind);
+  return { ...work, ...(sound || BOTH_STEPS.has(kind) ? { [slot]: 'yes' } : {}), ...(sound ? {} : { song: true }) };
+}
+
+/** `byItself`: not an edit of yours, but what every song gets on opening because you asked for it. */
+function record(get: Getter, field: string, opts: { genre?: boolean; report?: boolean; byItself?: boolean } = {}): void {
   if (historyHeld) return;
   const now = Date.now();
   const top = undoStack[undoStack.length - 1];
@@ -1911,13 +2048,15 @@ function record(get: Getter, field: string, opts: { genre?: boolean; report?: bo
     }
     return;
   }
+  const { work, activeSlot: slot } = get();
   undoStack.push({
-    snap: captureConsole(get()), field, at: now, id: ++historySeq, slot: get().activeSlot,
+    snap: captureConsole(get()), field, at: now, id: ++historySeq, slot, work,
     ...(opts.genre ? { genre: get().meta.genre } : {}),
     ...(opts.report ? { report: get().masterItReport } : {}),
   });
-  // Set by the hand that made the edit; what a song gets on opening says so itself.
-  if (get().fresh) historySet?.({ fresh: false });
+  // What went in by itself only comes out again by hand: to go back past it is work on the song.
+  if (opts.byItself) for (const e of undoStack) e.work = { ...e.work, song: true };
+  else historySet?.({ work: workAfter(work, slot, field) });
   if (undoStack.length > HISTORY_MAX) undoStack.shift();
   redoStack.length = 0;
   historySet?.({ undoDepth: undoStack.length, redoDepth: 0 });
@@ -1930,7 +2069,7 @@ function record(get: Getter, field: string, opts: { genre?: boolean; report?: bo
  */
 function swapEntry(entry: HistoryEntry, get: Getter): HistoryEntry {
   return {
-    snap: captureConsole(get()), field: entry.field, at: 0, id: entry.id, slot: entry.slot,
+    snap: captureConsole(get()), field: entry.field, at: 0, id: entry.id, slot: entry.slot, work: get().work,
     ...(entry.genre !== undefined ? { genre: get().meta.genre } : {}),
     ...(entry.report !== undefined ? { report: get().masterItReport } : {}),
   };
@@ -1946,6 +2085,7 @@ function asOneStep(field: string, opts: { genre?: boolean; report?: boolean }, s
 
 function applyEntry(entry: HistoryEntry, set: Setter, get: Getter): void {
   applyConsole(entry.snap, set, get);
+  set((s) => ({ work: workAsOf(entry.work, entry.slot, s.work) }));
   if (entry.genre !== undefined) {
     const genre = entry.genre;
     set((s) => ({ meta: { ...s.meta, genre } }));
@@ -2089,7 +2229,7 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
     houseEvery: false,
     houseReading: null,
     masterItReport: null,
-    fresh: true,
+    work: { song: false, A: 'no', B: 'no' },
     masterItBusy: false,
     audition: { active: false, mode: 'codec' as const, busy: false },
     metronome: false,
@@ -2175,35 +2315,26 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
         get().pushToast(`${busy}. Open the file when it is done.`, 'warn');
         return;
       }
-      // Project files route through the project loader.
-      if (name.toLowerCase().endsWith('.jmaster')) {
-        let text: string;
-        try {
-          text = new TextDecoder().decode(await data);
-        } catch (err) {
-          if (path) get().pruneRecentFile(path);
-          get().pushToast(`Can’t open ${name}: ${fileErrorText(err)}.`, 'fault');
-          return;
-        }
-        await openProject(text, set, get);
-        return;
-      }
       // Latest REQUEST wins, so the token is taken now, before the bytes
       // arrive: a big file dropped first must not overtake a small file
       // dropped after it just because it took longer to read.
-      const token = ++loadToken;
+      const token = ++loadToken, ofProject = ownSettings;
       set({ loading: true, loadError: null, loadingName: name, loadPhase: 'Opening the file' });
       let bytes: ArrayBuffer;
       try {
         bytes = await data;
       } catch (err) {
         if (token !== loadToken) return;
-        set({ loading: false, loadingName: null, loadPhase: null });
+        set(NOTHING_OPENING);
         if (path && /ENOENT|no such file/i.test(String((err as Error)?.message ?? err))) get().pruneRecentFile(path);
         get().pushToast(`Can’t open ${name}: ${fileErrorText(err)}.`, 'fault');
         return;
       }
       if (token !== loadToken) return;
+      if (name.toLowerCase().endsWith('.jmaster')) {
+        await openProject(new TextDecoder().decode(bytes), token, set, get);
+        return;
+      }
       try {
         // The engine asks, right before it installs the track, whether this
         // is still the load the console is waiting for.
@@ -2219,47 +2350,42 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
         // The corrections were the last track's own: this one starts clean.
         // (A reference still loaded keeps its place: its curve is re-fitted.)
         const hadMatch = get().matchEqGains.length > 0 && !!get().matchRef && matchOrigin(get().matchEqGains)?.kind !== 'house';
-        // (A project that waited for this very song has its sound on the console already.)
-        const waited = pendingProject?.track.name === name;
+        // The track a project was waiting for: its corrections return, and
+        // its drift repair too once it is that same file. Any other track
+        // is not the project's, and takes nothing from it.
+        const project = !ofProject && pendingProject?.track.name === name ? pendingProject : null;
+        pendingProject = null;
+        // (That project's sound is on the console already.)
+        const sound = project ? {} : soundForNext(get());
         set({
-          ...(waited ? {} : soundForNext(get())),
+          ...sound,
           place: 'start',
-          loaded: true, loading: false, loadingName: null, loadPhase: null, source, trackPath: path,
+          loaded: true, ...NOTHING_OPENING, source, trackPath: path,
           playing: false, playheadSec: 0,
           loopStartSec: null, loopEndSec: null, monitor: 'stereo', bypass: false, limiterDelta: false, shimmerSolo: false,
           tempo: null, metronome: false,
           ...NO_CORRECTIONS, matchEqGains: [], srcProfile: null, rideArmed: false, ...desk.clear(),
           diagIssues: issues, diagChecks: checks,
           driftRepair: null, repairing: null, repairOpen: false,
-          masterItReport: null, lastExport: null, landedShort: null, fresh: !ownSettingsOnce,
+          masterItReport: null, lastExport: null, landedShort: null, work: untouched({ ...get(), ...sound }),
         });
         // Undo belongs to a track: stepping back past a load would bring
         // the previous track's corrections onto this one.
         undoStack.length = 0;
         redoStack.length = 0;
         set({ undoDepth: 0, redoDepth: 0 });
-        // The track a project was waiting for: its corrections return, and
-        // its drift repair too once it is that same file. Any other track
-        // is not the project's, and takes nothing from it.
-        let pendingRepair: SavedRepair | null = null;
-        let pendingDesk: SavedDesk | null = null;
-        let fromProject = false;
-        if (pendingProject) {
-          if (pendingProject.track.name === name) {
-            const c = fitToTrack({ ...captureConsole(get()), ...pendingProject.corrections }, source.durationSec);
-            set({ ...pendingProject.corrections, trimStartSec: c.trimStartSec, trimEndSec: c.trimEndSec, fadeInSec: c.fadeInSec, fadeOutSec: c.fadeOutSec, rides: c.rides });
-            pendingRepair = pendingProject.repair;
-            pendingDesk = pendingProject.desk;
-            if (pendingProject.tempoScale !== 1) engine.setTempoScale(pendingProject.tempoScale);
-            fromProject = true;
-            set({ fresh: false });
-          }
-          pendingProject = null;
+        if (project) {
+          const c = fitToTrack({ ...captureConsole(get()), ...project.corrections }, source.durationSec);
+          set({
+            ...project.corrections, trimStartSec: c.trimStartSec, trimEndSec: c.trimEndSec, fadeInSec: c.fadeInSec, fadeOutSec: c.fadeOutSec, rides: c.rides,
+            work: project.work,
+          });
+          if (project.tempoScale !== 1) engine.setTempoScale(project.tempoScale);
         }
         // Your own releases take every new track while their switch is on, but
         // never one a project brought: that comes as it was saved.
-        const forHouse = get().houseEvery && get().houseSound.songs.length > 0 && !fromProject && !ownSettingsOnce;
-        if (get().matchRef) void refitMatch(source, hadMatch && !fromProject && !forHouse, set, get);
+        const forHouse = get().houseEvery && get().houseSound.songs.length > 0 && !project && !ofProject;
+        if (get().matchRef) void refitMatch(source, hadMatch && !project && !forHouse, set, get);
         if (forHouse) void fitNewTrack(source, set, get);
         document.title = `${name} · J-Master`;
         if (path) {
@@ -2268,7 +2394,7 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
           }));
         }
         pushParams(get);
-        if (pendingDesk) void desk.restore(pendingDesk);
+        if (project?.desk) void desk.restore(project.desk);
         // A set of an hour is not rendered whole just for having been opened:
         // its master waits to be asked for.
         const showMaster = get().masterView && source.durationSec <= AUTO_SOLVE_MAX_SEC;
@@ -2279,22 +2405,18 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
           get().pushToast(`The file had ${plural(source.repairedSamples, 'broken sample')} in it. ${source.repairedSamples === 1 ? 'It was' : 'They were'} silenced.`, 'warn');
         }
         // A project's saved settings are not to be second-guessed.
-        const asSaved = ownSettingsOnce || fromProject;
-        ownSettingsOnce = false;
-        if (get().autoFix && !asSaved) {
-          const done = get().applyDiagFixes();
-          set({ fresh: true });
+        if (get().autoFix && !project && !ofProject) {
+          const done = putFixesIn(get().diagIssues.filter((i) => i.recommended), set, get, true);
           if (done.length > 0) get().pushToast(`${plural(done.length, 'problem')} fixed on opening. Clean up shows ${done.length === 1 ? 'it' : 'them'}.`, 'run');
         }
         // Tempo detection runs in the background; the grid appears when ready.
         void engine.requestTempo().then((t) => {
-          if (get().source !== source) return;
-          applyTempo(t, set, get);
-          if (pendingRepair) rerunRepair(pendingRepair, get);
+          if (get().source === source) applyTempo(t, set, get);
         });
+        if (project?.repair) rerunRepair(project.repair, project.corrections, set, get);
       } catch (err) {
         if (token !== loadToken) return;
-        set({ loading: false, loadingName: null, loadPhase: null, loadError: String(err) });
+        set({ ...NOTHING_OPENING, loadError: String(err) });
         get().pushToast(`Can’t read ${name}. The file is damaged, or of a kind J-Master doesn’t know.`, 'fault');
       }
     },
@@ -2390,7 +2512,7 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
       record(get, `module:${key}`);
       set((st) => ({
         ...(v === st.macros[key] ? {} : { macros: { ...st.macros, [key]: v }, presetId: null }),
-        rides: withLane(st.rides, key, lane),
+        ...(sameLane(lane, st.rides[key]) ? {} : { rides: withLane(st.rides, key, lane), work: { ...st.work, song: true } }),
       }));
       pushParams(get);
     },
@@ -2583,7 +2705,7 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
     // the curve back WITH the reference it was fitted to.
     clearMatch() {
       if (get().matchEqGains.length === 0) return;
-      record(get, 'match');
+      record(get, 'match-off');
       set({ matchEqGains: [] });
       pushParams(get);
     },
@@ -2615,7 +2737,7 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
 
     async startAudition() {
       const s = get();
-      if (!s.loaded || s.audition.busy || heldByDesk(get)) return;
+      if (!s.loaded || s.audition.busy || heldBack(get)) return;
       if (s.exportFormat !== 'mp3' && s.exportFormat !== 'opus') return;
       const token = ++auditionToken;
       set({ audition: { active: false, mode: 'codec', busy: true } });
@@ -2781,21 +2903,19 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
         get().pushToast('Only the desktop app can make a CD image.', 'fault');
         return;
       }
-      if (s.batchItems.length === 0 || s.albumAssembling || s.batchRunning || heldByDesk(get)) return;
-      // The loaded track may be on the album, and is about to change.
-      if (s.repairing) {
-        get().pushToast('The tempo is still being steadied. Make the CD image when it is done.', 'warn');
+      if (s.batchItems.length === 0 || s.albumAssembling || s.batchRunning || heldBack(get)) return;
+      const dir = s.batchDir;
+      if (!dir) {
+        // Begun again with the folder: a song may have got its curve while it was being picked.
+        await get().chooseBatchDir();
+        if (get().batchDir) await get().assembleAlbum();
         return;
       }
-      if (!s.batchDir) {
-        await get().chooseBatchDir();
-        if (!get().batchDir) return;
-      }
-      const dir = get().batchDir!;
       sayLost(get, true);
-      // The queue as it stands now: ids, in order. Each track is read
-      // fresh when its turn comes (a scan may have landed meanwhile).
-      const order = get().batchItems.map((it) => it.id);
+      // The console and the queue's order as they stand now. Each track is
+      // read fresh when its turn comes (a scan may have landed meanwhile).
+      const now = (): JMasterState => ({ ...s, batchItems: get().batchItems });
+      const order = s.batchItems.map((it) => it.id);
       const albumTitle = s.meta.album || 'Album';
       const performer = s.meta.artist || 'Unknown Artist';
       const params = chainParamsFrom(s);
@@ -2838,7 +2958,7 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
           view = albumView(get());
           const late = wontBurn(view);
           if (late) throw new Error(late);
-          if (s.albumLevels === 'record') runLandings = landingsOf(get(), params.targetLufs);
+          if (s.albumLevels === 'record') runLandings = landingsOf(now(), params.targetLufs);
         }
         const joins = view.joins;
 
@@ -2882,16 +3002,16 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
           // Not scanned yet (the image was asked for first): listened to here.
           const itNow = () => get().batchItems.find((it) => it.id === item.id) ?? item;
           let cur = itNow();
-          if (!cur.scanned) {
-            const heard = await heardInRun(get, cur, src, audio);
+          if (unheard(now(), cur)) {
+            const heard = await heardInRun(audio);
             set((st) => ({
               batchItems: st.batchItems.map((it) => (it.id === item.id
-                ? { ...it, ...heard, phase: heard.scanned && it.status === 'pending' ? '' : it.phase } : it)),
+                ? { ...it, ...heard, ...(heard.scanned && it.status === 'pending' ? { phase: '', error: undefined } : {}) } : it)),
             }));
             cur = itNow();
           }
           const lufs = audio.lufs ?? cur.lufs ?? (await engine.measureLufs(l, r));
-          const itemParams = trackParams(get(), params, cur);
+          const itemParams = trackParams(now(), params, cur);
           // Counted as it will be on the disc: a trimmed track is shorter than its file.
           const keptSec = keptLength(itemParams, durationSec);
           if (keptSec < CD_MIN_TRACK_SEC) {
@@ -3028,8 +3148,8 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
         // Every fix that is recommended; what would change the music itself
         // (a fade-out) stays the user's call.
         const fixes = get().diagIssues.filter((i) => i.recommended);
-        const { meta, activeSlot, fresh } = get();
-        const before = { console: captureConsole(get()), genre: meta.genre, slot: activeSlot, fresh };
+        const { meta, activeSlot, work } = get();
+        const before = { console: captureConsole(get()), genre: meta.genre, slot: activeSlot, work };
         // One history entry for all of it, so that one undo takes it back.
         asOneStep('masterit', { genre: true, report: true }, set, get, () => {
           set({ presetAmount: amount });
@@ -3059,7 +3179,7 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
       asOneStep('masterit-out', { genre: true, report: true }, set, get, () => {
         // Stems and recordings are laid over the song: they are not taken off it.
         applyConsole({ ...before.console, faders: captureConsole(get()).faders }, set, get);
-        set((s) => ({ masterItReport: null, meta: { ...s.meta, genre: before.genre }, fresh: before.fresh }));
+        set((s) => ({ masterItReport: null, meta: { ...s.meta, genre: before.genre }, work: workAsOf(before.work, before.slot, s.work) }));
       });
     },
 
@@ -3548,7 +3668,8 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
       set({
         snapshots: { ...s.snapshots, [s.activeSlot]: captureSound(s) },
         activeSlot: slot,
-        ...(incoming ? soundPatch(incoming) : {}),
+        // Never used before, they start out as the ones you come from.
+        ...(incoming ? soundPatch(incoming) : workCopied(slot, s)),
       });
       pushParams(get);
     },
@@ -3556,7 +3677,7 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
     copyToOtherSlot() {
       const s = get();
       const other: Slot = s.activeSlot === 'A' ? 'B' : 'A';
-      set({ snapshots: { ...s.snapshots, [other]: captureSound(s) } });
+      set({ snapshots: { ...s.snapshots, [other]: captureSound(s) }, ...workCopied(other, s) });
       get().pushToast(`Settings copied to ${other}`, 'info');
     },
 
@@ -3716,6 +3837,11 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
     setExportOpusKbps(kbps) { stopStaleAudition(get); set({ exportOpusKbps: kbps }); },
 
     async saveProject() {
+      if (saveWaits) return;
+      saveWaits = true;
+      // (Another project may be opened meanwhile, and what is saved is that one.)
+      for (let seen: Promise<void> | null = null; seen !== timesInFile;) await (seen = timesInFile);
+      saveWaits = false;
       landRide(set, get);
       const s = get();
       // The presets this session leans on travel with it.
@@ -3730,17 +3856,20 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
               name: s.source.name, path: s.trackPath,
               ...(engine.tempoScale !== 1 ? { tempoScale: engine.tempoScale } : {}),
               ...(repairToSave(s) ? { repair: repairToSave(s)! } : {}),
+              work: s.work,
             }
           : pendingProject
             ? {
                 ...pendingProject.track,
                 ...(pendingProject.tempoScale !== 1 ? { tempoScale: pendingProject.tempoScale } : {}),
                 ...(pendingProject.repair ? { repair: pendingProject.repair } : {}),
+                work: pendingProject.work,
               }
             : null,
         // Its own track still to come: the corrections on file are that
         // track's, not whatever is on the console meanwhile.
-        console: !s.source && pendingProject ? { ...captureConsole(s), ...pendingProject.corrections } : captureConsole(s),
+        console: !s.source && pendingProject ? { ...captureConsole(s), ...pendingProject.corrections }
+          : s.driftRepair ? atMoments(captureConsole(s), (sec) => engine.toOriginalSec(sec)) : captureConsole(s),
         snapshots: { ...s.snapshots, [s.activeSlot]: captureSound(s) },
         activeSlot: s.activeSlot,
         meta: s.meta,
@@ -3804,12 +3933,7 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
     startExport(fileName, title) {
       landRide(set, get);
       const s = get();
-      if (!s.loaded || s.loading || s.exporting || !s.source || heldByDesk(get)) return;
-      // The track is about to change under the render.
-      if (s.repairing) {
-        get().pushToast('The tempo is still being steadied. Export when it is done.', 'warn');
-        return;
-      }
+      if (!s.loaded || s.exporting || !s.source || heldBack(get)) return;
       // The audition's loop would play on under the render and its result.
       stopStaleAudition(get);
       sayLost(get);
@@ -3997,10 +4121,7 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
     },
 
     toggleItemFixes(id) {
-      set((s) => ({
-        batchItems: s.batchItems.map((it) =>
-          it.id === id ? { ...it, fixesEnabled: !it.fixesEnabled } : it),
-      }));
+      set((s) => ({ batchItems: s.batchItems.map((it) => (it.id === id ? { ...it, fixesEnabled: !(it.fixesEnabled ?? true) } : it)) }));
     },
 
     setBatchItemPreset(id, presetId) {
@@ -4039,12 +4160,7 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
     async startBatch() {
       landRide(set, get);
       const s = get();
-      if (s.batchRunning || s.albumAssembling || s.batchItems.length === 0 || heldByDesk(get)) return;
-      // The loaded track may be in the queue, and is about to change.
-      if (s.repairing) {
-        get().pushToast('The tempo is still being steadied. Master the songs when it is done.', 'warn');
-        return;
-      }
+      if (s.batchRunning || s.albumAssembling || s.batchItems.length === 0 || heldBack(get)) return;
       batchCancelled = false;
       sayLost(get, true);
       // Everything already mastered: mastering them all means again, with the
@@ -4057,6 +4173,10 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
         });
       }
       set({ batchRunning: true });
+      // The console and the queue's order as they stood when the run began.
+      // Each track is read fresh from the store when its turn comes, so a
+      // scan result that landed meanwhile is the one used.
+      const now = (): JMasterState => ({ ...s, batchItems: get().batchItems });
       const params = chainParamsFrom(s);
       const encode = encodeOptionsFrom(s);
       const bridge = (window as any).jmaster;
@@ -4072,12 +4192,9 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
         await measureQueue(set, get, (_nth, _of, id) => {
           if (get().batchItems.find((it) => it.id === id)?.status === 'pending') patch(id, { phase: 'Measuring' });
         }, { stopped: () => batchCancelled });
-        runLandings = landingsOf(get(), params.targetLufs);
+        runLandings = landingsOf(now(), params.targetLufs);
       }
 
-      // The queue by id, as it stood when the run began; each track is
-      // read fresh from the store when its turn comes, so a scan result
-      // (or a preset change) that landed meanwhile is the one used.
       const order = get().batchItems.map((it) => it.id);
       for (const id of order) {
         if (batchCancelled) break;
@@ -4093,9 +4210,9 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
 
           // Not scanned yet (it was started early): listened to here.
           item = get().batchItems.find((it) => it.id === id) ?? item;
-          if (!item.scanned) {
+          if (unheard(now(), item)) {
             patch(id, { phase: 'Listening', pct: 0.1 });
-            patch(id, await heardInRun(get, item, src, audio));
+            patch(id, await heardInRun(audio));
             item = get().batchItems.find((it) => it.id === id) ?? item;
           }
           let lufs = audio.lufs ?? item.lufs;
@@ -4113,12 +4230,12 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
             item.isrc,
           );
           // A style of its own also names its genre in the file.
-          const own = itemStyle(get(), item);
+          const own = itemStyle(now(), item);
           if (own) {
             const genre = presetGenre(own.preset);
             if (genre) trackTags.genre = genre;
           }
-          const itemParams = trackParams(get(), params, item);
+          const itemParams = trackParams(now(), params, item);
           const input = await itemInput(get(), src, { l, r, lufs }, itemParams);
           const result = await engine.renderBuffers(
             input.l, input.r, input.params, input.lufs, durationSec, { ...encode, tags: trackTags },

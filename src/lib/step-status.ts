@@ -1,6 +1,6 @@
 // How each step stands, in a few words: on its card in the overview and in
 // the step bar. Read from the store; nothing here changes anything.
-import { useStore, findPreset, fixApplied, deskPlays } from '../state/store';
+import { useStore, findPreset, fixApplied, deskPlays, worked } from '../state/store';
 import { styleChanged } from '../state/changes';
 import { issuesOf, type DiagCheck, type DiagIssue } from '../state/diagnosis';
 import { soundAtRest } from '../state/console';
@@ -78,7 +78,7 @@ export function inPlay(place: Place, s: State): boolean {
 
 /** Somebody has worked on this song, so there is a master to speak of; what a new song gets by itself is not that. */
 export function workedOn(s: State): boolean {
-  return !s.fresh && (s.undoDepth > 0 || !soundUntouched(s) || (['problems', 'edges'] as Place[]).some((p) => inPlay(p, s)));
+  return worked(s) !== 'no' && (s.undoDepth > 0 || !soundUntouched(s) || (['problems', 'edges'] as Place[]).some((p) => inPlay(p, s)));
 }
 
 const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;

@@ -9,7 +9,7 @@ import { EQ_WORDS, pressWord, wordAt } from '../src/lib/eq-words';
 import { loudnessStory, loudnessWord, underStreams } from '../src/lib/level-text';
 import { partTo } from '../src/lib/ride-strip';
 import { partAt, partNames, sectionName } from '../src/lib/sections';
-import { companionFileName, masterFileName } from '../src/state/files';
+import { companionFileName, fileErrorText, masterFileName } from '../src/state/files';
 
 // ── loudness ──────────────────────────────────────────────────────────
 
@@ -135,4 +135,21 @@ test('a master says its quality in its name only when that is not the usual one'
   const cd = { ...wav, sampleRate: 44100, bitDepth: 16 } as any, mp3 = { ...wav, format: 'mp3' } as any;
   assert.equal(companionFileName('Blue Hour - Master 44k16.wav', 'Blue Hour.flac', cd, mp3), 'Blue Hour - Master.mp3');
   assert.equal(companionFileName('final.wav', 'Blue Hour.flac', cd, mp3), 'final.mp3');
+});
+
+test('what went wrong with a file is said in words, whatever the file is called', () => {
+  const read = (what: string, name = 'song.wav') => fileErrorText(new Error(`Error invoking remote method 'jmaster:readFileByPath': Error: ${what}, open 'C:\\Music\\${name}'`));
+  const said = {
+    'ENOENT: no such file or directory': 'the file or folder was not found',
+    'EBUSY: resource busy or locked': 'the file is open in another program',
+    'EPERM: operation not permitted': 'Windows doesn’t allow it',
+    'ENOSPC: no space left on device': 'there is no space left on the drive',
+    'UNKNOWN: unknown error': 'the drive it is on doesn’t answer',
+  };
+  for (const [what, words] of Object.entries(said)) {
+    for (const name of ['song.wav', 'Locked Out.wav', 'Permission, open \'ENOSPC\'.wav', 'UNKNOWN: unknown error.wav']) assert.equal(read(what, name), words, `${what} ${name}`);
+    // Said twice, it stays what it is.
+    assert.equal(fileErrorText(new Error(words)), words);
+  }
+  assert.equal(read('EMFILE: too many open files'), 'EMFILE: too many open files', 'the rest as it comes');
 });

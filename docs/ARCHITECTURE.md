@@ -357,6 +357,10 @@ All in the render worker (`render-worker.ts`):
   decoded file and its analysis for an instant Undo, and each repair's
   warp to map the playhead and loop onto the new take. Batch and album
   renders of the loaded track take the repair, and wait for one in flight.
+  A project keeps cuts and rides where they are in the file, whatever plays
+  (`track.repair.times`), and the repair that is run again when it opens
+  moves them along. Before 3.4 they were saved as they lay in the repair:
+  `momentsOf()` works that warp out once more to put them back first.
 - **measures** (`src/audio/analysis/measures.ts`): how much bottom, middle,
   top end, harshness and width the song has, every half second. They are the
   grey lines Part by part draws. `ride-tips.ts` compares the song's own parts
@@ -534,8 +538,17 @@ Anything read from disk (a project, the saved settings) passes through
   picked and stays behind with its song. Batch tracks get the console's sound,
   or the style that suits each (`batchSuits`), and only the fixes their own
   scan found (`trackParams()`), plus their own fit to the house sound when
-  that is on for every new song. The loaded track goes out of a batch or an
-  album as the console has it, rides, stems and takes included.
+  that is on for every new song. The loaded track is one of them until
+  somebody works on it (a curve that went onto it by itself is its own
+  already, and stays). From then on it goes out as the console has it,
+  rides, stems and takes included (`asItStands()`). `work` says what has been
+  done: to the song itself, and to the sound in each of the A/B slots. Every
+  step in the undo history carries it, and so does a project (`track.work`;
+  a project from before 3.4 has none, and counts as worked on).
+- **A run** takes the console once, when it starts, and each song's row as it
+  is when its turn comes. No master starts while the loaded track is about to
+  change (`heldBack()`), and nothing puts a curve on it by itself while it is
+  going out (`goesOutAsItWas()`).
 - **Undo/redo** snapshots the whole console (both layers), collapses a
   continuous gesture into one step, clears when a track loads, and tags
   each step with the A/B slot it was made in: undoing a step made in the
@@ -547,7 +560,10 @@ Anything read from disk (a project, the saved settings) passes through
   and join), the user presets the session refers to, a drift repair to
   re-run, the tempo reading, and where the stems and takes lie (the files
   themselves stay where they are). A project opened without its audio
-  keeps its corrections aside until that track (by name) is loaded. A stem
+  keeps its corrections aside until that track (by name) is loaded. Nothing
+  of a project is on the console before its track has been read: until then
+  the one that is open stays as it is. Whatever is opened last wins, song or
+  project (`loadToken`), and what it overtakes leaves nothing behind. A stem
   or take whose file is gone, or holds another sound by now, keeps its lane
   and its fader, and until it is back Export, the list, the album and the
   report say what the master goes out without. No master is made while stems
@@ -585,6 +601,17 @@ network (UNC) and device paths only once the user chose them this session
 network path with the user's credentials and a shared project must not
 trigger that. Saving into a folder never replaces an existing file: names
 are numbered " (2)", " (3)"…
+
+What is saved lands whole or not at all (`electron/write.ts`). A file that
+replaces another is written beside it, brought to the disk itself, and only
+then moved over it. Windows keeps what it was given in memory for some
+seconds but notes a file's name and length at once, so without the step in
+the middle a power cut could leave a blank file in place of both.
+
+Dialogs open in the folder that was used last (`electron/folders.ts`). Whether
+it is still there is asked on the side, and the answer waited for a second at
+most: a network drive whose server is gone takes most of a minute to say so,
+and while the main process stands still, so does the window.
 
 `guardPermissions()` answers what the page may ask of the system: the
 microphone, and putting text on the clipboard, for the app's own window.
@@ -626,16 +653,20 @@ real code, not copies of it:
   each and the lines for the generator, fits to one release and to many,
   crossfades and their ceiling, and the order search against every order
   there is.
-- **State** (`store`, `settings`, `changes`, `suits`): the real store under
-  node with browser globals stubbed and the engine's audio replaced by
-  stand-ins (`tests/lib/store-harness.ts`): undo, A/B, projects, batch, saved
-  settings from older versions, each change of Master it for me out and back
-  in, and the style each song of a list gets.
+- **State** (`store`, `settings`, `changes`, `suits`, `list-fixes`,
+  `steadied`): the real store under node with browser globals stubbed and the
+  engine's audio replaced by stand-ins (`tests/lib/store-harness.ts`): undo,
+  A/B, projects, batch, saved settings from older versions, each change of
+  Master it for me out and back in, the style and the fixes each song of a
+  list gets, and projects of a steadied song, old ones included.
 - **Words** (`plain-words`, `search`): that what the app says of a loudness,
   a problem or a part is so, and that the search finds everything by its
   name, by everyday words and by its old name.
 - **UI maths** (`meters`, `wave-math`, `curve`): the pure helpers behind the
   meters, the waveform and the equaliser's curve.
+- **What is typed and what is saved** (`entry`): numbers, times and
+  frequencies however they are written, and files that replace each other
+  whole, also on a drive that fills up or fails.
 
 `window.__jmaster` exposes `{ store, engine, chainParams, flac }` for the
 other half: driving the real app, loading synthetic tracks with known

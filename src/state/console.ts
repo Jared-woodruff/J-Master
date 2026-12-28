@@ -149,6 +149,13 @@ export function soundAtRest(s: Pick<ConsoleState, 'macros' | 'sliderFixes' | 'ad
     && Object.keys(s.rides).length === 0 && s.matchEqGains.length === 0;
 }
 
+/** What it changes to put one sound in the place of another: nothing that is heard, only how loud a song goes out, or more. */
+export function soundStep(a: ConsoleSnapshot, b: ConsoleSnapshot): 'no' | 'loudness' | 'yes' {
+  const rest = (s: ConsoleSnapshot) => JSON.stringify([cleanAdvEq(s.advEq).filter(eqBandActive), { bass: 0, drums: 0, vocal: 0, air: 0, ...s.stems }]);
+  if (!sameSliders(a.macros, b.macros) || rest(a) !== rest(b)) return 'yes';
+  return a.targetLufs === b.targetLufs && a.ceilingDb === b.ceilingDb && a.clipMode === b.clipMode ? 'no' : 'loudness';
+}
+
 /** The three settings that most distinguish a console, for a spec line. */
 export function summarizeMacros(m: MacroValues): string {
   const dev = (Object.keys(m) as (keyof MacroValues)[])

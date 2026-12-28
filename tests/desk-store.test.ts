@@ -498,6 +498,33 @@ test('a song in the list hears nothing of the stems of the open one', async () =
   st().clearBatch();
 });
 
+test('a song that was only sung over goes out of a list as it stands, with what was sung', async () => {
+  await load();
+  b.bridge.pickFiles = async () => ['Night Bus.wav', 'else.wav'].map((n) => ({ name: n, path: `C:\\m\\${n}` }));
+  for (const n of ['Night Bus.wav', 'else.wav']) file(`C:\\m\\${n}`);
+  await st().addBatchFiles();
+  await until(() => st().batchItems.every((it: any) => it.scanned), 'the scan');
+  const stand = () => st().batchItems.map((it: any) => b.mod.asItStands(st(), it));
+  assert.deepEqual(stand(), [false, false]);
+  st().seekSec(8);
+  tapes(oneRun(5));
+  void st().recordTake();
+  await until(() => rolled.length === 1, 'the tape');
+  st().togglePlay();
+  await settled();
+  assert.deepEqual([b.mod.worked(st()), stand()], ['no', [true, false]], 'a recording is no step of its own');
+  b.useStore.setState({ batchDir: 'C:\\out' });
+  const real = b.engine.inputFor, mixes: any[] = [];
+  b.engine.inputFor = async (p: any) => { mixes.push(p.mix); return { l: new Float32Array(8), r: new Float32Array(8), lufs: -16, params: { ...p, mix: null } }; };
+  b.renders.length = 0;
+  await st().startBatch();
+  assert.equal(b.renders.length, 2);
+  assert.deepEqual(mixes, [params().mix], 'the open one with its recording, the other one without');
+  assert.ok(params().mix);
+  b.engine.inputFor = real;
+  st().clearBatch();
+});
+
 test('a step back that moves a take waits while the queue it is in is mastered', async () => {
   await load();
   st().seekSec(8);

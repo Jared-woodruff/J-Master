@@ -555,7 +555,7 @@ test('a project comes as it was saved, whatever the switch says', async () => {
   await settled(() => st().matchEqGains.length > 0);
 });
 
-test('several songs: each is fitted by its own measure; the open one stays as the console has it', async () => {
+test('several songs: each is fitted by its own measure; the open one stays as you have it once you have worked on it', async () => {
   await fresh();
   await three();
   await load('here.wav', 'C:\\q\\here.wav');
@@ -568,12 +568,12 @@ test('several songs: each is fitted by its own measure; the open one stays as th
   st().setHouseEvery(true);
   assert.equal(b.mod.houseNote(st(), { id: 999, name: 'x', status: 'pending', pct: 0, phase: '' }), 'waits', 'until its scan is in');
   await settled(() => st().batchItems.every((it: any) => it.scanned));
-  assert.deepEqual(notes(), [null, 'fitted', 'fitted']);
+  assert.deepEqual(notes(), ['fitted', 'fitted', 'fitted'], 'nobody has: it is one of them');
   b.renders.length = 0;
   await st().startBatch();
   const songs = st().houseSound.songs;
   const own = (code: number) => houseFit(songs, { bands: [...new Float32Array(HEARD[code].bands)], sideRatioDb: HEARD[code].sideRatioDb })!.deltaGains;
-  assert.deepEqual(b.renders.map((r) => r.params.matchEqGains), [[], own(30), own(31)]);
+  assert.deepEqual(b.renders.map((r) => r.params.matchEqGains), [own(30), own(30), own(31)]);
   assert.notDeepEqual(own(30), own(31));
   assert.ok(b.renders.every((r) => r.params.targetLufs === -14 && r.params.width === 1), 'loudness and width stay the console\'s');
 
@@ -583,9 +583,15 @@ test('several songs: each is fitted by its own measure; the open one stays as th
   const added = st().addBatchFiles();
   const run = added.then(() => st().startBatch());
   await run;
-  assert.deepEqual(b.renders.map((r) => r.params.matchEqGains), [[], own(30), own(31)]);
+  assert.deepEqual(b.renders.map((r) => r.params.matchEqGains), [own(30), own(30), own(31)]);
 
-  // With a curve on the console, the loaded track goes out with it.
+  // Worked on, the loaded track goes out with the curve on the console, or without.
+  b.tick(5000);
+  st().setBalance(0.5);
+  assert.deepEqual(notes(), [null, 'fitted', 'fitted']);
+  b.renders.length = 0;
+  await st().startBatch();
+  assert.deepEqual(b.renders.map((r) => r.params.matchEqGains), [[], own(30), own(31)]);
   await st().applyHouse();
   assert.equal(notes()[0], 'fitted');
   st().setHouseEvery(false);
@@ -593,6 +599,104 @@ test('several songs: each is fitted by its own measure; the open one stays as th
   b.renders.length = 0;
   await st().startBatch();
   assert.deepEqual(b.renders.map((r) => r.params.matchEqGains), [st().matchEqGains, [], []]);
+});
+
+test('whose curve it is, is known from what it does once the app was started again', async () => {
+  await fresh();
+  await three();
+  b.files.set('C:\\q\\here.wav', new Uint8Array([30]).buffer);
+  b.bridge.pickFiles = async () => [{ name: 'here.wav', path: 'C:\\q\\here.wav' }];
+  const note = () => b.mod.houseNote(st(), st().batchItems[0]);
+  /** Saved with the song in the list, and opened by a new run of the app, which knows no curve by its numbers. */
+  const again = async () => {
+    let saved = '';
+    b.bridge.saveProjectFile = async (_n: string, json: string) => { saved = json; return 'C:\\q\\p.jmaster'; };
+    await st().saveProject();
+    delete b.bridge.saveProjectFile;
+    const proj = JSON.parse(saved);
+    proj.console.matchEqGains = proj.console.matchEqGains.map((g: number) => g + 1e-9);
+    await st().loadFile(new TextEncoder().encode(JSON.stringify(proj)).buffer, 'p.jmaster', null);
+    assert.equal(b.mod.matchOrigin(st().matchEqGains), null);
+    await settled(() => st().batchItems.every((it: any) => it.scanned));
+  };
+  await load('here.wav', 'C:\\q\\here.wav');
+  await st().addBatchFiles();
+  await settled(() => st().batchItems.every((it: any) => it.scanned));
+  await st().applyHouse();
+  assert.equal(note(), 'fitted');
+  await again();
+  assert.ok(st().matchEqGains.length > 0);
+  assert.equal(note(), 'fitted');
+  // Your releases have changed since: it is a curve from what they were.
+  for (const s of st().houseSound.songs.slice(1)) st().removeHouseSong(s);
+  assert.equal(st().houseSound.songs.length, 1);
+  assert.equal(note(), null);
+  // One reference song's curve is no curve from your releases.
+  await three();
+  await st().loadReference(file('ref.wav', 22));
+  st().applyMatch();
+  assert.equal(note(), null);
+  await again();
+  assert.ok(st().matchEqGains.length > 0);
+  assert.equal(note(), null);
+  st().clearMatch();
+  await again();
+  assert.equal(note(), null, 'nor is none');
+});
+
+test('the next song that a reference still loaded was matched to keeps that curve in a list', async () => {
+  await fresh();
+  await three();
+  await st().loadReference(file('ref.wav', 21));
+  st().applyMatch();
+  await load('here.wav', 'C:\\q\\here.wav');
+  await settled(() => st().matchEqGains.length > 0);
+  for (const n of ['here.wav', 'thin.wav']) b.files.set(`C:\\q\\${n}`, new Uint8Array([30]).buffer);
+  b.bridge.pickFiles = async () => ['here.wav', 'thin.wav'].map((n) => ({ name: n, path: `C:\\q\\${n}` }));
+  await st().addBatchFiles();
+  await settled(() => st().batchItems.every((it: any) => it.scanned));
+  assert.equal(b.mod.worked(st()), 'no', 'nobody has touched it');
+  let saved = '';
+  b.bridge.saveProjectFile = async (_n: string, json: string) => { saved = json; return 'C:\\q\\p.jmaster'; };
+  await st().saveProject();
+  for (const when of ['now', 'and from its project']) {
+    // Also while every new song is matched to your own: this one has its curve already.
+    for (const every of [false, true]) {
+      b.useStore.setState({ houseEvery: every });
+      b.renders.length = 0;
+      await st().startBatch();
+      assert.deepEqual(b.renders[0].params.matchEqGains, st().matchEqGains, when);
+      assert.ok(st().matchEqGains.length > 0);
+    }
+    // Which song a curve was fitted to is known only until the app closes.
+    const proj = JSON.parse(saved);
+    proj.console.matchEqGains = proj.console.matchEqGains.map((g: number) => g + 1e-9);
+    await st().loadFile(new TextEncoder().encode(JSON.stringify(proj)).buffer, 'p.jmaster', null);
+    await settled(() => st().batchItems.every((it: any) => it.scanned));
+  }
+});
+
+test('a reference’s curve that comes after a list was started stays off the song that is going out in it', async () => {
+  await fresh();
+  await st().loadReference(file('ref.wav', 21));
+  st().applyMatch();
+  for (const n of ['here.wav', 'thin.wav']) b.files.set(`C:\\q\\${n}`, new Uint8Array([30]).buffer);
+  b.bridge.pickFiles = async () => ['here.wav', 'thin.wav'].map((n) => ({ name: n, path: `C:\\q\\${n}` }));
+  await st().addBatchFiles();
+  await settled(() => st().batchItems.every((it: any) => it.scanned));
+  // The new song is measured while the first one in the list renders.
+  const { requestSourceProfile, renderBuffers } = b.engine;
+  b.engine.requestSourceProfile = async () => { await settled(() => st().batchRunning); return requestSourceProfile(); };
+  b.engine.renderBuffers = async (...a: any[]) => { await sleep(20); return renderBuffers(...a); };
+  st().moveBatchItem(st().batchItems[0].id, 1);
+  await load('here.wav', 'C:\\q\\here.wav');
+  b.renders.length = 0;
+  await st().startBatch();
+  assert.deepEqual(b.renders.map((r) => r.params.matchEqGains), [[], []], 'both as the list has them');
+  assert.deepEqual(st().matchEqGains, [], 'and the console shows what went out');
+  assert.ok(b.toasts().includes('[warn] The list of songs is still being mastered, so this song wasn’t matched to ref.wav.'), b.toasts().join(' | '));
+  assert.ok(st().matchRef.deltaGains.length > 0, 'the reference is ready for it all the same');
+  Object.assign(b.engine, { requestSourceProfile, renderBuffers });
 });
 
 test('the house is written with the settings and reads back the same', async () => {

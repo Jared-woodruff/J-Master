@@ -382,7 +382,8 @@ figure in LUFS.
 **Several songs** (<kbd>B</kbd>) masters a whole list in one go. Each song
 gets the style that suits it, or all of them the settings you have now, and
 any of them can be given another one in the list. Each gets the fixes its own
-problems need. One loudness, one folder, one cover; the track numbers fill
+problems need. The song you have open goes out the way you have it, once you
+have worked on it. One loudness, one folder, one cover; the track numbers fill
 themselves in.
 
 <p align="center">
@@ -495,7 +496,7 @@ this repo: no WASM blobs, no native modules. Deeper details live in
 <img src="docs/assets/banner-verification.svg" alt="07 Measured, not claimed: every number below came from the running app" width="880"/>
 
 Every claim here is measured, most of them on every commit: `npm test`
-runs 569 tests on the real DSP, export path, worklet, codecs, analysis,
+runs 628 tests on the real DSP, export path, worklet, codecs, analysis,
 state and update check, and the rest come from a scriptable hook
 (`window.__jmaster`) that drives the real app.
 
@@ -586,7 +587,7 @@ in.
 
 ```bash
 npm install
-npm test           # 569 tests on the real DSP, codecs, analysis, state and update check
+npm test           # 628 tests on the real DSP, codecs, analysis, state and update check
 npm run dev        # renderer in a browser (http://localhost:5183)
 npm run dev:app    # full Electron app against the Vite dev server
 npm run dist       # Windows x64 installer + portable exe → release/

@@ -495,13 +495,16 @@ test('a file nobody can read costs the batch that song, not the levels', async (
   assert.deepEqual(targets(), [-16, -14]);
 });
 
-test('the loaded track goes by what is on the console', async () => {
+test('the loaded track goes by what is on the console once somebody has worked on it', async () => {
   await album([{ lufs: -9, sec: 8 }, { lufs: -12, sec: 8 }], { albumLevels: 'record' });
   // Its repair, or its file as loaded, reads louder than the scan did.
   b.next.source = { lufs: -8, durationSec: 8 };
   await st().loadFile(new ArrayBuffer(8), '02.wav', 'C:\\q\\02.wav');
   await sleep(0);
-  assert.deepEqual(b.mod.albumView(st()).rows.map((r: any) => [r.lufs, r.lands]), [[-9, -15], [-8, -14]]);
+  const rows = () => b.mod.albumView(st()).rows.map((r: any) => [r.lufs, r.lands]);
+  assert.deepEqual(rows(), [[-9, -14], [-12, -17]], 'until then by its scan, like the others');
+  st().setBalance(0.5);
+  assert.deepEqual(rows(), [[-9, -15], [-8, -14]]);
 });
 
 test('gaps alone: the image is written as it always was, 16-bit straight from the render', async () => {

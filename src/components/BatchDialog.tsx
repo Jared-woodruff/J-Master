@@ -2,15 +2,15 @@
 // suits it, or all of them with the settings as they stand, one after
 // another, into one folder.
 import { useRef, useState } from 'react';
-import { useStore, findPreset, itemStyle, type BatchItem } from '../state/store';
+import { useStore, asItStands, findPreset, getsSuited, houseNote, itemFixes, itemStyle, type BatchItem } from '../state/store';
 import { PRESETS } from '../audio/dsp/params';
+import { houseInText } from '../lib/house-sound';
 import { lufsText } from '../lib/level-text';
 import { styleOf } from '../lib/step-status';
 import { LevelsPicker } from './AlbumDialog';
 import { FormatPicker } from './FormatPicker';
 import { Grip } from './Grip';
 import { Icon } from './Icon';
-import { HouseChip } from './MatchTab';
 import { CoverPicker, MetaFields } from './MetaFields';
 import { Seg } from './Choice';
 import { Sheet } from './Sheet';
@@ -122,15 +122,23 @@ function Batch() {
   );
 }
 
+/** Which of them are matched to your own releases too, as a sentence; nothing while none is. */
+const matchedText = (s: State): string => {
+  const without = s.batchItems.filter((it) => !houseNote(s, it)).length;
+  if (without === s.batchItems.length) return '';
+  return ` ${without === 0 ? 'Each one is' : `All but ${without === 1 ? 'one' : without} are`} matched to ${houseInText(s.houseSound.name)} as well.`;
+};
+
 /** The one choice about the sound: each song its own, or one for them all. */
 function StylePicker({ disabled }: { disabled: boolean }) {
   const own = useStore((s) => s.batchSuits);
   const now = useStore(nowText);
+  const matched = useStore(matchedText);
   return (
     <div className="levels">
       <Seg label="Which style the songs get" value={own ? 'own' : 'same'} disabled={disabled} onPick={(m) => st().setBatchSuits(m === 'own')}
         options={[{ id: 'own', label: 'What suits each song' }, { id: 'same', label: 'The same for all' }]} />
-      <p className="note">{own ? 'J-Master listens to every song and picks a style for it.' : `All of them get what is set now: ${now}.`} You can pick another one in the list.</p>
+      <p className="note">{own ? 'J-Master listens to every song and picks a style for it.' : `All of them get what is set now: ${now}.`} You can pick another one in the list.{matched}</p>
     </div>
   );
 }
@@ -142,7 +150,7 @@ function SongRow({ it, no, of, list, held, onHeld, running }: {
   const assembling = useStore((s) => s.albumAssembling !== null);
   // What it gets while no style is picked for it: the one that suits it, or the settings as they stand.
   const suited = useStore((s) => itemStyle(s, { ...it, presetId: null })?.preset.name ?? null);
-  const awaits = useStore((s) => s.batchSuits && !it.scanned);
+  const awaits = useStore((s) => !it.scanned && getsSuited(s, { ...it, presetId: null }));
   const now = useStore(nowText);
   return (
     <li data-row={it.id} className={`batchrow ${held ? 'held' : ''}`}>
@@ -172,6 +180,8 @@ function SongRow({ it, no, of, list, held, onHeld, running }: {
  * nothing did).
  */
 function SongState({ it, running }: { it: BatchItem; running: boolean }) {
+  const stands = useStore((s) => asItStands(s, it));
+  const styled = useStore((s) => itemStyle(s, it)?.picked ?? false);
   if (it.error) return <div className="bstate"><span className="fault" title={it.error}>{it.error}</span></div>;
   if (it.status === 'done') {
     return (
@@ -188,17 +198,18 @@ function SongState({ it, running }: { it: BatchItem; running: boolean }) {
       </div>
     );
   }
-  const fixes = it.scanned ? it.fixes ?? [] : [];
+  const fixes = itemFixes(it), on = it.fixesEnabled ?? true;
   return (
     <div className="bstate">
-      <HouseChip item={it} />
-      {fixes.length > 0 ? (
-        <button type="button" role="switch" aria-checked={!!it.fixesEnabled} className="tick" disabled={running}
-          title={`${it.fixesEnabled ? 'These are put right' : 'These stay as they are'}: ${fixes.map((f) => f.label.toLowerCase()).join(', ')}`}
+      {stands ? (
+        <span className="note" title={`You have this song open and have worked on it, so ${styled ? 'all but the style' : 'it'} goes out the way it is set there`}>As you have it</span>
+      ) : fixes.length > 0 ? (
+        <button type="button" role="switch" aria-checked={on} className="tick" disabled={running}
+          title={`${on ? 'These are put right' : 'These stay as they are'}: ${fixes.map((f) => f.label.toLowerCase()).join(', ')}`}
           onClick={() => st().toggleItemFixes(it.id)}>
-          <span className="tickbox square">{it.fixesEnabled && <Icon name="check" size={16} />}</span>{fixes.length} {fixes.length === 1 ? 'fix' : 'fixes'}
+          <span className="tickbox square">{on && <Icon name="check" size={16} />}</span>{fixes.length} {fixes.length === 1 ? 'fix' : 'fixes'}
         </button>
-      ) : <span className="note">{it.phase || (it.scanned ? 'No problems' : 'Waiting')}</span>}
+      ) : <span className="note">{it.phase || (!it.scanned ? 'Waiting' : it.fixes?.length ? 'Nothing to fix' : 'No problems')}</span>}
     </div>
   );
 }

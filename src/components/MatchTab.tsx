@@ -4,7 +4,7 @@
 // most 6 dB. The balance is all that is copied: what is played, and how it
 // was mixed, stays the song's own.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useStore, houseNote, matchOrigin, type BatchItem } from '../state/store';
+import { useStore, matchOrigin } from '../state/store';
 import { MATCH_EQ_CENTERS } from '../audio/dsp/params';
 import {
   HOUSE_MAX, HOUSE_NAME_MAX, PROFILE_BANDS, balanceDistance, fitWeight, houseAverage, houseFit, houseInText, matchPicture,
@@ -243,19 +243,6 @@ function SongList({ songs }: { songs: HouseSong[] }) {
         );
       })}
     </ul>
-  );
-}
-
-/** In a queue's row: this song goes out matched to your own releases. */
-export function HouseChip({ item }: { item: BatchItem }) {
-  const note = useStore((s) => houseNote(s, item));
-  const name = useStore((s) => s.houseSound.name);
-  if (!note) return null;
-  return (
-    <span className={`hchip ${note}`}
-      title={`Gets its own curve from ${houseInText(name)}${note === 'fitted' ? '' : ' once it is measured'}`}>
-      {name}
-    </span>
   );
 }
 

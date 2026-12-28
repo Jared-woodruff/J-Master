@@ -83,6 +83,9 @@ const HEAD_ROOM_SEC = 0.05;
 const TAIL_ROOM_SEC = 0.5;
 /** A song leans once one side is this much louder, dB. */
 const LEAN_DB = 0.3;
+/** A cut no further into the music than this is the silence's own: steadied, a song measures its quiet ends a little differently. */
+const HEAD_SAME_SEC = 0.25;
+const TAIL_SAME_SEC = 1;
 /** How much of a rebuilt top end is offered: the new band 14 dB under the octave it grows from. */
 const RESTORE_OFFER = 0.4;
 /** From here on the top end's stripes jump more than they move together (clean songs measure up to about 0.45, plain shimmer 0.8). */
@@ -237,7 +240,7 @@ export function deriveDiagnosis(
         trimHead ? `${c.headSilenceSec.toFixed(1)} seconds pass before the music starts` : '',
         trimTail ? `${c.tailSilenceSec.toFixed(1)} ${trimHead ? 'after it ends' : 'seconds pass after the music ends'}` : '',
       ].filter(Boolean).join(' and ') + '.',
-      spec: `The master would run from ${mmss(startSec)} to ${mmss(endSec || durationSec)}`,
+      spec: `The music plays from ${mmss(c.headSilenceSec)} to ${mmss(durationSec - c.tailSilenceSec)}`,
       fixLabel: 'Cut the silence',
       action: { type: 'trim', startSec, endSec }, recommended: true,
     });
@@ -329,8 +332,8 @@ export function silenceOut(a: SilenceCut, s: Ends): Ends {
 
 /** The silence back. What was cut into the music by hand stays, unless there is nothing else to take back. */
 export function silenceBack(a: SilenceCut, s: Ends): Ends {
-  const start = a.startSec > 0 && s.trimStartSec <= a.startSec + HEAD_ROOM_SEC;
-  const end = a.endSec > 0 && s.trimEndSec >= a.endSec - TAIL_ROOM_SEC;
+  const start = a.startSec > 0 && s.trimStartSec <= a.startSec + HEAD_SAME_SEC;
+  const end = a.endSec > 0 && s.trimEndSec >= a.endSec - TAIL_SAME_SEC;
   const both = !start && !end;
   return { trimStartSec: start || (both && a.startSec > 0) ? 0 : s.trimStartSec, trimEndSec: end || (both && a.endSec > 0) ? 0 : s.trimEndSec };
 }

@@ -169,8 +169,6 @@
 .releases li > .cut { grid-column: 1; }
 .releases li > .num { grid-column: 3; font-size: var(--text-small); color: var(--text-secondary); }
 .releases li > .tool { grid-column: 4; }
-.hchip { flex: none; max-width: 130px; padding: 1px 7px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-tiny); line-height: 18px; color: var(--text-secondary); box-shadow: inset 0 0 0 1px var(--border-mid); }
-.hchip.fitted { color: var(--text-body); }
 
 /* ── sound: vocals, drums, bass ──────────────────────────────────────── */
 .lanestab { display: grid; gap: 16px; }

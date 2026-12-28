@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 import { join, basename, extname, dirname, isAbsolute, resolve } from 'node:path';
 import { FolderMemory, isNetworkPath } from './folders';
 import { registerUpdates } from './updates';
-import { writeUnique, writeWhole } from './write';
+import { settleOnDisk, writeDown, writeUnique, writeWhole } from './write';
 
 // Stems and recordings are laid over the song in three threads at once (what
 // plays, what is solved, the console itself): with this they read one copy.
@@ -274,15 +274,16 @@ app.on('will-quit', () => {
 const folders = new FolderMemory(() => join(app.getPath('userData'), 'folders.json'));
 
 /** A file name to save, in the folder saving starts in. */
-function inSaveFolder(name: string): string {
-  return (folders.start('save') ?? '') + safeName(name);
+async function inSaveFolder(name: string): Promise<string> {
+  return ((await folders.start('save')) ?? '') + safeName(name);
 }
 
 ipcMain.handle('jmaster:openFile', async () => {
+  const defaultPath = await folders.start('open');
   if (!win) return null;
   const res = await dialog.showOpenDialog(win, {
     title: 'Open a song or a project',
-    defaultPath: folders.start('open'),
+    defaultPath,
     properties: ['openFile'],
     filters: [
       { name: 'Songs and projects', extensions: [...AUDIO_EXTENSIONS, 'jmaster'] },
@@ -309,10 +310,11 @@ ipcMain.handle('jmaster:takeOpenPath', () => {
 });
 
 ipcMain.handle('jmaster:saveProject', async (_e, defaultName: string, json: string) => {
+  const defaultPath = await inSaveFolder(defaultName);
   if (!win) return null;
   const res = await dialog.showSaveDialog(win, {
     title: 'Save the project',
-    defaultPath: inSaveFolder(defaultName),
+    defaultPath,
     filters: [{ name: 'J-Master project', extensions: ['jmaster'] }],
   });
   if (res.canceled || !res.filePath) return null;
@@ -362,7 +364,7 @@ ipcMain.handle('jmaster:writeFileNew', async (_e, dir: string, name: string, dat
   }
   const tmp = `${full}.tmp`;
   try {
-    await writeFile(tmp, Buffer.from(data));
+    await writeDown(tmp, Buffer.from(data));
     await rename(tmp, full);
   } catch (err) {
     await unlink(tmp).catch(() => undefined);
@@ -397,6 +399,7 @@ ipcMain.handle('jmaster:commitFile', async (_e, path: string) => {
   const from = checkPath(path);
   if (!writable.has(pathKey(from)) || !from.endsWith('.partial')) throw new Error('EACCES: not a partial file');
   const to = from.slice(0, -'.partial'.length);
+  await settleOnDisk(from);
   let landed = to;
   try {
     await rename(from, to);
@@ -435,11 +438,12 @@ const SAVE_FILTERS: Record<string, { name: string; extensions: string[] }> = {
 };
 
 ipcMain.handle('jmaster:saveFile', async (_e, defaultName: string, data: ArrayBuffer) => {
-  if (!win) return null;
   const ext = extname(defaultName).slice(1).toLowerCase();
+  const defaultPath = await inSaveFolder(defaultName);
+  if (!win) return null;
   const res = await dialog.showSaveDialog(win, {
     title: ext === 'html' ? 'Save the report' : 'Save as',
-    defaultPath: inSaveFolder(defaultName),
+    defaultPath,
     filters: [SAVE_FILTERS[ext] ?? SAVE_FILTERS.wav],
   });
   if (res.canceled || !res.filePath) return null;
@@ -460,11 +464,12 @@ const PICKS: Record<string, string> = {
 
 // Picks many files (paths only; bytes are read lazily per item).
 ipcMain.handle('jmaster:pickFiles', async (_e, what: unknown) => {
-  if (!win) return null;
   const stems = what === 'stems';
+  const defaultPath = await folders.start('open');
+  if (!win) return null;
   const res = await dialog.showOpenDialog(win, {
     title: PICKS[String(what)] ?? PICKS.batch,
-    defaultPath: folders.start('open'),
+    defaultPath,
     properties: ['openFile', 'multiSelections'],
     filters: [
       { name: stems ? 'Audio and ZIP files' : 'Audio', extensions: stems ? [...AUDIO_EXTENSIONS, 'zip'] : AUDIO_EXTENSIONS },
@@ -483,10 +488,11 @@ ipcMain.handle('jmaster:readFileByPath', async (_e, path: string) => {
 });
 
 ipcMain.handle('jmaster:chooseDirectory', async () => {
+  const defaultPath = await folders.start('save');
   if (!win) return null;
   const res = await dialog.showOpenDialog(win, {
     title: 'Choose a folder to save in',
-    defaultPath: folders.start('save'),
+    defaultPath,
     properties: ['openDirectory', 'createDirectory'],
   });
   if (res.canceled || res.filePaths.length === 0) return null;

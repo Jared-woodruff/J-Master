@@ -317,6 +317,19 @@ test('what needs the console whole waits for the pass to land', async () => {
   st().stop();
 });
 
+test('a pass that is running does not land on a project that opens', async () => {
+  await fresh();
+  roll(10);
+  st().turnKnob('air', 0.5);
+  hear(14);
+  assert.ok(st().rideHold);
+  await st().loadFile(new TextEncoder().encode('{"app":"J-Master","track":null,"console":{}}').buffer, 'p.jmaster', null);
+  assert.equal(st().rideHold, null);
+  hear(16);
+  st().stop();
+  assert.deepEqual(st().rides, {});
+});
+
 test('a project brings its rides back, held inside the file it finds', async () => {
   await fresh('proj.wav', {}, 'C:\\m\\proj.wav');
   let saved = '';

@@ -248,6 +248,27 @@ test('cutting the silence, or putting it back, leaves an end alone that was cut 
   assert.deepEqual(ends(), [0, 0]);
 });
 
+test('the silence comes back at both ends although the steadied song measures them a little differently', async () => {
+  // As far apart as slow swells have measured: 0.12 s at the start, 0.52 s at the end.
+  for (const [headSilenceSec, tailSilenceSec] of [[4.682, 6], [4.801, 5.477], [4.682, 5.477]]) {
+    const quiet = { ...CLEAN_CHECKS, headSilenceSec: 4.801, tailSilenceSec: 6 };
+    await open({ checks: quiet });
+    st().fixIssue('trim');
+    assert.deepEqual([st().trimStartSec, st().trimEndSec], [4.751, 194.5]);
+    const { revertRepair } = b.engine;
+    b.useStore.setState({ driftRepair: { targetBpm: 110, fromBpm: 110, toBpm: 110, originalDurationSec: 200 } });
+    b.engine.revertRepair = () => ({ info: { ...st().source, checks: { ...quiet, headSilenceSec, tailSilenceSec } }, map: (sec: number) => sec });
+    try { st().revertRepair(); } finally { b.engine.revertRepair = revertRepair; }
+    st().unfixIssue('trim');
+    assert.deepEqual([st().trimStartSec, st().trimEndSec], [0, 0], `${headSilenceSec} ${tailSilenceSec}`);
+  }
+});
+
+test('what is said of the silence holds however much of it is cut', () => {
+  const { issues } = deriveDiagnosis(CLEAN_DIAG as any, 0, { ...CLEAN_CHECKS, headSilenceSec: 2.4, tailSilenceSec: 6 } as any, 200);
+  assert.equal(issues.find((i) => i.id === 'trim')!.spec, 'The music plays from 0:02 to 3:14');
+});
+
 test('a song that is as loud as its style, or too quiet to say, has no switch for loudness', async () => {
   await open({ lufs: -10 });
   b.useStore.setState({ targetLufs: -10 });

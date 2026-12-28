@@ -127,7 +127,7 @@
 .arow .grip .num { text-align: left; }
 .agroup { position: relative; border-top: 1px solid var(--border-hairline); }
 .agroup.on { background: var(--surface-inset); }
-.atrack { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 15px; font-weight: 600; }
+.atrack { font-size: 15px; font-weight: 600; }
 .ain { color: var(--text-secondary); }
 .aland.warn { color: var(--text-warn); }
 .aspan { grid-column: span 2; font-size: 14px; }

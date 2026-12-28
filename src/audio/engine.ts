@@ -1411,14 +1411,22 @@ export class AudioEngine {
     return { info, map: (sec) => originalSec(lastPlan, sec) };
   }
 
-  /** A moment of the file → the same moment of its repair (identity without one). */
-  toRepairedSec(sec: number): number {
-    return repairedSec(this.repair?.plan ?? null, sec);
-  }
-
   /** A moment of the repair → the same moment of the file (identity without one). */
   toOriginalSec(sec: number): number {
     return originalSec(this.repair?.plan ?? null, sec);
+  }
+
+  /**
+   * The same for a repair that isn't in place: where a moment of the file
+   * that plays now, once steadied to this tempo, lies in that file. Null when
+   * its beats can't be followed or the track changed meanwhile.
+   */
+  async momentsOf(targetBpm: number): Promise<((sec: number) => number) | null> {
+    const gen = this.gen;
+    const tempo = await this.requestTempo();
+    if (gen !== this.gen || !tempo?.curve || !this.take) return null;
+    const plan = planRepair(tempo.curve, targetBpm, TARGET_RATE, this.take.l.length);
+    return (sec) => originalSec(plan, sec);
   }
 
   /** The repaired track as a 32-bit float WAV (a stretch can peak past full scale); null without a repair. */

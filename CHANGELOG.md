@@ -77,13 +77,39 @@ masters come out byte for byte as 3.3.0 made them.
 - An end that you cut into the song by hand stays there when the silence is
   cut. AUTO and the check sheet used to move it back out.
 
+### Fixed
+- A project of a song with a steadied tempo keeps its cuts and its Part by
+  part lines where you put them. They slipped a little every time such a
+  project was opened, and a cut could end up in the music. Projects saved by
+  earlier versions are put right as they open.
+- In Several songs, the song that is open gets its fixes, and a style that
+  suits it, like the others. It used to go out without them. Once you have
+  worked on it, it goes out the way you have it, and its row says so.
+- A list that was started before every song had been listened to catches up
+  afterwards, so an album knows how long and how loud each of them is. A song
+  whose file couldn't be read at first gets its fixes once it can.
+- A master no longer starts while the open song is about to change: while
+  another one or a project is opening, or Master it for me is still
+  listening. J-Master says so, and you press again a moment later.
+- Whatever you open last stays open. A project on a slow drive could arrive
+  after it and take its place, with everything you had done to it by then.
+- Silence that was cut comes back at both ends, also when the tempo has been
+  steadied since.
+- A power cut no longer costs you what you have just saved. A project or a
+  master is on the disk itself before it takes the old one's place. Until now
+  Windows could still be holding it in memory, and both were lost.
+- Open and Save no longer freeze the window when the folder you used last is
+  on a network drive that is gone. That could take most of a minute. A song
+  that can't be reached on such a drive says so in plain words.
+
 ### Under the hood
 - The path the sound takes is untouched: 20 masters compared, in four styles
   and as WAV, FLAC, MP3 and Opus, all byte for byte the same as 3.3.0's.
-- Settings and projects from earlier versions open as before.
+- Settings and projects from earlier versions still open, with everything in
+  them.
 - The code scanning alert on the repository is fixed. It was in a test, which
   took the tags out of a page with a pattern that nested tags could get past.
-- 569 tests, up from 505. The README's pictures and films are all new, and
+- 628 tests, up from 505. The README's pictures and films are all new, and
   every step of its text follows the app.
 
 ## 3.3.0

@@ -60,7 +60,8 @@ export const isNetworkPath = (p: string): boolean => /^[\\/]{2}/.test(p);
  * matches a pattern here, so one that comes through twice stays what it is.
  */
 export function fileErrorText(err: unknown): string {
-  const m = String((err as { message?: string })?.message ?? err);
+  // (Without the file's own name, which may have one of these words in it.)
+  const m = String((err as { message?: string })?.message ?? err).replace(/, \w+ '.*$/s, '');
   if (/network path/i.test(m)) return 'it is in a network folder, so choose it again';
   if (/EBUSY|resource busy|locked/i.test(m)) return 'the file is open in another program';
   if (/EPERM|EACCES|permission/i.test(m)) return 'Windows doesn’t allow it';
@@ -69,6 +70,7 @@ export function fileErrorText(err: unknown): string {
   if (/FILE_TOO_LARGE|too large/i.test(m)) return 'the file is too big';
   if (/out of memory|allocation failed/i.test(m)) return 'there isn’t enough memory';
   if (/decode|EncodingError/i.test(m)) return 'it isn’t audio J-Master can read';
+  if (/UNKNOWN: unknown error|ENETUNREACH|EHOSTUNREACH|ETIMEDOUT/.test(m)) return 'the drive it is on doesn’t answer';
   return m.replace(/^Error invoking remote method '[^']+': /, '').replace(/^\w*Error: /, '').slice(0, 160);
 }
 
