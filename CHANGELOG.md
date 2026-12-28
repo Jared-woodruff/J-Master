@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.4.0
 A new interface, so that somebody who has never mastered a song can finish
 one. The song stays at the top of the window, four numbered steps lie under
 it, and everything says in plain words what it does. The sound is the same:
