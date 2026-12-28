@@ -97,7 +97,7 @@ export async function boot(opts: { blob?: string } = {}): Promise<Booted> {
   const tempo = { value: null as any };
 
   engine.loadFile = async (_bytes: ArrayBuffer, name: string, onPhase?: (p: string) => void, isCurrent?: () => boolean) => {
-    onPhase?.('DECODING');
+    onPhase?.('Reading the audio');
     const over = next.source;
     next.source = {};
     await sleep(/slow/.test(name) ? 40 : 4);
@@ -156,7 +156,7 @@ export async function boot(opts: { blob?: string } = {}): Promise<Booted> {
     };
   };
 
-  // SIT IN: stems lie where they are, takes are worked in at once, and no
+  // Stems and recordings: stems lie where they are, takes are worked in at once, and no
   // microphone is ever opened. (What the engine keeps as layers is its own.)
   const drawn = () => ({ spb: 512, mins: new Float32Array(1), maxs: new Float32Array(1) });
   engine.fitStems = async (stems: any[], as?: any[]) => {

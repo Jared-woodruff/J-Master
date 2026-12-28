@@ -1,6 +1,8 @@
-/* J-Master — Jamware Records design language.
-   "Music, manufactured." Paper & graphite, one signal orange, square corners,
-   hairline structure, mono spec labels, mechanical motion. */
+/* J-Master: the Jamware Records design language. Paper and graphite, one
+   signal orange, square corners, hairlines, brief mechanical motion.
+   Words are set in Archivo and written as sentences; the mono face is for
+   figures, and capitals are for the few big headlines. Nothing on screen is
+   smaller than 12 px. */
 
 /* Fonts are linked from index.html (public/fonts/fonts.css) so relative
    paths survive both the dev server and the packaged file:// load. */
@@ -62,10 +64,10 @@
 
   --text-title: 26px;
   --text-heading: 19px;
+  --text-lead: 16px;
   --text-body-size: 14px;
   --text-small: 13px;
-  --text-spec-size: 11px;
-  --tracking-spec: 0.14em;
+  --text-tiny: 12px;
 }
 
 /* ── PLATE theme (default): the mastering floor at night ─────────────── */
@@ -99,8 +101,9 @@
 
   --wave-bar: #3D4248;
   --wave-rms: #565B61;
-  --wave-played: var(--signal-500);
   --meter-track: #1A1D21;
+  /* A card stands off the page by its colour alone. */
+  --card-line: transparent;
 
   /* The waveform and meter wells are dark in both themes, so whatever is
      drawn on them (rules, text, the source trace) keeps these values. */
@@ -138,11 +141,15 @@
 
   --wave-bar: #3D4248;
   --wave-rms: #565B61;
-  --wave-played: var(--signal-500);
   --meter-track: #1A1D21;
+  /* White on paper needs a line round it. */
+  --card-line: var(--graphite-200);
 }
 
 * { box-sizing: border-box; }
+h1, h2, h3, h4, p, ul, ol, dl, dd, pre { margin: 0; padding: 0; }
+h1, h2, h3, h4 { font-size: inherit; line-height: 1.25; }
+ul, ol { list-style: none; }
 
 html, body, #root {
   height: 100%;
@@ -186,20 +193,19 @@ input, select {
 
 /* ── shared primitives ───────────────────────────────────────────────── */
 
-.spec {
-  font-family: var(--font-mono);
-  font-size: var(--text-spec-size);
-  letter-spacing: var(--tracking-spec);
-  text-transform: uppercase;
-  color: var(--text-spec);
-  line-height: 1.4;
-  white-space: nowrap;
+/* The quiet voice: a note beside something, a name over a field. */
+.note {
+  font-size: var(--text-small);
+  line-height: 1.45;
+  color: var(--text-secondary);
 }
+.note.warn { color: var(--text-warn); }
 
-.spec-value {
+/* Figures. */
+.num {
   font-family: var(--font-mono);
-  font-size: 13px;
-  color: var(--text-body);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
   white-space: nowrap;
 }
 
@@ -210,13 +216,6 @@ input, select {
   text-transform: uppercase;
   letter-spacing: -0.015em;
   line-height: 0.98;
-}
-
-.leader {
-  flex: 1;
-  border-bottom: 1px dotted var(--border-mid);
-  margin: 0 6px;
-  transform: translateY(-3px);
 }
 
 .lamp {
@@ -231,36 +230,17 @@ input, select {
 .lamp.fault { background: var(--fault-500); }
 .lamp.signal { background: var(--signal-500); }
 
-/* frame with registration crosshairs */
-.frame {
-  position: relative;
-  border: 1px solid var(--border-hairline);
-  background: var(--surface-raised);
-}
-.frame .xh {
-  position: absolute;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1;
-  color: var(--graphite-500);
-  pointer-events: none;
-  z-index: 2;
-}
-.frame .xh.tl { top: -7px; left: -4px; }
-.frame .xh.tr { top: -7px; right: -4px; }
-.frame .xh.bl { bottom: -7px; left: -4px; }
-.frame .xh.br { bottom: -7px; right: -4px; }
-
 /* buttons */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
+  flex: none;
   height: var(--control-h-md);
-  padding: 0 18px;
+  padding: 0 16px;
   font-size: 14px;
-  font-weight: 550;
+  font-weight: 600;
   line-height: 1;
   white-space: nowrap;
   border-radius: var(--radius-0);
@@ -272,7 +252,7 @@ input, select {
 
 .btn-primary { background: var(--fill-primary); color: var(--fill-primary-text); }
 .btn-primary:hover:not(:disabled) { background: var(--fill-primary-hover); }
-.btn-accent { background: var(--fill-accent); color: #fff; }
+.btn-accent { background: var(--fill-accent); color: #fff; font-weight: 700; }
 .btn-accent:hover:not(:disabled) { background: var(--fill-accent-hover); }
 .btn-secondary { background: transparent; color: var(--text-body); border-color: var(--border-mid); }
 .btn-secondary:hover:not(:disabled) { background: var(--surface-inset); }
@@ -280,12 +260,8 @@ input, select {
 .btn-ghost:hover:not(:disabled) { background: var(--surface-inset); color: var(--text-body); }
 
 .btn-sm { height: var(--control-h-sm); padding: 0 12px; font-size: 13px; }
-.btn-lg { height: var(--control-h-lg); padding: 0 24px; font-size: 15px; }
-
-/* toggle chip that reads as "engaged" with the signal lamp */
-.btn-toggle { border-color: var(--border-mid); color: var(--text-secondary); background: transparent; }
-.btn-toggle:hover:not(:disabled) { background: var(--surface-inset); color: var(--text-body); }
-.btn-toggle.on { border-color: var(--signal-500); color: var(--text-body); }
+.btn-lg { height: var(--control-h-lg); padding: 0 22px; font-size: 15px; }
+.btn-xl { height: 56px; padding: 0 28px; font-size: 19px; }
 
 /* mechanical scrollbars */
 ::-webkit-scrollbar { width: 10px; height: 10px; }

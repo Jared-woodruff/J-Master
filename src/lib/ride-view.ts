@@ -8,8 +8,8 @@ import { rideClamp, rideRange, type RideKey } from '../audio/dsp/ride';
 import { MEASURE_BANDS, bandRatio, type MeasureLine, type Measures } from '../audio/analysis/measures';
 
 export const RIDE_NAME: Record<RideKey, string> = {
-  level: 'LEVEL', tone: 'TONE', shape: 'SHAPE', air: 'AIR', smooth: 'SMOOTH',
-  character: 'CHARACTER', density: 'DENSITY', impact: 'IMPACT', width: 'WIDTH',
+  level: 'Volume', tone: 'Tone', shape: 'Shape', air: 'Air', smooth: 'Smooth',
+  character: 'Character', density: 'Density', impact: 'Impact', width: 'Width',
 };
 
 /** The line of the song a knob is ridden against; the loudness for the ones no single line follows. */
@@ -81,7 +81,7 @@ export function rideFor(effect: (v: number) => number, key: RideKey, from: numbe
   return rideClamp(key, (lo + hi) / 2);
 }
 
-/** An offset as the console writes it: "+1.8 dB", "−24". */
+/** An offset as it is written: "+1.8 dB", "−24". */
 export function rideText(key: RideKey, offset: number): string {
   if (key === 'level') {
     const v = Math.round(offset * 10) / 10;

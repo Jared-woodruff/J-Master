@@ -168,9 +168,9 @@ test('note names, frequency text and the unlit display', () => {
   assert.equal(noteName(27.5), 'A0');
   assert.equal(noteName(1244.5), 'D#6');
   assert.equal(noteName(0), '');
-  assert.equal(hzText(63.4), '63 HZ');
-  assert.equal(hzText(1250), '1.25 KHZ');
-  assert.equal(hzText(12500), '12.5 KHZ');
+  assert.equal(hzText(63.4), '63 Hz');
+  assert.equal(hzText(1250), '1.25 kHz');
+  assert.equal(hzText(12500), '12.5 kHz');
   assert.equal(levelText(-14.04), '-14.0');
   assert.equal(levelText(-70), '--.-');
   assert.equal(levelText(NaN), '--.-');

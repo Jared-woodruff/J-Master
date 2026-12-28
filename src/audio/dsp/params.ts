@@ -79,13 +79,13 @@ export interface ChainParams {
   /** Advanced 6-band parametric EQ. */
   advEq: AdvEqBand[];
   /**
-   * AIR RESTORE: rebuilds the band above `airRestoreHz` (where a
-   * band-limited source stops) from the octave below it. 0 = off.
+   * Rebuild the top end: the band above `airRestoreHz` (where a
+   * band-limited source stops), made from the octave below it. 0 = off.
    */
   airRestore: number;
   airRestoreHz: number;
   /**
-   * DE-SHIMMER: how much of the source's flicker is taken away before
+   * Remove shimmer: how much of the source's flicker is taken away before
    * anything else, 0..1. The chain itself knows nothing of it: it is part of
    * what goes in (audio/layers.ts).
    */
@@ -121,7 +121,7 @@ export interface ChainParams {
   trimStartSec: number;
   trimEndSec: number;
 
-  /** RIDE: how the knobs (and the level) move along the song, on top of where they stand. */
+  /** Changes over time: how the sliders (and the volume) move along the song, on top of where they stand. */
   rides: Rides;
   /** The LEVEL fader while a pass holds it, in dB (preview only: a finished pass is in `rides`). */
   levelDb: number;
@@ -130,7 +130,7 @@ export interface ChainParams {
   bypass: boolean;
   /** Monitor only what the limiter is removing (preview only, never export). */
   limiterDelta: boolean;
-  /** Monitor only what DE-SHIMMER is taking away (preview only, never export). */
+  /** Monitor only what removing the shimmer takes away (preview only, never export). */
   shimmerSolo: boolean;
   /** Monitor these lanes of the desk alone, in place of `mix` (preview only, never export). */
   soloMix: ChainParams['mix'];
@@ -236,158 +236,158 @@ export interface GenrePreset {
   macros: MacroValues;
   targetLufs: number;
   ceilingDb: number;
-  /** Metadata genre tag when the title-cased name isn't right (R&B, EDM…). */
+  /** The genre tag, where it isn't the style's own name. */
   genre?: string;
 }
 
 export const PRESETS: GenrePreset[] = [
   {
-    id: 'flat', name: 'REFERENCE', spec: 'NEUTRAL · NO COLOUR',
+    id: 'flat', name: 'Neutral', spec: 'Only the loudness changes',
     macros: { tone: 0, shape: 0, air: 0, smooth: 0, character: 0, density: 0, impact: 0, width: 1 },
     targetLufs: -14, ceilingDb: -1,
   },
   {
-    id: 'rock', name: 'ROCK', spec: 'DRIVE · PRESENCE · GLUE',
+    id: 'rock', name: 'Rock', spec: 'Gritty, guitars up front',
     macros: { tone: 0.15, shape: 0.3, air: 0.35, smooth: 0.2, character: 0.45, density: 0.5, impact: 0.35, width: 1.15 },
     targetLufs: -11.5, ceilingDb: -1,
   },
   {
-    id: 'metal', name: 'METAL', spec: 'SCOOP · WALL · ATTACK',
+    id: 'metal', name: 'Metal', spec: 'Heavy, biting, hard hits',
     macros: { tone: 0.2, shape: -0.4, air: 0.4, smooth: 0.35, character: 0.55, density: 0.6, impact: 0.45, width: 1.1 },
     targetLufs: -9.5, ceilingDb: -1,
   },
   {
-    id: 'rap', name: 'RAP', spec: 'SUB · VOCAL · KNOCK',
+    id: 'rap', name: 'Rap', spec: 'Deep bass, clear voice',
     macros: { tone: -0.1, shape: 0.25, air: 0.3, smooth: 0.25, character: 0.35, density: 0.55, impact: 0.6, width: 1.0 },
     targetLufs: -10.5, ceilingDb: -1,
   },
   {
-    id: 'lofi', name: 'LOFI', spec: 'TAPE · DUST · SOFT',
+    id: 'lofi', name: 'Lo-fi', spec: 'Soft, like an old tape', genre: 'Lofi',
     macros: { tone: -0.45, shape: -0.2, air: 0.05, smooth: 0.15, character: 0.7, density: 0.65, impact: -0.3, width: 0.9 },
     targetLufs: -14, ceilingDb: -1,
   },
   {
-    id: 'hiphop', name: 'HIP-HOP', spec: 'LOW END · SWING · PUNCH',
+    id: 'hiphop', name: 'Hip-Hop', spec: 'Big bass and punch',
     macros: { tone: -0.15, shape: 0.15, air: 0.25, smooth: 0.25, character: 0.4, density: 0.5, impact: 0.5, width: 1.05 },
     targetLufs: -11, ceilingDb: -1,
   },
   {
-    id: 'electronic', name: 'ELECTRONIC', spec: 'WIDE · CLEAN · DRIVE',
+    id: 'electronic', name: 'Electronic', spec: 'Wide, clean, driving',
     macros: { tone: 0.1, shape: -0.15, air: 0.45, smooth: 0.3, character: 0.3, density: 0.55, impact: 0.5, width: 1.3 },
     targetLufs: -10, ceilingDb: -1,
   },
   {
-    id: 'trance', name: 'TRANCE', spec: 'LIFT · SHIMMER · PULSE',
+    id: 'trance', name: 'Trance', spec: 'Bright, wide, pulsing',
     macros: { tone: 0.15, shape: -0.1, air: 0.5, smooth: 0.3, character: 0.25, density: 0.6, impact: 0.45, width: 1.35 },
     targetLufs: -9.5, ceilingDb: -1,
   },
   {
-    id: 'synthwave', name: 'SYNTHWAVE', spec: 'ANALOG · CHROME · HAZE',
+    id: 'synthwave', name: 'Synthwave', spec: 'Hazy, warm, very wide',
     macros: { tone: -0.05, shape: -0.25, air: 0.4, smooth: 0.2, character: 0.5, density: 0.55, impact: 0.3, width: 1.4 },
     targetLufs: -11, ceilingDb: -1,
   },
   {
-    id: 'country', name: 'COUNTRY', spec: 'OPEN · STRING · TRUE',
+    id: 'country', name: 'Country', spec: 'Open and natural',
     macros: { tone: 0.05, shape: 0.2, air: 0.3, smooth: 0.15, character: 0.3, density: 0.4, impact: 0.25, width: 1.05 },
     targetLufs: -12.5, ceilingDb: -1,
   },
   {
-    id: 'southernrock', name: 'SOUTHERN ROCK', spec: 'WARM · GRIT · ROOM',
+    id: 'southernrock', name: 'Southern Rock', spec: 'Warm and gritty',
     macros: { tone: -0.1, shape: 0.25, air: 0.25, smooth: 0.2, character: 0.5, density: 0.45, impact: 0.3, width: 1.1 },
     targetLufs: -11.5, ceilingDb: -1,
   },
   {
-    id: 'indierock', name: 'INDIE ROCK', spec: 'JANGLE · ROOM · TRUE',
+    id: 'indierock', name: 'Indie Rock', spec: 'Loose, like a live room',
     macros: { tone: 0.05, shape: 0.2, air: 0.3, smooth: 0.2, character: 0.4, density: 0.45, impact: 0.3, width: 1.1 },
     targetLufs: -12, ceilingDb: -1,
   },
   {
-    id: 'punk', name: 'PUNK', spec: 'RAW · FAST · LOUD',
+    id: 'punk', name: 'Punk', spec: 'Raw, fast, loud',
     macros: { tone: 0.2, shape: 0.35, air: 0.3, smooth: 0.25, character: 0.55, density: 0.55, impact: 0.4, width: 1.05 },
     targetLufs: -10.5, ceilingDb: -1,
   },
   {
-    id: 'blues', name: 'BLUES', spec: 'WARM · WOOD · SOUL',
+    id: 'blues', name: 'Blues', spec: 'Warm and woody',
     macros: { tone: -0.15, shape: 0.15, air: 0.2, smooth: 0.15, character: 0.45, density: 0.4, impact: 0.25, width: 1.0 },
     targetLufs: -13, ceilingDb: -1,
   },
   {
-    id: 'pop', name: 'POP', spec: 'GLOSS · TIGHT · TOP',
+    id: 'pop', name: 'Pop', spec: 'Glossy and tight',
     macros: { tone: 0.15, shape: 0.2, air: 0.45, smooth: 0.3, character: 0.25, density: 0.55, impact: 0.4, width: 1.2 },
     targetLufs: -10.5, ceilingDb: -1,
   },
   {
-    id: 'kpop', name: 'K-POP', spec: 'POLISH · PUNCH · SHINE',
+    id: 'kpop', name: 'K-Pop', spec: 'Polished, punchy, shiny',
     macros: { tone: 0.25, shape: 0.3, air: 0.55, smooth: 0.35, character: 0.3, density: 0.65, impact: 0.5, width: 1.3 },
     targetLufs: -9.5, ceilingDb: -1,
   },
   {
-    id: 'hyperpop', name: 'HYPERPOP', spec: 'MAX · CRUSH · GLITTER',
+    id: 'hyperpop', name: 'Hyperpop', spec: 'Everything at full tilt',
     macros: { tone: 0.35, shape: 0.2, air: 0.6, smooth: 0.3, character: 0.5, density: 0.7, impact: 0.55, width: 1.45 },
     targetLufs: -8.5, ceilingDb: -0.8,
   },
   {
-    id: 'rnb', name: 'R&B', spec: 'SILK · POCKET · LOW', genre: 'R&B',
+    id: 'rnb', name: 'R&B', spec: 'Silky, deep, relaxed', genre: 'R&B',
     macros: { tone: -0.1, shape: 0.1, air: 0.35, smooth: 0.35, character: 0.25, density: 0.45, impact: 0.3, width: 1.1 },
     targetLufs: -12, ceilingDb: -1,
   },
   {
-    id: 'funk', name: 'FUNK', spec: 'POCKET · SNAP · MID',
+    id: 'funk', name: 'Funk', spec: 'Snappy and full',
     macros: { tone: 0.05, shape: 0.25, air: 0.3, smooth: 0.2, character: 0.35, density: 0.5, impact: 0.45, width: 1.1 },
     targetLufs: -11.5, ceilingDb: -1,
   },
   {
-    id: 'reggae', name: 'REGGAE', spec: 'ROOTS · SKANK · EASY',
+    id: 'reggae', name: 'Reggae', spec: 'Round bass, laid back',
     macros: { tone: -0.2, shape: 0.05, air: 0.2, smooth: 0.2, character: 0.35, density: 0.45, impact: 0.3, width: 1.05 },
     targetLufs: -12.5, ceilingDb: -1,
   },
   {
-    id: 'phonk', name: 'PHONK', spec: 'MEMPHIS · MURK · KNOCK',
+    id: 'phonk', name: 'Phonk', spec: 'Dark, heavy, pounding',
     macros: { tone: -0.2, shape: -0.15, air: 0.2, smooth: 0.2, character: 0.6, density: 0.6, impact: 0.5, width: 1.1 },
     targetLufs: -9.5, ceilingDb: -1,
   },
   {
-    id: 'house', name: 'EDM / HOUSE', spec: 'PUMP · LIFT · FLOOR', genre: 'House',
+    id: 'house', name: 'House and EDM', spec: 'Pumping and bright', genre: 'House',
     macros: { tone: 0.1, shape: -0.1, air: 0.45, smooth: 0.3, character: 0.3, density: 0.6, impact: 0.5, width: 1.3 },
     targetLufs: -9.5, ceilingDb: -1,
   },
   {
-    id: 'techno', name: 'TECHNO', spec: 'DARK · DRIVE · MACHINE',
+    id: 'techno', name: 'Techno', spec: 'Dark, driving, mechanical',
     macros: { tone: -0.05, shape: -0.2, air: 0.3, smooth: 0.25, character: 0.4, density: 0.6, impact: 0.45, width: 1.25 },
     targetLufs: -10, ceilingDb: -1,
   },
   {
-    id: 'dubstep', name: 'DUBSTEP / BASS', spec: 'SUB · GROWL · DROP', genre: 'Dubstep',
+    id: 'dubstep', name: 'Dubstep and bass', spec: 'Deep bass, big drops', genre: 'Dubstep',
     macros: { tone: -0.1, shape: -0.25, air: 0.35, smooth: 0.3, character: 0.45, density: 0.6, impact: 0.55, width: 1.2 },
     targetLufs: -9.5, ceilingDb: -1,
   },
   {
-    id: 'dnb', name: 'DRUM & BASS', spec: 'SPEED · SNAP · ROLL', genre: 'Drum & Bass',
+    id: 'dnb', name: 'Drum & Bass', spec: 'Fast, snappy, rolling', genre: 'Drum & Bass',
     macros: { tone: 0.05, shape: -0.1, air: 0.4, smooth: 0.3, character: 0.35, density: 0.55, impact: 0.6, width: 1.15 },
     targetLufs: -10, ceilingDb: -1,
   },
   {
-    id: 'ambient', name: 'AMBIENT', spec: 'SPACE · DRIFT · WIDE',
+    id: 'ambient', name: 'Ambient', spec: 'Spacious, soft, wide',
     macros: { tone: -0.05, shape: -0.15, air: 0.4, smooth: 0.2, character: 0.15, density: 0.35, impact: -0.2, width: 1.4 },
     targetLufs: -16, ceilingDb: -1,
   },
   {
-    id: 'jazz', name: 'JAZZ', spec: 'ROOM · BRUSH · AIR',
+    id: 'jazz', name: 'Jazz', spec: 'Airy, like in the room',
     macros: { tone: -0.1, shape: 0.05, air: 0.25, smooth: 0.15, character: 0.2, density: 0.3, impact: 0.15, width: 1.1 },
     targetLufs: -14, ceilingDb: -1,
   },
   {
-    id: 'acoustic', name: 'ACOUSTIC / FOLK', spec: 'STRING · BREATH · TRUE', genre: 'Acoustic',
+    id: 'acoustic', name: 'Acoustic and folk', spec: 'Close and natural', genre: 'Acoustic',
     macros: { tone: 0, shape: 0.1, air: 0.3, smooth: 0.15, character: 0.15, density: 0.3, impact: 0.2, width: 1.05 },
     targetLufs: -14, ceilingDb: -1,
   },
   {
-    id: 'cinematic', name: 'CINEMATIC', spec: 'SCALE · SWELL · SCENE',
+    id: 'cinematic', name: 'Cinematic', spec: 'Big, swelling, wide',
     macros: { tone: 0, shape: 0.1, air: 0.35, smooth: 0.2, character: 0.2, density: 0.4, impact: 0.35, width: 1.3 },
     targetLufs: -14, ceilingDb: -1,
   },
   {
-    id: 'classical', name: 'CLASSICAL', spec: 'HALL · DYNAMIC · PURE',
+    id: 'classical', name: 'Classical', spec: 'Quiet stays quiet',
     macros: { tone: 0, shape: 0, air: 0.15, smooth: 0.1, character: 0, density: 0.15, impact: 0, width: 1.05 },
     targetLufs: -18, ceilingDb: -1,
   },
@@ -398,19 +398,21 @@ export interface PlatformTarget {
   name: string;
   targetLufs: number;
   ceilingDb: number;
-  spec: string;
+  /** It turns songs up or down to its own level, whatever they arrive at. */
+  levels: boolean;
 }
 
+/** Where music goes, and how loud it is there. */
 export const PLATFORMS: PlatformTarget[] = [
-  { id: 'spotify', name: 'SPOTIFY', targetLufs: -14, ceilingDb: -1, spec: '-14 LUFS · -1.0 dBTP' },
-  { id: 'apple', name: 'APPLE MUSIC', targetLufs: -16, ceilingDb: -1, spec: '-16 LUFS · -1.0 dBTP' },
-  { id: 'youtube', name: 'YOUTUBE', targetLufs: -14, ceilingDb: -1, spec: '-14 LUFS · -1.0 dBTP' },
-  { id: 'tidal', name: 'TIDAL', targetLufs: -14, ceilingDb: -1, spec: '-14 LUFS · -1.0 dBTP' },
-  { id: 'amazon', name: 'AMAZON MUSIC', targetLufs: -14, ceilingDb: -2, spec: '-14 LUFS · -2.0 dBTP' },
-  { id: 'deezer', name: 'DEEZER', targetLufs: -15, ceilingDb: -1, spec: '-15 LUFS · -1.0 dBTP' },
-  { id: 'soundcloud', name: 'SOUNDCLOUD', targetLufs: -14, ceilingDb: -1, spec: '-14 LUFS · -1.0 dBTP' },
-  { id: 'club', name: 'CLUB / DJ', targetLufs: -9, ceilingDb: -0.3, spec: '-9 LUFS · -0.3 dBTP' },
-  { id: 'cd', name: 'CD MASTER', targetLufs: -9, ceilingDb: -0.3, spec: '-9 LUFS · -0.3 dBTP' },
+  { id: 'spotify', name: 'Spotify', targetLufs: -14, ceilingDb: -1, levels: true },
+  { id: 'apple', name: 'Apple Music', targetLufs: -16, ceilingDb: -1, levels: true },
+  { id: 'youtube', name: 'YouTube', targetLufs: -14, ceilingDb: -1, levels: true },
+  { id: 'tidal', name: 'TIDAL', targetLufs: -14, ceilingDb: -1, levels: true },
+  { id: 'amazon', name: 'Amazon Music', targetLufs: -14, ceilingDb: -2, levels: true },
+  { id: 'deezer', name: 'Deezer', targetLufs: -15, ceilingDb: -1, levels: true },
+  { id: 'soundcloud', name: 'SoundCloud', targetLufs: -14, ceilingDb: -1, levels: true },
+  { id: 'club', name: 'Club or DJ set', targetLufs: -9, ceilingDb: -0.3, levels: false },
+  { id: 'cd', name: 'CD', targetLufs: -9, ceilingDb: -0.3, levels: false },
 ];
 
 /** The stretch of the song a trim keeps, in seconds: [start, end). */

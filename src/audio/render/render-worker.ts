@@ -22,6 +22,7 @@ import { resample } from '../dsp/resample';
 import { analyzeTempo, type TempoCurve } from '../analysis/tempo';
 import { measureTrack } from '../analysis/measures';
 import { analyzeSource, countClippedRuns, monoSign } from '../analysis/source-checks';
+import { averageSpectrumDb } from '../analysis/average-spectrum';
 import { repairDrift } from '../analysis/repair';
 import { findShimmer, measureShimmer } from '../analysis/shimmer';
 import { heardByShimmer, mixdown, mixFor, packLayer, SHIMMER, type Layer } from '../layers';
@@ -132,7 +133,7 @@ function unprime(): void {
 // ── what goes into the chain: the primed song with what is laid over it ──
 /** Stems and takes, by name (audio/layers.ts). */
 const layers = new Map<string, Layer>();
-/** What DE-SHIMMER takes, and from what: found once for the stems as they are set. */
+/** The shimmer that is taken away, and from what: found once for the stems as they are set. */
 let found: { from: string; layer: Layer } | null = null;
 /** The last mix, and how loud it is: turning a knob of the chain changes neither. */
 let made: { of: string; l: Float32Array; r: Float32Array; lufs: number } | null = null;
@@ -145,11 +146,11 @@ function layerChanged(id: string): void {
 }
 
 function takenFrom(L: Float32Array, R: Float32Array, fs: number, onProgress?: OnProgress): Layer {
-  const s = findShimmer(L, R, fs, onProgress && ((part) => onProgress('TAKING OUT THE FLICKER', part)));
+  const s = findShimmer(L, R, fs, onProgress && ((part) => onProgress('Removing the shimmer', part)));
   return packLayer(SHIMMER, s.l, s.r);
 }
 
-/** DE-SHIMMER's find in the primed song. */
+/** The shimmer found in the primed song. */
 function shimmerFor(p: ChainParams, onProgress?: OnProgress): Layer {
   const under = heardByShimmer(p);
   const from = under ? JSON.stringify(under) : '';
@@ -285,7 +286,7 @@ function preview(msg: PreviewMsg): void {
     return;
   }
   // Exactly the export's master (same stages, same loudness solve), so
-  // what OUT shows is what RENDER writes.
+  // the master that is shown is the one Export writes.
   const fs = primedFs;
   const src = input(msg.params);
   const m = renderMaster(src.l, src.r, fs, msg.params, src.lufs);
@@ -293,9 +294,10 @@ function preview(msg: PreviewMsg): void {
   const { mins, maxs, rms } = peaksOf(m.L, m.R, SPB);
   const outHops = computeLoudnessHops(m.L, m.R, fs);
   const stSeries = shortTermSeriesFromHops(outHops, 5);
+  const averageDb = averageSpectrumDb(m.L, m.R);
   post(
     {
-      type: 'previewed', reqId: msg.reqId,
+      type: 'previewed', reqId: msg.reqId, averageDb: averageDb.buffer,
       spb: SPB, mins: mins.buffer, maxs: maxs.buffer, rms: rms.buffer,
       stSeries: stSeries.buffer, stStepSec: 0.5,
       integrated: m.lufs,
@@ -308,7 +310,7 @@ function preview(msg: PreviewMsg): void {
       measured: m.measured,
       inputLufs: src.lufs,
     },
-    [mins.buffer, maxs.buffer, rms.buffer, stSeries.buffer],
+    [mins.buffer, maxs.buffer, rms.buffer, stSeries.buffer, averageDb.buffer],
   );
 }
 
@@ -380,7 +382,7 @@ function repair(msg: RepairMsg): void {
   }
 }
 
-// ── spectral profile (for reference matching + MASTER IT) ─────────────
+// ── spectral profile (for Match a song and Master it for me) ──────────
 const PROFILE_BANDS = 30;
 
 interface ProfileMsg {
@@ -553,7 +555,7 @@ function calibrate(msg: CalibrateMsg): void {
   params.trimEndSec = 0;
   params.limiterDelta = false;
   params.bypass = false; // measures the chain, whatever the monitor is on
-  // A LEVEL ride moves this excerpt against the rest of the song: how loud
+  // Volume over time moves this excerpt against the rest of the song: how loud
   // the whole comes out is for the full solve to say.
   if (params.rides?.level) params.rides = { ...params.rides, level: undefined };
 
@@ -719,6 +721,8 @@ function thumbnail(L: Float32Array, R: Float32Array, width: number): { mins: num
   return { mins: Array.from(p.mins, round), maxs: Array.from(p.maxs, round) };
 }
 
+const writing = (format: string): string => `Writing the ${format === 'opus' ? 'Opus' : format.toUpperCase()}`;
+
 async function render(msg: RenderMsg): Promise<void> {
   const fs = msg.fs;
   if (!Number.isFinite(msg.params.targetLufs) || !Number.isFinite(msg.params.ceilingDb)) {
@@ -737,9 +741,9 @@ async function render(msg: RenderMsg): Promise<void> {
   const master = renderMaster(l, r, fs, msg.params, lufs, { outRate, onProgress });
   // A trim's kept part is what gets written.
   const { L: outL, R: outR } = keptAudio(master);
-  if (outL.length === 0) throw new Error('the trim leaves nothing to export');
+  if (outL.length === 0) throw new Error('nothing is left between the start and the end');
 
-  post({ type: 'progress', reqId: msg.reqId, phase: `ENCODING ${msg.encode.format.toUpperCase()}`, pct: 0.9 });
+  post({ type: 'progress', reqId: msg.reqId, phase: writing(msg.encode.format), pct: 0.9 });
   const truePeakDb = measureTruePeakDb(outL, outR);
   const samplePeakDb = measureSamplePeakDb(outL, outR);
   const hops = computeLoudnessHops(outL, outR, outRate);
@@ -756,7 +760,7 @@ async function render(msg: RenderMsg): Promise<void> {
   for (let i = 0; i < wanted.length; i++) {
     post({
       type: 'progress', reqId: msg.reqId,
-      phase: `ENCODING ${wanted[i].format.toUpperCase()}`,
+      phase: writing(wanted[i].format),
       pct: 0.9 + (0.08 * (i + 1)) / (wanted.length + 1),
     });
     const x = await encodeAudio(outL, outR, outRate, wanted[i], quant);

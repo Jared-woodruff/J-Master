@@ -1,4 +1,4 @@
-// DE-SHIMMER on the console: offered by the check sheet, a correction like
+// Remove shimmer on the console: offered by Problems, a correction like
 // the others (its own track's, in undo and projects, never in a slot), and
 // what it takes away goes out of every render of the song.
 import { test, before } from 'node:test';
@@ -12,7 +12,7 @@ const sent = () => b.engine.__params;
 const SHIMMERS = { checks: { ...CLEAN_CHECKS, flicker: 0.82 } };
 
 async function fresh(name = 'one.wav', over: Record<string, unknown> = {}, path: string | null = null): Promise<void> {
-  b.useStore.setState({ batchRunning: false, exporting: null, diagOpen: false, autoFix: false, snapshots: { A: null, B: null }, activeSlot: 'A', presetAmount: 1, toasts: [] });
+  b.useStore.setState({ batchRunning: false, exporting: null, place: 'start', autoFix: false, snapshots: { A: null, B: null }, activeSlot: 'A', presetAmount: 1, toasts: [] });
   st().applyPreset('flat');
   b.next.source = over;
   await st().loadFile(new ArrayBuffer(8), name, path);
@@ -20,17 +20,16 @@ async function fresh(name = 'one.wav', over: Record<string, unknown> = {}, path:
   b.tick(5000);
 }
 
-test('the check sheet offers it where the shimmer is plain; AUTO-FIX and undo treat it like any fix', async () => {
+test('Problems offers it where the shimmer is plain; Fix all and undo treat it like any fix', async () => {
   await fresh('clean.wav', { checks: { ...CLEAN_CHECKS, flicker: 0.4 } });
   assert.equal(st().diagIssues.length, 0);
-  assert.ok(st().diagChecks.some((c: any) => c.label === 'SHIMMER' && c.pass));
+  assert.ok(st().diagChecks.some((c: any) => c.id === 'shimmer' && c.pass));
   await fresh('bad.wav', SHIMMERS);
   assert.deepEqual(st().diagIssues.map((i: any) => i.id), ['shimmer']);
   assert.equal(st().deshimmer, 0, 'nothing is done unasked');
-  st().applyDiagFixes();
+  assert.deepEqual(st().applyDiagFixes(), ['Remove the shimmer']);
   assert.equal(st().deshimmer, 1);
   assert.equal(sent().deshimmer, 1);
-  assert.ok(b.toasts().some((t) => t.includes('DE-SHIMMER 100%')));
   st().undo();
   assert.equal(st().deshimmer, 0);
   assert.equal(sent().deshimmer, 0);
@@ -60,9 +59,9 @@ test('it belongs to its track: not to the next one, a slot or a preset; a projec
   }
 });
 
-test('HEAR IT is for listening only: it goes with the knob, REF, the drawer and the track', async () => {
+test('hearing only what it takes away is for listening: it goes with the knob, Before, its tab and the song', async () => {
   await fresh();
-  st().setStemsOpen(true);
+  st().go('problems');
   st().setShimmerSolo(true);
   assert.equal(st().shimmerSolo, false, 'nothing is taken, so there is nothing to hear');
   const on = () => { st().setDeshimmer(1); st().setShimmerSolo(true); assert.equal(sent().shimmerSolo, true); };
@@ -74,8 +73,9 @@ test('HEAR IT is for listening only: it goes with the knob, REF, the drawer and 
   on(); st().setLimiterDelta(true);
   assert.deepEqual([sent().shimmerSolo, sent().limiterDelta], [false, true]);
   st().setLimiterDelta(false);
-  on(); st().setStemsOpen(false);
+  on(); st().go('style');
   assert.equal(sent().shimmerSolo, false);
+  st().go('problems');
   on(); st().undo(); st().undo(); st().undo();
   assert.equal(st().deshimmer === 0 && st().shimmerSolo, false, 'never on with the knob at rest');
   on(); await fresh('two.wav');
@@ -93,7 +93,7 @@ test('how far the find is comes through to the console', () => {
   assert.equal(st().shimmerState, 'ready');
 });
 
-test('BATCH: the loaded song goes out as it is heard, a queued one by its own check', async () => {
+test('several songs: the open one goes out as it is heard, one in the list by its own check', async () => {
   await fresh('loaded.wav', {}, 'C:\\q\\loaded.wav');
   st().setDeshimmer(0.7);
   st().clearBatch();

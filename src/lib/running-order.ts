@@ -339,20 +339,18 @@ function goodOrder(place: number[][], beside: number[][], reads: Read[]): number
   return costOf(a, 0, n - 1, place, beside) < costOf(b, 0, n - 1, place, beside) - 1e-9 ? a : b;
 }
 
-const no = (p: number) => String(p).padStart(2, '0');
-
 /** What makes a song a strong one (or a calm one) beside the others, in two words at most; null when nothing does. */
 function looks(r: Read, strong: boolean): string | null {
   const said: [number, string][] = [];
   const say = (v: number, high: string, low: string) => {
     if (strong ? v >= 0.65 : v <= 0.35) said.push([Math.abs(v - 0.5), strong ? high : low]);
   };
-  if (r.pace !== null && !mayBeTwice(r.octave!)) say(r.pace, 'FAST', 'SLOW');
-  say(r.loud, 'LOUD', 'SOFT');
-  say(r.tone, 'BRIGHT', 'WARM');
+  if (r.pace !== null && !mayBeTwice(r.octave!)) say(r.pace, 'fast', 'slow');
+  say(r.loud, 'loud', 'soft');
+  say(r.tone, 'bright', 'warm');
   const [a, b] = said.map((s, i) => ({ s, i })).sort((x, y) => y.s[0] - x.s[0] || x.i - y.i).slice(0, 2)
     .sort((x, y) => x.i - y.i).map((x) => x.s[1]);
-  return !a ? null : b ? `${a} AND ${b}` : a;
+  return !a ? null : b ? `${a} and ${b}` : a;
 }
 
 function reasonFor(order: number[], p: number, reads: Read[], peak: number): string {
@@ -361,28 +359,28 @@ function reasonFor(order: number[], p: number, reads: Read[], peak: number): str
   if (n < 2) return '';
   if (p === 0) {
     const l = r.known ? looks(r, true) : null;
-    return `OPENS THE RECORD: ${l ?? (r.openDb > -8 ? 'THERE FROM THE FIRST BAR' : 'IT BUILDS FROM A QUIET START')}`;
+    return `Opens the album: ${l ?? (r.openDb > -8 ? 'there from the first bar' : 'it builds from a quiet start')}`;
   }
   if (p === n - 1) {
     const how = !r.known ? null
-      : r.closeDb <= -14 ? 'IT FADES AWAY'
-        : r.closeDb <= -7 ? 'IT ENDS QUIETLY'
+      : r.closeDb <= -14 ? 'it fades away'
+        : r.closeDb <= -7 ? 'it ends quietly'
           : looks(r, false);
-    return `CLOSES THE RECORD${how ? `: ${how}` : ''}`;
+    return `Closes the album${how ? `: ${how}` : ''}`;
   }
-  if (!r.known) return 'NOT MEASURED: LEFT ABOUT WHERE IT WAS';
-  if (order[p] === peak) return 'THE PEAK OF THE RECORD';
+  if (!r.known) return 'Not measured, so left about where it was';
+  if (order[p] === peak) return 'The high point of the album';
   const before = reads[order[p - 1]];
   const step = r.energy - before.energy;
-  if (step < -0.15) return order[p - 1] === peak ? 'COMES DOWN FROM THE PEAK' : `A BREATH AFTER ${no(p)}`;
-  if (step > 0.05 && order[p + 1] === peak) return 'BUILDS TO THE PEAK';
-  if (step > 0.15) return `PICKS IT UP AFTER ${no(p)}`;
+  if (step < -0.15) return order[p - 1] === peak ? 'Comes down from the high point' : `A breather after track ${p}`;
+  if (step > 0.05 && order[p + 1] === peak) return 'Builds up to the high point';
+  if (step > 0.15) return `Lifts the energy after track ${p}`;
   // Much the same push: what is different about it.
   const paces = fasterBy(r, before);
   const tones = r.tone - before.tone;
-  if (Math.abs(paces) >= SAME_PACE && Math.abs(paces) * 2 >= Math.abs(tones)) return `${paces > 0 ? 'FASTER' : 'SLOWER'} THAN ${no(p)}`;
-  if (Math.abs(tones) >= SAME_TONE) return `${tones > 0 ? 'BRIGHTER' : 'WARMER'} THAN ${no(p)}`;
-  return `CARRIES ON FROM ${no(p)}`;
+  if (Math.abs(paces) >= SAME_PACE && Math.abs(paces) * 2 >= Math.abs(tones)) return `${paces > 0 ? 'Faster' : 'Slower'} than track ${p}`;
+  if (Math.abs(tones) >= SAME_TONE) return `${tones > 0 ? 'Brighter' : 'Warmer'} than track ${p}`;
+  return `Carries on from track ${p}`;
 }
 
 /**

@@ -21,9 +21,9 @@ test('timecode carries seconds into minutes', () => {
 });
 
 test('spans read in the unit that suits them', () => {
-  assert.equal(spanText(0.05), '50 MS');
-  assert.equal(spanText(0.9996), '1.0 S');
-  assert.equal(spanText(7.84), '7.8 S');
+  assert.equal(spanText(0.05), '50 ms');
+  assert.equal(spanText(0.9996), '1.0 s');
+  assert.equal(spanText(7.84), '7.8 s');
   assert.equal(spanText(125), '2:05');
 });
 
@@ -135,7 +135,7 @@ test('the spectrogram axis reads in hertz', () => {
   assert.equal(Math.round(specFreqAt(0)), 20);
   assert.equal(Math.round(specFreqAt(1)), 20000);
   assert.ok(Math.abs(specFreqAt(1 / 3) - 200) < 1e-6);
-  assert.equal(freqText(86.4), '86 HZ');
-  assert.equal(freqText(2440), '2.4 KHZ');
-  assert.equal(freqText(12300), '12 KHZ');
+  assert.equal(freqText(86.4), '86 Hz');
+  assert.equal(freqText(2440), '2.4 kHz');
+  assert.equal(freqText(12300), '12 kHz');
 });

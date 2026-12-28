@@ -1,7 +1,7 @@
-// The console's tone, as one response: what TONE, SHAPE, AIR, a reference
-// match and the EQ's bands add up to, in dB at each frequency. Tuned by the
+// The settings' tone as one response: what Tone, Shape, Air, a matched song
+// and the equaliser's bands add up to, in dB at each frequency. Tuned by the
 // chain's own filter functions, so the curve on screen is the curve you hear.
-// (What moves with the music, SMOOTH and the lanes among it, has no fixed
+// (What moves with the music, Smooth and the parts among it, has no fixed
 // response to draw.)
 import { Biquad } from '../audio/dsp/biquad';
 import {

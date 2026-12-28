@@ -1,20 +1,62 @@
+// The start screen: what mastering is and what the app does about it, one
+// button, and either the songs you had open last or, the first time, the
+// three things there are to do.
 import { useStore } from '../state/store';
 import { pickAndLoadFile } from '../lib/filepick';
+import { folderOf } from '../state/files';
+import { Icon } from './Icon';
 import { Turntable } from './Turntable';
+
+const HOW: readonly { name: string; text: string }[] = [
+  { name: 'Open a song', text: 'From any generator or any studio program' },
+  { name: 'Press “Master it for me”', text: 'Or do it yourself, step by step' },
+  { name: 'Save the finished song', text: 'As WAV, FLAC, MP3 or Opus' },
+];
 
 // Drops are routed by FileDrop; this screen only reflects the drag state.
 export function EmptyState() {
   const loading = useStore((s) => s.loading);
-  const loadingName = useStore((s) => s.loadingName);
-  const loadPhase = useStore((s) => s.loadPhase);
   const drag = useStore((s) => s.fileDrag);
-  const recent = useStore((s) => s.recentFiles);
+  const over = drag !== null && !loading;
+  const songs = drag ? drag.count - drag.images : 0;
+  const imagesOnly = over && drag.images > 0 && songs === 0;
 
+  return (
+    <div className={`empty ${over ? (imagesOnly ? 'reject' : 'over') : ''}`}>
+      <div className="plate"><Turntable state={loading ? 'play' : over && !imagesOnly ? 'cue' : 'idle'} /></div>
+      <div className="startcopy">
+        {loading ? <Opening />
+          : imagesOnly ? <Say head="That is a picture" text="Open a song first. Then the picture can be its cover." />
+          : over ? <Say head={songs > 1 ? `Drop ${songs} songs` : 'Drop it here'} text={songs > 1 ? 'The first one opens, and all of them wait under Several songs.' : 'It opens right away.'} />
+          : <Welcome />}
+      </div>
+    </div>
+  );
+}
+
+const Say = ({ head, text }: { head: string; text: string }) => (
+  <><h1 className="display headline">{head}</h1><p className="startlead">{text}</p></>
+);
+
+function Opening() {
+  const name = useStore((s) => s.loadingName);
+  const phase = useStore((s) => s.loadPhase);
+  return (
+    <>
+      <h1 className="display headline">Opening the song</h1>
+      <p className="startlead cut" title={name ?? undefined}>{name}</p>
+      <div className="loadbar" role="progressbar" aria-label="Opening the song"><span /></div>
+      <p className="note" role="status">{phase}</p>
+    </>
+  );
+}
+
+function Welcome() {
+  const recent = useStore((s) => s.recentFiles);
+  const openTakes = useStore((s) => s.openTakes);
+  const openBatch = useStore((s) => s.openBatch);
   const bridge = (window as any).jmaster;
   const canRecent = !!bridge?.readFileByPath && recent.length > 0;
-  const over = drag !== null && !loading;
-  const imagesOnly = !!drag && drag.images > 0 && drag.images === drag.count;
-  const many = !!drag && drag.count - drag.images > 1;
 
   // A missing file is reported and pruned by the store's loader. Clicking
   // a recent file is the user choosing it again, network paths included.
@@ -23,75 +65,33 @@ export function EmptyState() {
     return useStore.getState().loadFile(bridge.readFileByPath(r.path), r.name, r.path);
   };
 
-  const head = loading ? ['Reading', 'the', 'track']
-    : !over ? ['Master', 'the', 'track']
-    : imagesOnly ? ['That’s', 'an', 'image']
-    : many ? ['Drop', String(drag!.count - drag!.images), 'tracks']
-    : ['Drop', 'to', 'master'];
-
   return (
-    <div className="empty">
-      <div className={`dropzone ${over ? (imagesOnly ? 'dragover reject' : 'dragover') : ''} ${loading ? 'reading' : ''}`}>
-        <div className="plate"><Turntable state={loading ? 'play' : over && !imagesOnly ? 'cue' : 'idle'} /></div>
-        <span className="xh tl">+</span><span className="xh tr">+</span>
-        <span className="xh bl">+</span><span className="xh br">+</span>
-
-        <div className="startcopy">
-          <h1 className="display headline">
-            {head[0]}<br />{head[1]}<br />{head[2]}<span className="accentdot">.</span>
-          </h1>
-          {loading ? (
-            <div className="startload">
-              <div className="spec-value startname" title={loadingName ?? undefined}>{loadingName ?? ''}</div>
-              <div className="loadbar" role="progressbar" aria-label="Loading"><span /></div>
-              <div className="spec" role="status">{loadPhase ?? 'LOADING'}</div>
-            </div>
-          ) : over ? (
-            <div className="spec startnote">
-              {imagesOnly
-                ? 'LOAD A TRACK FIRST · COVER ART GOES ON THE COVER TILE IN EXPORT'
-                : many
-                  ? 'THE FIRST OPENS IN THE CONSOLE · ALL OF THEM QUEUE IN BATCH'
-                  : 'WAV · FLAC · MP3 · OGG · OPUS · M4A · AIFF · .JMASTER PROJECTS'}
-            </div>
-          ) : (
-            <>
-              <div className="startgo">
-                <button className="btn btn-accent btn-xl" onClick={() => void pickAndLoadFile()}
-                  title="Open audio or a .jmaster project · Ctrl+O">
-                  OPEN FILE →
-                </button>
-                <span className="spec">OR DROP A TRACK<br />ANYWHERE HERE</span>
-              </div>
-              {canRecent ? (
-                <div className="recent" role="group" aria-label="Recent files">
-                  <span className="spec rlabel">RECENT</span>
-                  {recent.map((r) => (
-                    <button key={r.path} className="recent-item" title={r.path} onClick={() => void openRecent(r)}>
-                      <span className="rname">{r.name}</span>
-                      <span className="rdir path-tail"><bdi>{r.path.replace(/[\\/][^\\/]*$/, '')}</bdi></span>
-                      <span className="rgo" aria-hidden="true">→</span>
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <dl className="startspec">
-                  <div><dt>OPENS</dt><i className="leader" /><dd>ANY TRACK, ANY GENERATOR, ANY DAW</dd></div>
-                  <div><dt>MAKES</dt><i className="leader" /><dd>WAV · FLAC · MP3 · OPUS</dd></div>
-                  <div><dt>LOUDNESS</dt><i className="leader" /><dd>SOLVED TO YOUR TARGET</dd></div>
-                  <div><dt>RUNS</dt><i className="leader" /><dd>ON THIS MACHINE, NOTHING UPLOADED</dd></div>
-                </dl>
-              )}
-              <div className="spec keyhints">
-                <span className="nw"><kbd>CTRL K</kbd> EVERY ACTION</span>
-                <span className="nw"><kbd>?</kbd> KEYS</span>
-                <span className="nw"><kbd>B</kbd> BATCH AN ALBUM</span>
-                <span className="nw"><kbd>T</kbd> COMPARE TAKES</span>
-              </div>
-            </>
-          )}
-        </div>
+    <>
+      <h1 className="display headline">Finish your song</h1>
+      <p className="startlead">Mastering is the last step before a song goes out. J-Master fixes what is wrong with yours, shapes its sound and makes it loud enough for Spotify, Apple Music and YouTube. Everything stays on this computer.</p>
+      <div className="startgo">
+        <button type="button" className="btn btn-accent btn-xl" onClick={() => void pickAndLoadFile()} title="A song, or a project you saved · Ctrl+O">Open a song</button>
+        <span className="note">or drop it anywhere in this window</span>
       </div>
-    </div>
+      {canRecent ? (
+        <section className="recentsongs">
+          <h2>Open again</h2>
+          {recent.map((r) => (
+            <button key={r.path} type="button" title={r.path} onClick={() => void openRecent(r)}>
+              <Icon name="song" size={18} /><span className="cut">{r.name}</span><span className="note path-tail"><bdi>{folderOf(r.path)}</bdi></span>
+            </button>
+          ))}
+        </section>
+      ) : (
+        <ol className="how">
+          {HOW.map((h, i) => <li key={h.name}><span className="display" aria-hidden="true">{i + 1}</span><b>{h.name}</b><span className="note">{h.text}</span></li>)}
+        </ol>
+      )}
+      <div className="startmore">
+        <span className="note">More than one file?</span>
+        <button type="button" className="btn btn-secondary" onClick={() => openTakes(true)} title="Several versions of one song, equally loud, to find the best one · T">Compare versions</button>
+        <button type="button" className="btn btn-secondary" onClick={() => openBatch(true)} title="Master several songs in one go, or put an album together · B">Several songs</button>
+      </div>
+    </>
   );
 }

@@ -87,7 +87,7 @@ export function Scope({ labelledBy }: { labelledBy: string }) {
   return (
     <div className="mx-well" ref={wrapRef} role="tabpanel" id="mx-panel-scope" aria-labelledby={labelledBy}>
       <canvas ref={canvasRef} role="img"
-        aria-label="Vectorscope: mono is a vertical line, width spreads it sideways, phase trouble leans horizontal" />
+        aria-label="How wide the sound is: mono is a line straight up, wide sound spreads out, and a line lying down fades away in mono" />
     </div>
   );
 }

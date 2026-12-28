@@ -1,35 +1,35 @@
-// The waveform plate: multi-resolution peak rendering with zoom around the
-// cursor, pan, an overview strip when zoomed, a playhead the view follows,
-// click/scrub seeking, top-and-tail trim brackets, fade handles with live
-// curve overlays, and a loop over a section or any stretch you drag out.
-// Grey is the source and orange is the master, in the waves, in the lanes
-// under them and on the switch above; whichever you are hearing is lit.
+// The song, always on top: its waveform with zoom around the cursor, pan,
+// an overview strip when zoomed, a playhead the view follows, click and
+// drag seeking, a loop over a part of the song or any stretch you drag out,
+// and, on "Start and end", a bracket at each end to cut with and a handle
+// for each fade. Grey is before and orange is after, in the waves, in the
+// lines under them and on the switch above; whichever you are hearing is lit.
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, FocusEvent as ReactFocusEvent } from 'react';
-import { deskPlays, useStore } from '../state/store';
+import { useStore } from '../state/store';
 import { engine } from '../audio/engine';
 import type { TempoCurve } from '../audio/engine';
 import { fadeGainAt } from '../audio/dsp/fades';
 import { keptRange } from '../audio/dsp/params';
+import { lufsText } from '../lib/level-text';
 import { palette } from '../lib/palette';
-import { riddenKeys, rideMoves } from '../audio/dsp/ride';
-import { CompareSwitch } from './CompareSwitch';
-import { RideBar, RideFader } from './RideBar';
-import { RideStrip } from './RideStrip';
-import { DeskStrip } from './DeskStrip';
-import { DeskRecorder } from './DeskRecorder';
+import { partIndexAt, sectionName } from '../lib/sections';
+import { pageScrollsUnder } from '../lib/scroll';
+import { waveView as view, waveWheel } from '../lib/wave-view';
+import { SongSide, SongTools } from './SongBar';
+import { Icon } from './Icon';
 import {
   lowerBound, timecode, spanText, rulerStep, rulerTicks, rulerLabel, barBeatAt, nearestBeat, snapTo,
   clampRange, followStart, revealStart, specFreqAt, freqText,
 } from '../lib/wave-math';
-import '../styles/waveform.css';
 
-const RULER_H = 20;
-/** The row of section tabs over the waves (none for a track with one section). */
-const SECTION_H = 18;
-const FONT = `10px 'IBM Plex Mono', monospace`;
-const FONT_TAB = `500 10px 'IBM Plex Mono', monospace`;
-const FONT_READ = `11px 'IBM Plex Mono', monospace`;
+const RULER_H = 22;
+/** The row of tabs over the waves, one for each part of the song (none for a song that is all one part). */
+const SECTION_H = 22;
+/** Figures, and words. */
+const FONT = `12px 'IBM Plex Mono', monospace`;
+const FONT_WORD = `600 12px Archivo, sans-serif`;
+const FONT_READ = `500 13px Archivo, sans-serif`;
 const OVERVIEW_H = 11;
 const HANDLE = 9;
 /** Width of a trim bracket (matches .wtrim). */
@@ -118,12 +118,10 @@ function buildSpecCanvas(sg: { cols: number; bands: number; data: Uint8Array }):
 export function Waveform() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
-  const sectionRef = useRef<HTMLElement>(null);
   const gripStartRef = useRef<HTMLDivElement>(null);
   const gripEndRef = useRef<HTMLDivElement>(null);
   const dragMode = useRef<DragMode>(null);
   const hover = useRef<{ x: number; y: number } | null>(null);
-  const view = useRef({ start: 0, end: 1 });
   /** You moved the view away from the playhead: following waits until it is back in sight. */
   const followHold = useRef(false);
   /** The trim bracket being moved or holding the keyboard focus (its rule is lit on the canvas). */
@@ -137,55 +135,27 @@ export function Waveform() {
   const [followHeld, setFollowHeld] = useState(false);
   const [trimActive, setTrimActive] = useState<TrimEnd | null>(null);
   const source = useStore((s) => s.source);
-  const waveView = useStore((s) => s.waveView);
-  const setWaveView = useStore((s) => s.setWaveView);
-  const gridEnabled = useStore((s) => s.gridEnabled);
-  const setGridEnabled = useStore((s) => s.setGridEnabled);
-  const hasTempo = useStore((s) => (s.tempo?.bpm ?? 0) > 0);
-  const bpm = useStore((s) => s.tempo?.bpm ?? 0);
-  const metronome = useStore((s) => s.metronome);
-  const setMetronome = useStore((s) => s.setMetronome);
-  const loudnessLane = useStore((s) => s.loudnessLane);
-  const setLoudnessLane = useStore((s) => s.setLoudnessLane);
-  const tempoLane = useStore((s) => s.tempoLane);
-  const setTempoLane = useStore((s) => s.setTempoLane);
-  const drifting = useStore((s) => !!s.tempo?.drift);
+  const picture = useStore((s) => s.waveView);
   const waveFocusSeq = useStore((s) => s.waveFocus?.seq ?? 0);
   const processedView = useStore((s) => s.processedView);
-  const setProcessedView = useStore((s) => s.setProcessedView);
-  const outSplit = useStore((s) => s.outSplit);
-  const setOutSplit = useStore((s) => s.setOutSplit);
-  const loopOn = useStore((s) => s.loopStartSec !== null);
-  const toggleLoop = useStore((s) => s.toggleLoop);
-  const followPlayhead = useStore((s) => s.followPlayhead);
-  const setFollowPlayhead = useStore((s) => s.setFollowPlayhead);
   const trimStartSec = useStore((s) => s.trimStartSec);
   const trimEndSec = useStore((s) => s.trimEndSec);
-  const clearTrim = useStore((s) => s.clearTrim);
   const previewPending = useStore((s) => s.previewPending);
-  const rideOpen = useStore((s) => s.rideOpen);
-  const openRide = useStore((s) => s.openRide);
-  const riding = useStore((s) => riddenKeys(s.rides).some((k) => rideMoves(s.rides[k])));
-  const deskOpen = useStore((s) => s.deskOpen);
-  // A small window scrolls as one page: opened by its key from further down, it comes into view.
-  useEffect(() => {
-    if (rideOpen || deskOpen) sectionRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [rideOpen, deskOpen]);
-  const openDesk = useStore((s) => s.openDesk);
-  const sitting = useStore(deskPlays);
+  // The brackets and the fade handles are out only where they are the point:
+  // anywhere else a stray drag would cut the song.
+  const cutting = useStore((s) => s.place === 'edges');
   const loading = useStore((s) => s.loading);
   const loadingName = useStore((s) => s.loadingName);
   const loadPhase = useStore((s) => s.loadPhase);
 
-  // Compute the spectrogram lazily the first time SPEC is selected for a
-  // track. The cached image remembers which source it belongs to, so a new
-  // track in SPEC view recomputes instead of showing nothing.
+  // The spectrogram is worked out the first time it is asked for. The image
+  // remembers which song it belongs to, so a new one is worked out afresh.
   useEffect(() => {
     if (specFor.current !== source) {
       specCanvas.current = null;
       specFor.current = source;
     }
-    if (waveView !== 'spec' || !source || specCanvas.current) return;
+    if (picture !== 'spec' || !source || specCanvas.current) return;
     const req = ++specReq.current;
     const forSource = source;
     setSpecComputing(true);
@@ -194,7 +164,7 @@ export function Waveform() {
       if (sg && specFor.current === forSource) specCanvas.current = buildSpecCanvas(sg);
       setSpecComputing(false);
     });
-  }, [waveView, source]);
+  }, [picture, source]);
 
   // Reset the view whenever a new track lands.
   useEffect(() => {
@@ -319,7 +289,7 @@ export function Waveform() {
       const left = side === 'start' ? Math.min(x, w - GRIP_W) : Math.max(0, x - GRIP_W);
       el.style.transform = `translate(${left.toFixed(1)}px, ${gy.toFixed(1)}px)`;
       el.style.height = `${Math.round(gh)}px`;
-      el.classList.toggle('flip', side === 'start' ? left + 128 > w : left - 116 < 0);
+      el.classList.toggle('flip', side === 'start' ? left + 150 > w : left - 140 < 0);
     };
 
     const draw = () => {
@@ -338,7 +308,7 @@ export function Waveform() {
       // made elsewhere (the keyboard, a section in the track strip) is
       // brought into view. Neither happens mid-drag, and neither pulls the
       // view back from where you moved it: that waits until the playhead is
-      // in sight again, or until FOLLOW is pressed.
+      // in sight again, or until you ask to go back to it.
       {
         const v = view.current;
         const ph = st.playheadSec;
@@ -373,7 +343,7 @@ export function Waveform() {
       const hv = hover.current;
       const curSig: unknown[] = [
         st.playheadSec, st.playing, v0.start, v0.end, hv?.x, hv?.y, dragMode.current, trimHot.current,
-        st.waveView, st.gridEnabled, st.loudnessLane, st.tempoLane, st.rideOpen, st.processedView, st.outSplit,
+        st.waveView, st.gridEnabled, st.loudnessLane, st.tempoLane, st.place, gripStartRef.current, st.processedView, st.outSplit,
         st.loopStartSec, st.loopEndSec, st.fadeInSec, st.fadeOutSec, st.trimStartSec, st.trimEndSec,
         st.fadeInCurve, st.fadeOutCurve, st.targetLufs, st.tempo,
         engine.processedPreview, engine.loudnessLane, specCanvas.current, st.bypass, apart, risen, ahead,
@@ -406,11 +376,10 @@ export function Waveform() {
       const bandY = isZoomed ? OVERVIEW_H + 2 : 0;
       const topY = bandY + sectH;
       const waveH = h - RULER_H - topY;
-      // The lanes have a strip of their own under the waves.
-      // (RIDE's own strip stands there instead when it is open.)
-      const lane = st.loudnessLane && !st.rideOpen ? engine.loudnessLane : null;
-      const lufsH = lane && lane.values.length > 1 && waveH >= 72 ? Math.round(Math.min(36, waveH * 0.2)) : 0;
-      const bpmH = st.tempoLane && !st.rideOpen && tp?.drift && tp.curve ? Math.round(Math.min(40, waveH * 0.24)) : 0;
+      // The lines have a strip of their own under the waves.
+      const lane = st.loudnessLane ? engine.loudnessLane : null;
+      const lufsH = lane && lane.values.length > 1 && waveH >= 72 ? Math.round(Math.min(38, waveH * 0.24)) : 0;
+      const bpmH = st.tempoLane && tp?.drift && tp.curve ? Math.round(Math.min(42, waveH * 0.28)) : 0;
       const bodyH = waveH - lufsH - bpmH;
       const midY = topY + bodyH / 2;
       const rulerY = h - RULER_H;
@@ -446,7 +415,7 @@ export function Waveform() {
         // Frequency gridlines at 100 Hz / 1 kHz / 10 kHz (log 20..20k).
         ctx.font = FONT;
         ctx.textBaseline = 'bottom';
-        for (const [f, label] of [[100, '100'], [1000, '1K'], [10000, '10K']] as [number, string][]) {
+        for (const [f, label] of [[100, '100 Hz'], [1000, '1 kHz'], [10000, '10 kHz']] as [number, string][]) {
           const y = topY + bodyH * (1 - Math.log(f / 20) / Math.log(1000));
           ctx.fillStyle = 'rgba(255,255,255,0.16)';
           ctx.fillRect(0, y, w, 1);
@@ -565,7 +534,7 @@ export function Waveform() {
               const bar = Math.floor((i - tp.downbeat) / 4) + 1;
               if (barPx > 52 && bar >= 1) {
                 ctx.fillStyle = specMode ? 'rgba(255,255,255,0.65)' : 'rgba(255,255,255,0.5)';
-                ctx.fillText(`${bar}`, x + 4, topY + bodyH - 12);
+                ctx.fillText(`${bar}`, x + 4, topY + bodyH - 14);
               }
             } else if (barPx > 72) {
               ctx.fillStyle = specMode ? 'rgba(255,255,255,0.13)' : 'rgba(255,255,255,0.05)';
@@ -591,7 +560,7 @@ export function Waveform() {
             ctx.fillRect(x, topY, 1, waveH);
             if (barPx > 52) {
               ctx.fillStyle = specMode ? 'rgba(255,255,255,0.65)' : 'rgba(255,255,255,0.5)';
-              ctx.fillText(`${bar + 1}`, x + 4, topY + bodyH - 12);
+              ctx.fillText(`${bar + 1}`, x + 4, topY + bodyH - 14);
             }
             // beat ticks inside the bar when there's room
             if (barPx > 72) {
@@ -608,13 +577,15 @@ export function Waveform() {
       // the sections: a tab each over the waves (press one to go there), and
       // a rule down through them where one gives way to the next
       if (sectH > 0 && st.tempo) {
-        ctx.font = FONT_TAB;
+        ctx.font = FONT_WORD;
         ctx.textBaseline = 'middle';
+        const current = st.tempo.sections[partIndexAt(st.tempo.sections, st.playheadSec)];
         for (const sect of st.tempo.sections) {
+          const name = sectionName(sect.label);
           const x = secToX(sect.startSec), xe = secToX(sect.endSec);
           if (xe < 0 || x > w) continue;
           const x0 = Math.max(0, x), x2 = Math.min(w, xe);
-          const here = st.playheadSec >= sect.startSec && st.playheadSec < sect.endSec;
+          const here = sect === current;
           const over = hoverZone === 'sections' && hv!.x >= x && hv!.x < xe;
           ctx.fillStyle = pal.text;
           ctx.globalAlpha = over ? 0.2 : here ? 0.13 : 0.045;
@@ -624,12 +595,15 @@ export function Waveform() {
             ctx.fillRect(x, topY, 1, waveH);
           }
           ctx.globalAlpha = 1;
-          if (x2 - x0 > ctx.measureText(sect.label).width + 14) {
-            ctx.fillStyle = here || over ? pal.text : sect.label === 'PEAK' ? colSignal : colSpec;
-            ctx.fillText(sect.label, x0 + 7, bandY + SECTION_H / 2 + 0.5);
+          if (x2 - x0 > ctx.measureText(name).width + 14) {
+            ctx.fillStyle = here || over ? pal.text : pal.src;
+            ctx.fillText(name, x0 + 7, bandY + SECTION_H / 2 + 0.5);
           }
         }
       }
+
+      // What the strips under the waves are called: written last, over whatever is cut away.
+      const names: [string, number][] = [];
 
       // short-term loudness, in a strip of its own: the source's in grey, the
       // master's in orange, the target as a dotted rule
@@ -664,17 +638,7 @@ export function Waveform() {
         line(lane.values, lane.stepSec, colSpec, 1.2);
         const ppLane = st.processedView ? engine.processedPreview?.lane : null;
         if (ppLane && ppLane.values.length > 1) line(ppLane.values, ppLane.stepSec, colSignal, 1.6);
-        if (lufsH >= 22) {
-          ctx.font = FONT;
-          ctx.textBaseline = 'top';
-          const text = 'LUFS';
-          ctx.fillStyle = colWell;
-          ctx.globalAlpha = 0.8;
-          ctx.fillRect(0, laneY + 3, ctx.measureText(text).width + 9, 13);
-          ctx.globalAlpha = 1;
-          ctx.fillStyle = colSpec;
-          ctx.fillText(text, 5, laneY + 5);
-        }
+        if (lufsH >= 22) names.push(['Loudness', laneY]);
       }
 
       // tempo lane: where the tempo drifts, against the tempo it set out at
@@ -691,9 +655,9 @@ export function Waveform() {
         const lo = Math.min(dr.refBpm, ...vals);
         const hi = Math.max(dr.refBpm, ...vals);
         const span = Math.max(0.5, hi - lo);
-        const bpmToY = (b: number) => laneY + 15 + (1 - (b - lo) / span) * (laneH - 19);
-        const laneLabel = `BPM · ${dr.refBpm.toFixed(1)} → ${dr.endBpm.toFixed(1)}`;
-        ctx.font = FONT;
+        const bpmToY = (b: number) => laneY + 18 + (1 - (b - lo) / span) * (laneH - 22);
+        const laneLabel = `Tempo, ${dr.refBpm.toFixed(1)} to ${dr.endBpm.toFixed(1)} BPM`;
+        ctx.font = FONT_WORD;
         ctx.textBaseline = 'top';
         const labelEnd = 5 + ctx.measureText(laneLabel).width;
         // drift regions: an amber wash, tagged where each begins
@@ -707,7 +671,7 @@ export function Waveform() {
           ctx.globalAlpha = 0.9;
           if (secToX(r.startSec) >= 0) ctx.fillRect(x0, laneY, 1, laneH);
           const delta = r.peakBpm - dr.refBpm;
-          const tag = `DRIFT ${delta >= 0 ? '+' : '−'}${Math.abs(delta).toFixed(1)} BPM`;
+          const tag = `${Math.abs(delta).toFixed(1)} BPM ${delta >= 0 ? 'faster' : 'slower'}`;
           const tx = Math.max(x0 + 4, labelEnd + 10);
           if (x1 - tx > ctx.measureText(tag).width + 4) ctx.fillText(tag, tx, laneY + 4);
           ctx.globalAlpha = 1;
@@ -735,8 +699,7 @@ export function Waveform() {
         ctx.lineWidth = 1.6;
         trace();
         ctx.restore();
-        ctx.fillStyle = colSpec;
-        ctx.fillText(laneLabel, 5, laneY + 4);
+        names.push([laneLabel, laneY]);
       }
 
       // top & tail: what the export leaves out goes dark and hatched
@@ -758,7 +721,7 @@ export function Waveform() {
           ctx.lineTo(x + waveH, topY);
         }
         ctx.stroke();
-        ctx.font = FONT;
+        ctx.font = FONT_WORD;
         ctx.textBaseline = 'top';
         const tw = ctx.measureText(label).width;
         if (x1 - x0 > tw + 36) {
@@ -767,8 +730,19 @@ export function Waveform() {
         }
         ctx.restore();
       };
-      if (cutHead) hatch(secToX(0), secToX(k0), `CUT ${spanText(k0)}`, true);
-      if (cutTail) hatch(secToX(k1), secToX(d), `CUT ${spanText(d - k1)}`, false);
+      if (cutHead) hatch(secToX(0), secToX(k0), `${spanText(k0)} cut`, true);
+      if (cutTail) hatch(secToX(k1), secToX(d), `${spanText(d - k1)} cut`, false);
+
+      ctx.font = FONT_WORD;
+      ctx.textBaseline = 'top';
+      for (const [text, laneY] of names) {
+        ctx.fillStyle = colWell;
+        ctx.globalAlpha = 0.8;
+        ctx.fillRect(0, laneY + 2, ctx.measureText(text).width + 9, 16);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = colSpec;
+        ctx.fillText(text, 5, laneY + 4);
+      }
 
       // fades run from the trim points, over what is kept
       const fi = st.fadeInSec;
@@ -822,8 +796,10 @@ export function Waveform() {
         ctx.lineTo(x + 0.5, topY + bodyH);
         ctx.stroke();
       };
-      drawHandle(k0 + fi, fi > 0);
-      drawHandle(k1 - fo, fo > 0);
+      if (st.place === 'edges') {
+        drawHandle(k0 + fi, fi > 0);
+        drawHandle(k1 - fo, fo > 0);
+      }
 
       // trim rules: a hairline the height of the plate at each cut, lit
       // while its bracket is being moved or has the keyboard
@@ -853,6 +829,8 @@ export function Waveform() {
 
       // loop region: a wash on the plate, boundary rules, a band on the
       // ruler with a tab at each edge to take hold of
+      /** Where the ruler has something else to say than the time. */
+      const onRuler: [number, number][] = [];
       if (st.loopStartSec !== null && st.loopEndSec !== null) {
         const lx0 = secToX(st.loopStartSec);
         const lx1 = secToX(st.loopEndSec);
@@ -871,27 +849,33 @@ export function Waveform() {
         if (lx0 >= -3 && lx0 <= w) ctx.fillRect(lx0, rulerY + 1, 3, RULER_H - 1);
         if (lx1 >= 0 && lx1 <= w + 3) ctx.fillRect(lx1 - 3, rulerY + 1, 3, RULER_H - 1);
         if (lx0 < w && lx1 > 0) {
-          let text = 'LOOP';
-          // While it is being dragged out the label says what it holds.
+          ctx.font = FONT_WORD;
+          // While it is being dragged out: from where to where, and how long that is.
           if (isLoopDrag(dragMode.current)) {
             const len = st.loopEndSec - st.loopStartSec;
-            text = `LOOP ${timecode(st.loopStartSec, 1)} – ${timecode(st.loopEndSec, 1)} · ${spanText(len)}`;
+            let text = `${timecode(st.loopStartSec, 1)} to ${timecode(st.loopEndSec, 1)}, ${spanText(len)}`;
             if (tp && tp.bpm > 0 && !tp.drift) {
               const bars = len / (240 / tp.bpm);
               const whole = Math.round(bars);
-              if (whole >= 1 && Math.abs(bars - whole) < 0.03) text += ` · ${whole} BAR${whole > 1 ? 'S' : ''}`;
+              if (whole >= 1 && Math.abs(bars - whole) < 0.03) text += `, ${whole} bar${whole > 1 ? 's' : ''}`;
             }
+            ctx.textBaseline = 'top';
+            const tw = ctx.measureText(text).width;
+            const tx = Math.max(6, Math.min(w - tw - 6, Math.max(2, lx0) + 8));
+            ctx.fillStyle = 'rgba(0,0,0,0.75)';
+            ctx.fillRect(tx - 4, topY + 21, tw + 8, 18);
+            ctx.fillStyle = pal.text;
+            ctx.fillText(text, tx, topY + 24);
           }
-          ctx.font = FONT;
-          ctx.textBaseline = 'top';
-          const tw = ctx.measureText(text).width;
-          const tx = Math.max(2, Math.min(w - tw - 6, Math.max(2, lx0) + 4));
-          if (text !== 'LOOP') {
-            ctx.fillStyle = 'rgba(0,0,0,0.6)';
-            ctx.fillRect(tx - 4, topY + 21, tw + 8, 15);
-            ctx.fillStyle = colSignal;
+          // Its name stands in its band on the ruler, where there is no sound behind it.
+          onRuler.push([lx0 - 1, lx0 + 4], [lx1 - 4, lx1 + 1]);
+          const tw = ctx.measureText('Loop').width, tx = Math.max(0, lx0) + 9;
+          if (tx + tw + 8 < Math.min(w, lx1)) {
+            ctx.textBaseline = 'middle';
+            ctx.fillStyle = pal.text;
+            ctx.fillText('Loop', tx, rulerY + RULER_H / 2 + 1);
+            onRuler.push([tx - 6, tx + tw + 8]);
           }
-          ctx.fillText(text, tx, topY + 24);
         }
       }
 
@@ -899,58 +883,54 @@ export function Waveform() {
       // short-term LUFS (or, over the spectrogram, the frequency)
       if (hv && dragMode.current === null && hoverZone !== null && hoverZone !== 'overview') {
         const sec = v.start + (Math.max(0, Math.min(w, hv.x)) / w) * viewLen;
-        let text = timecode(sec, 1);
-        if (tp && tp.bpm > 0) {
-          const at = barBeatAt(sec, tp);
-          if (at) text += ` · BAR ${at.bar}.${at.beat}`;
-        }
+        const facts = [timecode(sec, 1)];
+        const at = tp && tp.bpm > 0 && st.gridEnabled ? barBeatAt(sec, tp) : null;
+        if (at) facts.push(`bar ${at.bar}, beat ${at.beat}`);
         if (hoverZone === 'sections') {
-          text += ' · CLICK TO GO THERE · DOUBLE-CLICK LOOPS IT';
+          facts.push('click to go there, double-click to loop it');
         } else if (hoverZone === 'ruler') {
           const inLoop = st.loopStartSec !== null && st.loopEndSec !== null && sec >= st.loopStartSec && sec <= st.loopEndSec;
-          text += inLoop ? ' · DRAG TO MOVE THE LOOP' : ' · DRAG TO LOOP';
+          facts.push(inLoop ? 'drag to move the loop' : 'drag to loop a stretch');
         } else if (specMode) {
-          text += ` · ${freqText(specFreqAt(1 - Math.min(1, (hv.y - topY) / bodyH)))}`;
-        } else {
-          const hLane = engine.loudnessLane;
-          if (hLane && hLane.values.length > 1) {
-            const idx = Math.max(0, Math.min(hLane.values.length - 1, Math.round(sec / hLane.stepSec)));
-            const lv = hLane.values[idx];
-            if (lv > -60) text += ` · ${lv.toFixed(1)} LUFS`;
-          }
+          facts.push(freqText(specFreqAt(1 - Math.min(1, (hv.y - topY) / bodyH))));
+        } else if (lufsH > 0 && hv.y >= topY + bodyH) {
+          const idx = Math.max(0, Math.min(lane!.values.length - 1, Math.round(sec / lane!.stepSec)));
+          const lv = lane!.values[idx];
+          if (lv > -60) facts.push(`${lufsText(lv)} before`);
         }
         if (hoverZone === 'wave' && st.tempo?.drift && st.tempo.curve) {
-          text += ` · ${curveAt(st.tempo.curve, sec).toFixed(1)} BPM`;
+          facts.push(`${curveAt(st.tempo.curve, sec).toFixed(1)} BPM`);
         }
+        const text = facts.join(', ');
         ctx.font = FONT_READ;
         ctx.textBaseline = 'top';
         const tw = ctx.measureText(text).width;
         const tx = Math.max(6, Math.min(w - tw - 6, hv.x + 12 + tw > w ? hv.x - tw - 12 : hv.x + 12));
         ctx.fillStyle = colWell;
         ctx.globalAlpha = 0.88;
-        ctx.fillRect(tx - 6, topY + 3, tw + 12, 19);
+        ctx.fillRect(tx - 7, topY + 3, tw + 14, 22);
         ctx.globalAlpha = 1;
         ctx.fillStyle = pal.text;
         ctx.fillText(text, tx, topY + 7);
       }
 
-      // which lane is which, over whatever a trim or a fade put there
+      // which one is which, over whatever a cut or a fade put there
       if (!specMode && apart > 0.02 && bodyH > 84) {
         ctx.globalAlpha = apart;
-        ctx.font = FONT_TAB;
-        // Clear of the trim bracket, wherever it stands.
+        ctx.font = FONT_WORD;
+        // Clear of the bracket, wherever it stands.
         const cut = secToX(st.trimStartSec ?? 0);
         const nx = cut > 4 && cut < w * 0.6 ? cut + 19 : 19;
         ctx.textBaseline = 'top';
         const name = (text: string, y: number, ink: string) => {
           const tw = ctx.measureText(text).width;
           ctx.fillStyle = colWell;
-          ctx.fillRect(nx - 4, y - 3, tw + 8, 15);
+          ctx.fillRect(nx - 5, y - 3, tw + 10, 17);
           ctx.fillStyle = ink;
           ctx.fillText(text, nx, y);
         };
-        name('SOURCE', topY + 5, st.bypass ? pal.text : colSpec);
-        name('MASTER', Math.round(topY + bodyH * 0.505) + 5, st.bypass ? colSpec : colSignal);
+        name('Before', topY + 5, st.bypass ? pal.text : colSpec);
+        name('After', Math.round(topY + bodyH * 0.505) + 5, st.bypass ? colSpec : colSignal);
         ctx.globalAlpha = 1;
       }
 
@@ -1034,7 +1014,8 @@ export function Waveform() {
         ctx.fillRect(x, rulerY, 1, 4);
         const label = rulerLabel(t, stepSec);
         const lw = ctx.measureText(label).width;
-        ctx.fillText(label, Math.min(x + 4, w - lw - 3), rulerY + RULER_H / 2 + 1);
+        const lx = Math.min(x + 4, w - lw - 3);
+        if (!onRuler.some(([from, to]) => lx < to && lx + lw > from)) ctx.fillText(label, lx, rulerY + RULER_H / 2 + 1);
       }
     };
     raf = requestAnimationFrame(draw);
@@ -1048,8 +1029,7 @@ export function Waveform() {
   useEffect(() => {
     const canvas = canvasRef.current;
     const wrap = wrapRef.current;
-    const section = sectionRef.current;
-    if (!canvas || !wrap || !section || !source) return;
+    if (!canvas || !wrap || !source) return;
 
     const st = () => useStore.getState();
     const rect = () => wrap.getBoundingClientRect();
@@ -1072,6 +1052,7 @@ export function Waveform() {
     };
 
     const hitHandle = (clientX: number, clientY: number): 'fadeIn' | 'fadeOut' | null => {
+      if (st().place !== 'edges') return null;
       const r = rect();
       const y = clientY - r.top;
       const topY = (isZoomed() ? OVERVIEW_H + 2 : 0) + sectionBand();
@@ -1262,17 +1243,6 @@ export function Waveform() {
       else st().toggleLoop(sec);
     };
 
-    /** The page itself has somewhere to scroll to (short or narrow windows). */
-    const pageScrolls = (): boolean => {
-      for (let el = wrap.parentElement; el; el = el.parentElement) {
-        if (el.scrollHeight > el.clientHeight + 1) {
-          const oy = getComputedStyle(el).overflowY;
-          if (oy === 'auto' || oy === 'scroll') return true;
-        }
-      }
-      return false;
-    };
-
     const onWheel = (e: WheelEvent) => {
       // Shift+wheel arrives as horizontal movement on Windows, and trackpads
       // swipe sideways: whichever axis moved more is the gesture.
@@ -1282,12 +1252,10 @@ export function Waveform() {
       if (dlt === 0) return;
       const pan = sideways || e.shiftKey;
       const zoomKey = e.ctrlKey || e.metaKey;
-      // Where the page scrolls, a plain wheel is the page's: zooming the
-      // plate there takes Ctrl (a trackpad pinch arrives as exactly that).
-      // Over SIT IN's lanes it is theirs when there are more than fit.
-      const lanes = (e.target as Element).closest('.desklist');
-      if (lanes ? !(e.target as Element).closest('.lanewave') : !(e.target as Element).closest('.wavecol')) return;
-      if (!pan && !zoomKey && (pageScrolls() || (lanes && lanes.scrollHeight > lanes.clientHeight + 1))) return;
+      // Drawn along the song further down (a line over time, the stems):
+      // where there is more than fits there, a plain wheel scrolls it, and
+      // zooming takes Ctrl (a trackpad pinch arrives as exactly that).
+      if (!pan && !zoomKey && pageScrollsUnder(e.target as Element)) return;
       const before = view.current;
       const r = rect();
       // A wheel notch is ~100 px of delta; a trackpad sends many small ones,
@@ -1315,8 +1283,9 @@ export function Waveform() {
     canvas.addEventListener('lostpointercapture', onLostCapture);
     canvas.addEventListener('pointerleave', onLeave);
     canvas.addEventListener('dblclick', onDbl);
-    // On the panel, so the wheel works over a trim bracket, RIDE's strip and SIT IN's lanes as well.
-    section.addEventListener('wheel', onWheel, { passive: false });
+    // On the plate, not the canvas: the wheel works over a bracket as well.
+    wrap.addEventListener('wheel', onWheel, { passive: false });
+    waveWheel.handle = onWheel;
     return () => {
       canvas.removeEventListener('pointerdown', onDown);
       canvas.removeEventListener('pointermove', onMove);
@@ -1325,7 +1294,8 @@ export function Waveform() {
       canvas.removeEventListener('lostpointercapture', onLostCapture);
       canvas.removeEventListener('pointerleave', onLeave);
       canvas.removeEventListener('dblclick', onDbl);
-      section.removeEventListener('wheel', onWheel);
+      wrap.removeEventListener('wheel', onWheel);
+      waveWheel.handle = null;
       endDrag();
     };
   }, [source]);
@@ -1402,154 +1372,68 @@ export function Waveform() {
     },
   });
 
-  const onFollow = () => {
-    const s = useStore.getState();
-    // On, but holding off because the view was moved away: pressing it
-    // again goes back to the playhead and carries on following.
-    if (s.followPlayhead && followHold.current) {
-      followHold.current = false;
-      reveal(s.playheadSec);
-      return;
-    }
-    setFollowPlayhead(!s.followPlayhead);
-    if (!s.followPlayhead) {
-      followHold.current = false;
-      reveal(s.playheadSec);
-    }
+  /** Back to the playhead, and on following it from there. */
+  const backToPlayhead = () => {
+    followHold.current = false;
+    setFollowHeld(false);
+    reveal(useStore.getState().playheadSec);
   };
 
-  const keepsLine = cutHead || cutTail ? `KEEPS ${timecode(keepEnd - keepStart, 1)}` : null;
-  const busyLine = specComputing ? 'ANALYSING SPECTRUM…'
-    : processedView && previewPending ? 'RENDERING…'
+  const exporting = useStore((s) => s.exporting !== null);
+  const busy = specComputing ? 'Drawing the spectrogram…'
+    : processedView && previewPending ? 'Updating the master…'
     : null;
 
-  // The controls live in a header row above the canvas, never on it: over
-  // the canvas they hid the fade-out handle and collided with the labels.
   return (
-    <section className="wavesection" ref={sectionRef}>
-      <div className="wavehead">
-        <CompareSwitch />
-        <span className={`spec wavehead-status ${busyLine ? 'busy' : 'keeps'}`} role="status">
-          {busyLine ?? keepsLine}
-        </span>
-        <div className="wave-controls" role="toolbar" aria-label="Waveform view">
-          <span className="wseg pick">
-            <button className={waveView === 'wave' ? 'on' : ''} aria-pressed={waveView === 'wave'} title="Waveform view"
-              onClick={() => setWaveView('wave')}>WAVE</button>
-            <button className={waveView === 'spec' ? 'on' : ''} aria-pressed={waveView === 'spec'} title="Spectrogram of the source"
-              onClick={() => setWaveView('spec')}>SPEC</button>
-          </span>
-          <span className="wseg">
-            <button className={gridEnabled && hasTempo ? 'on' : ''} aria-pressed={gridEnabled && hasTempo} disabled={!hasTempo}
-              title="Bar and beat grid from the detected tempo"
-              onClick={() => setGridEnabled(!gridEnabled)}>GRID</button>
-            <button className={metronome ? 'on' : ''} aria-pressed={metronome} disabled={!hasTempo}
-              title={!hasTempo ? 'Metronome · no steady pulse in this track to click to'
-                : drifting ? 'Metronome on the tracked beats, following the drift · never exported'
-                : `Metronome at ${bpm.toFixed(1)} BPM · never exported`}
-              onClick={() => setMetronome(!metronome)}>CLICK</button>
-            <button className={loudnessLane && !rideOpen ? 'on' : ''} aria-pressed={loudnessLane && !rideOpen} disabled={rideOpen}
-              title={rideOpen ? 'Short-term loudness lane · RIDE’s strip has its place: pick LEVEL there to see it' : 'Short-term loudness lane'}
-              onClick={() => setLoudnessLane(!loudnessLane)}>LUFS</button>
-            {drifting && (
-              <button className={tempoLane && !rideOpen ? 'on' : ''} aria-pressed={tempoLane && !rideOpen} disabled={rideOpen}
-                title={rideOpen ? 'Tempo lane · RIDE’s strip has its place while it is open' : 'Tempo lane: where the tempo drifts from the tempo the track set out at'}
-                onClick={() => setTempoLane(!tempoLane)}>BPM</button>
-            )}
-          </span>
-          <span className="wseg">
-            <button className={processedView ? 'on' : ''} aria-pressed={processedView}
-              title="Show the processed master's waveform and loudness (re-renders as you adjust)"
-              onClick={() => setProcessedView(!processedView)}>OUT</button>
-            {processedView && (
-              <button className={outSplit ? 'on' : ''} aria-pressed={outSplit}
-                title="Split compare: source above, master below"
-                onClick={() => setOutSplit(!outSplit)}>SPLIT</button>
-            )}
-          </span>
-          <span className="wseg">
-            <button className={rideOpen ? 'on' : riding ? 'inplay' : ''} aria-pressed={rideOpen}
-              title={`Ride: knobs that move with the song. Press REC, play it and turn them; or drag a part up or down · W${riding ? ' · rides in play' : ''}`}
-              onClick={() => openRide(!rideOpen)}>RIDE</button>
-            <button className={deskOpen ? 'on' : sitting ? 'inplay' : ''} aria-pressed={deskOpen}
-              title={`Sit in: a fader for each of the song’s stems, and your own voice or guitar recorded over it · S${sitting ? ' · it is in the master' : ''}`}
-              onClick={() => openDesk(!deskOpen)}>SIT IN</button>
-          </span>
-          <span className="wseg">
-            <button className={loopOn ? 'on' : ''} aria-pressed={loopOn}
-              title="Loop the section under the playhead · L · or double-click the waveform. Any stretch: Shift+drag the waveform, or drag along the ruler"
-              onClick={() => toggleLoop()}>LOOP</button>
-            {(cutHead || cutTail) && (
-              <button key="trim" className="on" aria-pressed={true}
-                title={`Top and tail: the export keeps ${timecode(keepStart, 1)} to ${timecode(keepEnd, 1)}. Press to restore the whole track`}
-                onClick={() => clearTrim()}>TRIM</button>
-            )}
-          </span>
-          <span className="wseg">
-            <button className={`${followPlayhead ? 'on' : ''}${followPlayhead && followHeld ? ' held' : ''}`}
-              aria-pressed={followPlayhead}
-              title={followPlayhead && followHeld
-                ? 'Following is holding off while you look elsewhere · press to go back to the playhead'
-                : 'Keep the playhead in view while playing'}
-              onClick={onFollow}>FOLLOW</button>
-            <button title="Zoom out · mouse wheel, or Ctrl+wheel where the page scrolls" aria-label="Zoom out"
-              onClick={() => { zoomBy(1.6); movedByHand(); }}>−</button>
-            <button title="Zoom in · mouse wheel, or Ctrl+wheel where the page scrolls" aria-label="Zoom in"
-              onClick={() => { zoomBy(1 / 1.6); movedByHand(); }}>+</button>
-            <button title="Fit the whole track" onClick={() => clampView(0, dur())} disabled={!zoomed}>FIT</button>
-          </span>
-        </div>
-      </div>
-      {rideOpen && <RideBar />}
-      <div className="waverow">
-      <div className="wavecol">
-      <div className="waveframe frame" ref={wrapRef}>
-        <span className="xh tl">+</span><span className="xh tr">+</span>
-        <span className="xh bl">+</span><span className="xh br">+</span>
+    <section className="song" aria-label="The song" inert={exporting}>
+      <SongSide />
+      <SongTools zoomed={zoomed} busy={busy}
+        onZoom={(f) => { zoomBy(f); movedByHand(); }} onFit={() => clampView(0, dur())} />
+      <div className="waveframe" ref={wrapRef}>
         <canvas ref={canvasRef} />
-        <div
-          ref={gripStartRef}
-          className={`wtrim wtrim-start${cutHead ? ' set' : ''}${trimActive === 'start' ? ' active' : ''}`}
-          role="slider" tabIndex={0} aria-orientation="horizontal"
-          aria-label="Trim the start"
-          aria-valuemin={0} aria-valuemax={+Math.max(0, keepEnd - 1).toFixed(3)} aria-valuenow={+keepStart.toFixed(3)}
-          aria-valuetext={cutHead ? `${timecode(keepStart, 1)}, ${spanText(keepStart).toLowerCase()} cut from the start` : 'Start of the track, nothing cut'}
-          title="Top: drag to cut the start of the track · arrow keys 0.1 s, Shift 1 s · double-click to restore"
-          {...gripProps('start')}
-        >
-          <span className="wtrim-bar" />
-          <span className="wtrim-label">IN {timecode(keepStart, 2)}</span>
-        </div>
-        <div
-          ref={gripEndRef}
-          className={`wtrim wtrim-end${cutTail ? ' set' : ''}${trimActive === 'end' ? ' active' : ''}`}
-          role="slider" tabIndex={0} aria-orientation="horizontal"
-          aria-label="Trim the end"
-          aria-valuemin={+Math.min(d, keepStart + 1).toFixed(3)} aria-valuemax={+d.toFixed(3)} aria-valuenow={+keepEnd.toFixed(3)}
-          aria-valuetext={cutTail ? `${timecode(keepEnd, 1)}, ${spanText(d - keepEnd).toLowerCase()} cut from the end` : 'End of the track, nothing cut'}
-          title="Tail: drag to cut the end of the track · arrow keys 0.1 s, Shift 1 s · double-click to restore"
-          {...gripProps('end')}
-        >
-          <span className="wtrim-bar" />
-          <span className="wtrim-label">OUT {timecode(keepEnd, 2)}</span>
-        </div>
+        {cutting && (
+          <>
+            <div
+              ref={gripStartRef}
+              className={`wtrim wtrim-start${cutHead ? ' set' : ''}${trimActive === 'start' ? ' active' : ''}`}
+              role="slider" tabIndex={0} aria-orientation="horizontal"
+              aria-label="Where the master starts"
+              aria-valuemin={0} aria-valuemax={+Math.max(0, keepEnd - 1).toFixed(3)} aria-valuenow={+keepStart.toFixed(3)}
+              aria-valuetext={cutHead ? `${timecode(keepStart, 1)}, ${spanText(keepStart)} cut from the start` : 'Start of the song, nothing cut'}
+              title="Drag to cut the start of the song · double-click to put it back"
+              {...gripProps('start')}
+            >
+              <span className="wtrim-bar" />
+              <span className="wtrim-label">Starts at <b className="num">{timecode(keepStart, 2)}</b></span>
+            </div>
+            <div
+              ref={gripEndRef}
+              className={`wtrim wtrim-end${cutTail ? ' set' : ''}${trimActive === 'end' ? ' active' : ''}`}
+              role="slider" tabIndex={0} aria-orientation="horizontal"
+              aria-label="Where the master ends"
+              aria-valuemin={+Math.min(d, keepStart + 1).toFixed(3)} aria-valuemax={+d.toFixed(3)} aria-valuenow={+keepEnd.toFixed(3)}
+              aria-valuetext={cutTail ? `${timecode(keepEnd, 1)}, ${spanText(d - keepEnd)} cut from the end` : 'End of the song, nothing cut'}
+              title="Drag to cut the end of the song · double-click to put it back"
+              {...gripProps('end')}
+            >
+              <span className="wtrim-bar" />
+              <span className="wtrim-label">Ends at <b className="num">{timecode(keepEnd, 2)}</b></span>
+            </div>
+          </>
+        )}
+        {followHeld && !loading && (
+          <button type="button" className="btn btn-sm btn-primary wave-back" onClick={backToPlayhead}>
+            <Icon name="next" size={16} />Back to where it plays
+          </button>
+        )}
         {loading && (
           <div className="wave-loading" role="status">
-            <span className="spec" title={loadingName ?? undefined}
-              style={{ maxWidth: '80%', overflow: 'hidden', textOverflow: 'ellipsis', color: 'var(--well-text)' }}>
-              LOADING {(loadingName ?? '').toUpperCase()}
-            </span>
+            <span className="wl-name">Opening {loadingName ?? 'the song'}</span>
             <div className="loadbar"><span /></div>
-            <span className="spec" style={{ color: 'var(--text-accent)' }}>{loadPhase ?? ''}</span>
+            <span className="note">{loadPhase ?? ''}</span>
           </div>
         )}
       </div>
-      {rideOpen && <RideStrip view={view} />}
-      </div>
-      {rideOpen && <RideFader />}
-      {deskOpen && <DeskRecorder />}
-      </div>
-      {deskOpen && <DeskStrip view={view} />}
     </section>
   );
 }

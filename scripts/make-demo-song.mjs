@@ -10,12 +10,12 @@
 // --drift speeds the finished cue up after 0:20 (4.5% by the end, like a
 // generated extension running away), for showing drift detection.
 // --dull takes some of the top end off the second drop, as long generated
-// songs lose theirs, for showing what RIDE suggests.
+// songs lose theirs, for showing what Part by part suggests.
 // --voice adds a singer. --stems writes the song's parts beside it, one file
 // each and dry: the room they share is in the song alone, as something
 // always is that a generator's stems leave out.
 // --you writes a second voice by itself, for the made-up microphone that
-// SIT IN's pictures record from.
+// the film of recording over the song listens to.
 //
 // Usage: node scripts/make-demo-song.mjs [out.wav] [--drift] [--dull]
 //        [--voice] [--stems <folder>] [--you <out.wav>]

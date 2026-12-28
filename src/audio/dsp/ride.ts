@@ -1,4 +1,4 @@
-// RIDE: a knob that moves with the song.
+// A ride: a slider that moves with the song (what Part by part draws).
 //
 // A ride is one line per knob: points at seconds of the source, each an
 // OFFSET on top of wherever the knob stands (dB for LEVEL, which has no
@@ -20,7 +20,7 @@ export type Rides = Partial<Record<RideKey, RideLane>>;
 export const RIDE_KEYS: readonly RideKey[] = [
   'level', 'tone', 'shape', 'air', 'smooth', 'character', 'density', 'impact', 'width',
 ];
-/** The knobs of the console a ride can turn (LEVEL is a fader of the ride's own). */
+/** The sliders a ride can move (LEVEL is a fader of the ride's own). */
 export const RIDE_KNOBS: readonly (keyof MacroValues)[] = [
   'tone', 'shape', 'air', 'smooth', 'character', 'density', 'impact', 'width',
 ];

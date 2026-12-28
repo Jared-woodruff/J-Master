@@ -1,7 +1,7 @@
-// The takes of one song, all running from one clock. Every take plays all
-// the time, in step, and only the one being listened to is let through: a
-// switch is a crossfade between two sounds that are already running, so it
-// lands on the same spot, at once.
+// Compare versions: the takes of one song, all running from one clock. Every
+// take plays all the time, in step, and only the one being listened to is let
+// through: a switch is a crossfade between two sounds that are already
+// running, so it lands on the same spot, at once.
 import type { SongSection } from './engine';
 
 /** The same time in every take, or each take's own hook, or its own ending. */

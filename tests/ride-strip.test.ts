@@ -99,5 +99,5 @@ test('points: found under the pointer, moved between their neighbours, added on 
 test('an offset is held to what the knob has left', () => {
   close(roomFor('air', 0.7, 0.5), 0.3, 1e-9, 'up');
   close(roomFor('air', 0.7, -0.9), -0.7, 1e-9, 'down');
-  close(roomFor('level', 0, 9), 6, 1e-9, 'LEVEL');
+  close(roomFor('level', 0, 9), 6, 1e-9, 'Volume');
 });

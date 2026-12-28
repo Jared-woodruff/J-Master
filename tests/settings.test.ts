@@ -58,6 +58,15 @@ test('settings from an older version are kept, not thrown away', () => {
   assert.deepEqual(s.recentFiles, [{ name: 'a.wav', path: 'C:\\a.wav' }]);
 });
 
+test('a first start is on the neutral style; settings of your own stay your own', () => {
+  const { merge } = b.useStore.persist.getOptions();
+  const blank = b.useStore.getInitialState();
+  const first = merge(undefined, blank);
+  assert.deepEqual([first.presetId, first.lastPresetId], ['flat', 'flat']);
+  const own = merge({ macros: { ...blank.macros, tone: 0.4 }, presetId: null, lastPresetId: null }, blank);
+  assert.deepEqual([own.presetId, own.lastPresetId, own.macros.tone], [null, null, 0.4]);
+});
+
 test('settings added since arrive at their defaults', () => {
   const s = st();
   assert.equal(s.clipMode, 'off');
@@ -77,7 +86,7 @@ test('nothing unchecked comes through', () => {
   assert.equal(s.exportFormat, 'wav');
   assert.equal(typeof s.meta.genre, 'string');
   assert.deepEqual(s.userPresets.map((p: any) => p.id), ['u-abc123'], 'a preset may not shadow a built-in, or lack a name');
-  assert.equal(s.userPresets[0].name, 'MINE');
+  assert.equal(s.userPresets[0].name, 'mine', 'a name as it was given');
   assert.equal(s.userPresets[0].macros.width, 1, 'missing knobs are neutral');
   assert.deepEqual(s.exportHistory, [{ name: 'x.wav', path: 'C:\\x.wav', format: 'wav', bytes: 0, lufs: -70, truePeakDb: -1, when: 'then' }]);
   assert.equal(s.batchDir, null, 'a network folder is chosen again, never reused');
@@ -100,8 +109,8 @@ test('meter frames and the transport cost no writes; a real change costs one', a
   for (let i = 0; i < 200; i++) {
     b.useStore.setState({ meters: { playhead: i, playing: true, momentary: -14 + i / 100 }, playing: true, playheadSec: i / 46 });
   }
-  st().pushToast('HELLO');
-  b.useStore.setState({ exportOpen: true, diagOpen: true });
+  st().pushToast('Hello');
+  b.useStore.setState({ keysOpen: true, place: 'problems' });
   b.flush();
   assert.equal(b.writes.n, n0);
 
@@ -122,7 +131,7 @@ test('meter frames and the transport cost no writes; a real change costs one', a
   assert.equal(JSON.parse(b.mem.get('jmaster-settings')!).state.clipMode, 'hard');
 });
 
-test('the EQ and the lanes survive a restart with the rest of the sound', () => {
+test('the equaliser and the bass, drums and vocals survive a restart with the rest of the sound', () => {
   st().setAdvBand(3, { gainDb: 2, ch: 'mid', type: 'peak' });
   st().setStem('air', 1.5);
   st().toggleFavourite('pop');

@@ -1,19 +1,14 @@
 import { useEffect } from 'react';
 import { useStore } from './state/store';
 import { TitleBar } from './components/TitleBar';
-import { TrackStrip } from './components/TrackStrip';
 import { Waveform } from './components/Waveform';
-import { ConsolePanel } from './components/ConsolePanel';
-import { PresetRack } from './components/PresetRack';
+import { Overview } from './components/Overview';
+import { StepBar } from './components/StepBar';
+import { Stage } from './components/Stage';
 import { MetersPanel } from './components/MetersPanel';
-import { OutputBox } from './components/OutputBox';
-import { ExportDialog } from './components/ExportDialog';
 import { BatchDialog } from './components/BatchDialog';
-import { DiagDialog } from './components/DiagDialog';
 import { RepairDialog } from './components/RepairDialog';
-import { MatchDialog } from './components/MatchDialog';
 import { TakesSheet } from './components/TakesSheet';
-import { MasterItReport } from './components/MasterItReport';
 import { AlbumDialog } from './components/AlbumDialog';
 import { Toasts } from './components/Toasts';
 import { EmptyState } from './components/EmptyState';
@@ -24,6 +19,7 @@ import { CommandPalette } from './components/CommandPalette';
 import { FileDrop } from './components/FileDrop';
 import { Tooltip } from './components/Tooltip';
 import { pickAndLoadFile } from './lib/filepick';
+import { STEPS } from './lib/places';
 import { anySheetOpen, closeAllSheets, closeTopSheet } from './lib/sheets';
 
 type State = ReturnType<typeof useStore.getState>;
@@ -31,22 +27,25 @@ type State = ReturnType<typeof useStore.getState>;
 /** What a closing window would abandon, in the words the close guard uses. */
 const busyLabel = (s: State): string | null =>
   s.exporting ? 'The export'
-    : s.batchRunning ? 'The batch'
+    : s.batchRunning ? 'The list of songs'
     : s.albumAssembling ? 'The CD image'
-    : s.repairing ? 'The drift repair'
+    : s.repairing ? 'The tempo repair'
     : s.deskRolling?.kind === 'take' ? 'The recording'
     : null;
 
 export function App() {
   const loaded = useStore((s) => s.loaded);
-  const theme = useStore((s) => s.theme);
-  const setTheme = useStore((s) => s.setTheme);
+  const start = useStore((s) => s.place === 'start');
+  const metersOpen = useStore((s) => s.metersOpen);
+  // A render reads the settings as they stand: until it lands, only the
+  // Export step itself is in reach.
+  const exporting = useStore((s) => s.exporting !== null);
 
-  // The keys of the console (the KEYS sheet lists them all). A held key
-  // repeats: toggles answer the first press only, or holding Space would
-  // stutter the transport and holding A would flicker between consoles.
+  // The keyboard (Help lists every key). A held key repeats: switches answer
+  // the first press only, or holding Space would stutter the song and
+  // holding A would flicker between the two sets of settings.
   useEffect(() => {
-    // R: tap toggles the reference; holding it makes the compare momentary.
+    // R: a tap switches between before and after; held, it switches back when it is let go.
     let rDownAt = 0;
     let rRevertTo: boolean | null = null;
     const onKeyUp = (e: KeyboardEvent) => {
@@ -62,13 +61,21 @@ export function App() {
       useStore.getState().setBypass(rRevertTo);
       rRevertTo = null;
     };
+    // What has the focus was reached with Tab, and not clicked.
+    let tabbed = false;
+    const onPress = () => { tabbed = false; };
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Tab') tabbed = true;
       const s = useStore.getState();
       const el = e.target as HTMLElement;
       const tag = el?.tagName;
       const typing = tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || !!el?.isContentEditable;
       if (e.key === 'Escape' && !e.isComposing) {
+        // A pop-over goes first, and the browser closes that one itself.
+        if (document.querySelector('.pop:popover-open')) return;
         if (closeTopSheet(s)) e.preventDefault();
+        // In a narrow window the meters lie over the page, as in meters.css.
+        else if (s.metersOpen && matchMedia('(max-width: 1019px)').matches) s.setMetersOpen(false);
         return;
       }
       const sheet = anySheetOpen(s);
@@ -83,8 +90,8 @@ export function App() {
         if (k === 's') { e.preventDefault(); if (!e.repeat) void s.saveProject(); return; }
         if (k === 'o') {
           e.preventDefault();
-          // Behind a sheet there is no console to open a track into.
-          if (!sheet && !e.repeat) void pickAndLoadFile();
+          // Behind a sheet there is nowhere to open a song into.
+          if (!sheet && !s.exporting && !e.repeat) void pickAndLoadFile();
           return;
         }
         // In a text field these are the field's own undo and redo.
@@ -93,9 +100,7 @@ export function App() {
         const redoKey = (k === 'z' && e.shiftKey) || k === 'y';
         if (undoKey || redoKey) {
           e.preventDefault();
-          // The AUTO report is the one sheet that is about an undo.
-          if (s.masterItReport && undoKey) { s.undoMasterIt(); return; }
-          if (sheet) return;
+          if (sheet || s.exporting) return;
           if (undoKey) s.undo(); else s.redo();
         }
         // Every other shortcut is a bare key: Ctrl+A is not A.
@@ -103,16 +108,17 @@ export function App() {
       }
       if (e.altKey || typing) return;
       if (e.code === 'Space') {
-        // A button reached with Tab inside a sheet takes Space itself.
-        if (sheet && tag === 'BUTTON' && el.closest('.dialog')) return;
+        // A button inside a sheet or a pop-over takes Space itself, and so
+        // does a switch that was reached with Tab.
+        if (tag === 'BUTTON' && (el.closest('.dialog, .pop') || (tabbed && el.role === 'switch'))) return;
         e.preventDefault();
         if (!e.repeat) s.togglePlay();
         return;
       }
       if (e.key === '?') { if (!e.repeat) s.openKeys(!s.keysOpen); return; }
-      // Behind an open sheet the console keys rest.
-      if (sheet) return;
-      // Focused sliders (knobs, trim handles) own the arrow keys, Home and End.
+      // Behind an open sheet, and while a master is being saved, the rest of the keys rest.
+      if (sheet || s.exporting) return;
+      // Focused sliders (settings, the brackets at start and end) own the arrow keys, Home and End.
       const sliderFocused = el?.getAttribute?.('role') === 'slider';
       if (e.code === 'Home') {
         if (!sliderFocused && s.loaded) { e.preventDefault(); s.seekSec(s.trimStartSec); }
@@ -132,6 +138,9 @@ export function App() {
       if (key === 'b') { s.openBatch(true); return; }
       if (key === 't') { s.openTakes(true); return; }
       if (!s.loaded) return;
+      if (key === '0') { s.go('start'); return; }
+      const step = STEPS[Number(key) - 1];
+      if (step) { s.goStep(step.id); return; }
       switch (key) {
         case 'l': s.toggleLoop(); break;
         case 'r':
@@ -140,15 +149,15 @@ export function App() {
           s.setBypass(!s.bypass);
           break;
         case 'a': s.switchSlot(s.activeSlot === 'A' ? 'B' : 'A'); break;
-        case 'e': s.openExport(true); break;
-        case 'd': s.openDiag(true); break;
+        case 'e': s.go('export'); break;
+        case 'd': s.go('problems'); break;
         case 'm': s.setMonitor(s.monitor === 'mono' ? 'stereo' : 'mono'); break;
         case 'g': s.setGridEnabled(!s.gridEnabled); break;
         case 'f': s.setFollowPlayhead(!s.followPlayhead); break;
-        // The first press opens RIDE; from there it is the REC key.
-        case 'w': if (s.rideOpen) s.setRideArmed(!s.rideArmed); else s.openRide(true); break;
-        // SIT IN's own: the first press opens it, the next one records, the one after that stops.
-        case 's': if (s.deskOpen) void s.recordTake(); else s.openDesk(true); break;
+        // The first press opens Part by part; from there it is its record key.
+        case 'w': if (s.place === 'time') s.setRideArmed(!s.rideArmed); else s.go('time'); break;
+        // The first press opens Vocals, drums, bass; the next one records, the one after that stops.
+        case 's': if (s.place === 'parts') void s.recordTake(); else s.go('parts'); break;
         case '[': s.setTrim('start', s.playheadSec); break;
         case ']': s.setTrim('end', s.playheadSec); break;
       }
@@ -156,14 +165,16 @@ export function App() {
     window.addEventListener('keydown', onKey);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
+    window.addEventListener('pointerdown', onPress, true);
     return () => {
       window.removeEventListener('blur', onBlur);
+      window.removeEventListener('pointerdown', onPress, true);
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('keyup', onKeyUp);
     };
   }, []);
 
-  // Files the app was opened with (a double-clicked project, a track dropped
+  // Files the app was opened with (a double-clicked project, a song dropped
   // on the shortcut) wait in the main process until the window takes them:
   // once now, and again whenever it says another has arrived.
   useEffect(() => {
@@ -195,7 +206,7 @@ export function App() {
   }, []);
 
   // The update check, only if the person turned it on: a few seconds after
-  // start (never in the way of opening a track), then hourly in case the app
+  // start (never in the way of opening a song), then hourly in case the app
   // stays open past the day.
   useEffect(() => {
     const first = setTimeout(() => useUpdates.getState().checkIfDue(), 8000);
@@ -203,53 +214,30 @@ export function App() {
     return () => { clearTimeout(first); clearInterval(hourly); };
   }, []);
 
-  // While a sheet is up, the console behind it is out of reach: no Tab
-  // stops, no clicks, nothing for a screen reader to wander into. The
-  // title bar stays live (the window still has to minimise and close).
+  // While a sheet is up, what is behind it is out of reach: no Tab stops, no
+  // clicks, nothing for a screen reader to wander into. The title bar stays
+  // live (the window still has to minimise and close).
   const sheetOpen = useStore(anySheetOpen);
 
   return (
     <div className="app">
-      <TitleBar sheetOpen={sheetOpen} />
+      <TitleBar blocked={sheetOpen || exporting} />
       <div className="shell" inert={sheetOpen}>
-      {loaded ? (
-        <main className="workspace">
-          <TrackStrip />
-          <Waveform />
-          <PresetRack />
-          <ConsolePanel />
-          {/* The end of the line: what the master measures, where it should
-              land, and the way out. */}
-          <aside className="rail" aria-label="Master">
-            <MetersPanel />
-            <OutputBox />
-          </aside>
-        </main>
-      ) : (
-        <EmptyState />
-      )}
-      <footer className="statusbar">
-        <span className="spec">JMW SOFTWARE · JAMWARE RECORDS</span>
-        <span className="spec hide-narrow" style={{ opacity: 0.6 }}>MUSIC, MANUFACTURED.</span>
-        <span className="grow" />
-        <span className="spec hide-narrow">ENGINE 48K / 32-BIT FLOAT</span>
-        <div className="theme-switch">
-          <button onClick={() => useStore.getState().openPalette(true)} title="Every action, by name · Ctrl+K">COMMANDS</button>
-          <button onClick={() => useStore.getState().openKeys(true)} title="Keyboard shortcuts · ?">KEYS</button>
-        </div>
-        <div className="theme-switch" role="group" aria-label="Theme">
-          <button className={theme === 'plate' ? 'on' : ''} aria-pressed={theme === 'plate'} onClick={() => setTheme('plate')}>PLATE</button>
-          <button className={theme === 'paper' ? 'on' : ''} aria-pressed={theme === 'paper'} onClick={() => setTheme('paper')}>PAPER</button>
-        </div>
-      </footer>
+        {loaded ? (
+          <main className={`desktop ${metersOpen ? 'with-meters' : ''}`}>
+            <div className="mainpane">
+              <Waveform />
+              {start ? <Overview /> : <><StepBar /><Stage /></>}
+            </div>
+            {metersOpen && <MetersPanel />}
+          </main>
+        ) : (
+          <EmptyState />
+        )}
       </div>
       <TakesSheet />
-      <ExportDialog />
       <BatchDialog />
-      <DiagDialog />
       <RepairDialog />
-      <MatchDialog />
-      <MasterItReport />
       <AlbumDialog />
       <KeysDialog />
       <AboutDialog />

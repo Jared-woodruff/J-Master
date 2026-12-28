@@ -284,19 +284,19 @@ test('transport: a pause holds its place, and playing on picks up from there', (
   assert.ok(Math.abs(rig.lastMeters().playhead - (at.playhead + 0.5 * FS)) <= 1200);
 });
 
-test('listening: REF, the monitor, LIM Δ and BASS MONO switch without a click', () => {
+test('listening: Before, the speakers, what the limiter takes away and two fixes switch without a click', () => {
   const l = sine(60, 12, FS, -9), r = sine(60, 12, FS, -14, 1.1);
   for (const [name, on] of [
-    ['REF', { bypass: true }],
-    ['LIM Δ', { limiterDelta: true }],
-    ['MONO', { monitor: 'mono' }],
-    ['SIDE', { monitor: 'side' }],
-    ['BASS MONO', { bassMono: true }],
-    ['PHASE FIX', { sourceFix: 'flip' }],
+    ['Before', { bypass: true }],
+    ['what the limiter takes away', { limiterDelta: true }],
+    ['mono', { monitor: 'mono' }],
+    ['sides only', { monitor: 'side' }],
+    ['the bass in the centre', { bassMono: true }],
+    ['one side turned over', { sourceFix: 'flip' }],
   ] as [string, Partial<ChainParams>][]) {
     const rig = new Rig();
     rig.load(l, r);
-    // Shaped and widened: REF skips all of it, and must not come back to a stale filter.
+    // Shaped and widened: Before skips all of it, and must not come back to a stale filter.
     const base: Partial<ChainParams> = { outputGainDb: 0, tone: 0.5, width: 1.5 };
     rig.params(base);
     rig.send({ type: 'play' });
@@ -344,7 +344,7 @@ test('frames carry the clock the playhead belongs to', () => {
   g.currentTime = 0;
 });
 
-// ── SIT IN: recording over the song ─────────────────────────────────────
+// ── recording over the song ─────────────────────────────────────────────
 /** A song that is nothing but short ticks, at these seconds. */
 function ticks(sec: number, at: number[]): Float32Array {
   const x = new Float32Array(Math.round(sec * FS));
@@ -430,9 +430,9 @@ test('recording: a bar is counted in, before the song begins where it must be', 
     rig.send({ type: 'record', roll: counts[0] - 0.05 * FS, counts, tail: 0 });
     rig.run(4);
     const clicks = onsets(rig.out).map((c) => c - from0 - lat - 0.05 * FS);
-    // The CLICK takes over on the bar line, when it is on.
+    // The click takes over on the bar line, when it is on.
     const want = Array.from({ length: metronome ? 8 : 4 }, (_, k) => k * beat);
-    assert.equal(clicks.length, want.length, `${clicks.length} clicks with CLICK ${metronome ? 'on' : 'off'}`);
+    assert.equal(clicks.length, want.length, `${clicks.length} clicks with the click ${metronome ? 'on' : 'off'}`);
     clicks.forEach((c, k) => assert.ok(Math.abs(c - want[k]) <= 2, `click ${k + 1} is ${(c - want[k]).toFixed(1)} samples off`));
     assert.ok(rig.lastMeters().playhead > 0);
   }
@@ -523,7 +523,7 @@ test('solo: one lane of the desk alone, and never for good', () => {
   const last = () => rig.out.slice(-9600);
   assert.ok(toneDb(last(), 150) < toneDb(last(), 500) - 50, 'only the voice is left');
   assert.ok(biggestStep(rig.out.slice(9600)) < 0.03, 'without a click');
-  // REF is the file as it came, whatever is soloed.
+  // Before is the file as it came, whatever is soloed.
   rig.params({ soloMix: { base: 0, gains: { 'stem:1': 1 } }, bypass: true });
   rig.run(0.5);
   assert.ok(Math.abs(toneDb(last(), 150) - toneDb(last(), 500)) < 1);

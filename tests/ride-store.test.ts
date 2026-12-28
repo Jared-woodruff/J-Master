@@ -1,4 +1,4 @@
-// RIDE in the console: what a pass writes and when it lands, what the knobs
+// Part by part in the console: what a pass writes and when it lands, what the knobs
 // do once they ride, and where a ride goes (undo, projects, repairs, the
 // batch) and where it doesn't (slots, presets, the next track).
 import { test, before } from 'node:test';
@@ -30,7 +30,7 @@ function hear(sec: number, playing = true): void {
 
 async function fresh(name = 'ride.wav', over: Record<string, unknown> = {}, path: string | null = null): Promise<void> {
   b.useStore.setState({
-    batchRunning: false, exporting: null, diagOpen: false, matchRef: null, autoFix: false,
+    batchRunning: false, exporting: null, place: 'start', matchRef: null, autoFix: false,
     snapshots: { A: null, B: null }, activeSlot: 'A', presetAmount: 1, toasts: [],
   });
   st().applyPreset('flat');
@@ -40,7 +40,7 @@ async function fresh(name = 'ride.wav', over: Record<string, unknown> = {}, path
   b.tick(5000);
 }
 
-/** REC on, playing from `sec`. */
+/** Recording on, playing from `sec`. */
 function roll(sec: number): void {
   hear(sec, false);
   st().setRideArmed(true);
@@ -48,7 +48,7 @@ function roll(sec: number): void {
   hear(sec);
 }
 
-/** AIR up from 10 s to 12 s, held to 20 s. */
+/** Air up from 10 s to 12 s, held to 20 s. */
 function ridden(): void {
   roll(10);
   for (let i = 0; i <= 20; i++) { hear(10 + i * 0.1); st().turnKnob('air', 0.02 * i); }
@@ -85,7 +85,7 @@ test('a pass over the console: each knob where the hand has it, off its own line
   assert.deepEqual(base.rides, { air: [0, 0.5], tone: [0, 0.1] }, 'the console itself is left alone');
 });
 
-test('REC, play and turn: the knob writes its ride, and holds where it is left', async () => {
+test('recording on, play and turn: the knob writes its ride, and holds where it is left', async () => {
   await fresh();
   st().setMacro('air', 0);
   b.tick(5000);
@@ -125,8 +125,8 @@ test('while it is written, the chain holds the knob and nothing is worked out', 
   st().setRideArmed(false);
   assert.equal(b.engine.__held, false);
   assert.equal(b.engine.__params.levelDb, 0);
-  close(rideAt(st().rides.level, 7), -3, 1e-6, 'LEVEL landed');
-  close(rideAt(st().rides.width, 7), 0.4, 1e-6, 'and WIDTH with it');
+  close(rideAt(st().rides.level, 7), -3, 1e-6, 'Volume landed');
+  close(rideAt(st().rides.width, 7), 0.4, 1e-6, 'and Width with it');
   st().togglePlay();
 });
 
@@ -203,13 +203,13 @@ test('a knob that rides takes its line along when it is turned', async () => {
   assert.deepEqual(st().rides.air, lane);
 });
 
-test('LEVEL has no knob of its own: it only rides, and can be set before the song starts', async () => {
+test('Volume has no knob of its own: it only rides, and can be set before the song starts', async () => {
   await fresh();
   const steps = st().undoDepth;
   st().turnKnob('level', 3);
   assert.deepEqual(st().rides, {});
   assert.equal(st().rideHold, null);
-  // With REC on it is put where the ride is to begin…
+  // With recording on it is put where the ride is to begin…
   hear(30, false);
   st().setRideArmed(true);
   st().turnKnob('level', -3);
@@ -278,7 +278,25 @@ test('a ride belongs to its track: not to slots, presets, or the next one', asyn
   assert.ok(!b.mem.get('jmaster-settings')!.includes('"rides"'), 'and the settings never hold it');
   await fresh('other.wav');
   assert.deepEqual(st().rides, {});
-  assert.equal(st().rideArmed, false, 'REC never carries over to a new track');
+  assert.equal(st().rideArmed, false, 'recording never carries over to a new song');
+});
+
+test('nothing is recorded out of sight: leaving the tab lands the pass and ends the recording', async () => {
+  await fresh();
+  roll(10);
+  assert.equal(st().place, 'time', 'and it begins in view');
+  st().turnKnob('air', 0.5);
+  hear(14);
+  assert.ok(st().rideHold);
+  st().go('style');
+  assert.deepEqual([st().rideArmed, st().rideHold, b.engine.__held], [false, null, false]);
+  close(rideAt(st().rides.air, 12), 0.5, 1e-6, 'what was turned until then is kept');
+  close(rideAt(st().rides.air, 15), 0, 1e-6, 'and no further');
+  // From here on a knob is a knob, though the song plays on.
+  st().turnKnob('tone', 0.2);
+  assert.equal(st().macros.tone, 0.2);
+  assert.equal(st().rides.tone, undefined);
+  st().stop();
 });
 
 test('what needs the console whole waits for the pass to land', async () => {
@@ -383,24 +401,27 @@ test('a last peak without its top end is found, offered, and never laid by itsel
   await fresh('dull.wav');
   await sleep(5);
   assert.deepEqual(st().rides, {});
-  const row = st().diagChecks.find((c: any) => c.label === 'PART TO PART');
+  const row = st().diagChecks.find((c: any) => c.id === 'parts');
   assert.equal(row.pass, false);
-  assert.match(row.spec, /THE LAST PEAK HAS 3\.0 dB LESS TOP END/);
+  assert.match(row.detail, /The last loud part has 3\.0 dB less top end than the others/);
   const issue = st().diagIssues.find((i: any) => i.id === 'ride-top');
-  assert.equal(issue.checked, false, 'offered, not assumed');
+  assert.equal(issue.recommended, false, 'offered, not assumed');
   const [tip] = b.mod.rideTipsOf(st());
   assert.equal(tip.key, 'air');
   st().toggleRideTip(tip);
   close(rideAt(st().rides.air, 130), tip.offset, 1e-6, 'in place as the peak starts');
   close(rideAt(st().rides.air, 200), tip.offset, 1e-6, 'and to the end of the song');
   close(rideAt(st().rides.air, 120), 0, 1e-6, 'nothing before it');
-  assert.equal(st().rideOpen, true);
+  assert.equal(st().rideLane, 'air', 'and its line is the one that is shown');
   st().toggleRideTip(tip);
   assert.deepEqual(st().rides, {}, 'and off again');
-  // Ticked in the check sheet it goes in with the rest.
-  st().toggleDiagIssue('ride-top');
-  st().applyDiagFixes();
-  assert.ok(st().rides.air);
+  // It changes the music, so Fix all leaves it where it is; its own button lays it, and takes it off.
+  assert.ok(!st().applyDiagFixes().includes(issue.fixLabel));
+  assert.deepEqual(st().rides, {});
+  st().fixIssue('ride-top');
+  close(rideAt(st().rides.air, 150), tip.offset, 1e-6, 'fixed from Problems');
+  st().unfixIssue('ride-top');
+  assert.deepEqual(st().rides, {});
   b.tempo.value = null;
   b.engine.loudnessLane = null;
 });
@@ -413,9 +434,9 @@ test('parts that match say so', async () => {
   };
   await fresh('even.wav');
   await sleep(5);
-  const row = st().diagChecks.find((c: any) => c.label === 'PART TO PART');
+  const row = st().diagChecks.find((c: any) => c.id === 'parts');
   assert.equal(row.pass, true);
-  assert.equal(row.spec, '2 PEAKS · THEY MATCH');
+  assert.deepEqual([row.spec, row.detail], ['They match', '2 loud parts, alike in level, highs and harshness']);
   assert.ok(!st().diagIssues.some((i: any) => i.action.type === 'ride'));
   b.tempo.value = null;
 });

@@ -3,12 +3,15 @@
 // place before there is anything playing to analyse.
 import { FftPlan } from '../dsp/fft';
 
+/** The analyser's window: what is read on average is read in the same bins. */
+export const SPECTRUM_FFT = 8192;
+
 /**
  * The mean power per bin over `frames` windows spread evenly through the
  * track, in dB; bin k is k × sampleRate / size Hz. Both sides are folded to
  * mono first, as the analyser does.
  */
-export function averageSpectrumDb(l: Float32Array, r: Float32Array, size = 8192, frames = 48): Float32Array {
+export function averageSpectrumDb(l: Float32Array, r: Float32Array, size = SPECTRUM_FFT, frames = 48): Float32Array {
   const bins = size / 2;
   const power = new Float64Array(bins);
   const plan = new FftPlan(size);

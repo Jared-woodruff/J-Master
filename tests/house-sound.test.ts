@@ -1,13 +1,13 @@
-// HOUSE SOUND: the average of your own releases and the fit it makes, then
-// what the console does with it: feeding it, applying it, EVERY NEW TRACK,
-// the batch and the disc, and what is kept between sessions.
+// Your own releases (the house sound): their average and the fit it makes,
+// then what the console does with it: feeding it, applying it, doing it for
+// every new song, the batch and the disc, and what is kept between sessions.
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { boot, sleep, type Booted } from './lib/store-harness';
 import { MATCH_EQ_CENTERS } from '../src/audio/dsp/params';
 import {
   HOUSE_MAX, HOUSE_NAME, HOUSE_NAME_MAX, PROFILE_BANDS, agreement, balanceDistance, bandHz, cleanHouse, cleanHouseName, cleanSong,
-  houseAverage, houseFit, matchDelta, matchPicture, sameSong, wallOf, type HouseSong,
+  houseAverage, houseFit, houseInText, matchDelta, matchPicture, sameSong, wallOf, type HouseSong,
 } from '../src/lib/house-sound';
 
 // ── songs to work with ─────────────────────────────────────────────────
@@ -189,19 +189,27 @@ test('what a settings file says about a house is checked, song by song', () => {
       { ...good, name: 'also.wav', evil: { toString: 1 } },
     ],
   });
-  assert.equal(house.name, 'MY LABEL');
+  assert.equal(house.name, 'my label');
   assert.deepEqual(house.songs.map((s) => s.name), ['good.wav', 'also.wav']);
   assert.deepEqual(Object.keys(house.songs[1]).sort(), ['bands', 'lufs', 'name', 'sideRatioDb'], 'numbers and a name, nothing else');
   for (const junk of [undefined, null, 3, 'house', [], { songs: 'many' }]) assert.deepEqual(cleanHouse(junk), { name: HOUSE_NAME, songs: [] });
+  // The name every house without one of its own was saved with, up to 3.3.
+  assert.equal(cleanHouse({ name: 'MY SOUND', songs: [good] }).name, HOUSE_NAME);
+  assert.equal(cleanHouse({ name: 'JAMWARE', songs: [good] }).name, 'JAMWARE', 'one that was given stays as it was');
   const many = cleanHouse({ songs: Array.from({ length: 40 }, (_, i) => song(`${i}.wav`)) });
   assert.equal(many.songs.length, HOUSE_MAX);
   assert.equal(cleanSong({ ...good, name: 'n'.repeat(500) })!.name.length, 200);
 });
 
-test('a house has a name: capitals, one line, never empty', () => {
-  assert.equal(cleanHouseName(' jamware '), 'JAMWARE');
+test('a house has a name: as it was typed, one line, never empty', () => {
+  assert.equal(cleanHouseName(' Jamware  Records '), 'Jamware Records');
   for (const none of ['', '  \n ', null, 4]) assert.equal(cleanHouseName(none), HOUSE_NAME);
   assert.equal([...cleanHouseName('🎛'.repeat(60))].length, HOUSE_NAME_MAX, 'cut between characters');
+});
+
+test('inside a sentence the name it starts with is said as words, one of your own as it is', () => {
+  assert.equal(houseInText(HOUSE_NAME), 'your releases');
+  assert.equal(houseInText('Jamware'), 'Jamware');
 });
 
 test('the same file is known by its name and its numbers', () => {
@@ -268,7 +276,7 @@ async function settled(pred: () => boolean, ms = 2000): Promise<void> {
 /** A console with nothing dialled in, on a fresh track. */
 async function fresh(over: Record<string, unknown> = {}): Promise<void> {
   b.useStore.setState({
-    batchRunning: false, exporting: null, diagOpen: false, matchOpen: false, matchRef: null, matchEqGains: [], autoFix: false,
+    batchRunning: false, exporting: null, place: 'start', matchRef: null, matchEqGains: [], autoFix: false,
     snapshots: { A: null, B: null }, activeSlot: 'A', houseEvery: false, batchDir: 'C:\\out',
     matchMode: 'track', houseSound: { name: HOUSE_NAME, songs: [] }, toasts: [], ...over,
   });
@@ -286,7 +294,7 @@ const three = () => st().addHouseSongs([file('one.wav', 20), file('two.wav', 21)
 const chain = () => b.engine.__params;
 
 test('the house comes back with the settings, checked', () => {
-  assert.equal(st().houseSound.name, 'JAMWARE');
+  assert.equal(st().houseSound.name, 'jamware');
   assert.deepEqual(names(), ['kept.wav']);
   assert.equal(st().houseSound.songs[0].lufs, -9.7);
   assert.equal(st().houseEvery, false, 'a switch that is not on or off is off');
@@ -309,9 +317,9 @@ test('releases are measured one after another, and what is no use is skipped and
   assert.deepEqual([...new Set(seen)], ['1/5 one.wav', '2/5 bad.wav', '3/5 mute.wav', '4/5 gone.wav', '5/5 two.wav']);
   assert.equal(st().houseReading, null);
   assert.deepEqual(b.toasts().slice(-3), [
-    '[run] 2 RELEASES ADDED TO MY SOUND',
-    "[fault] CAN'T READ BAD.WAV AND 1 MORE · SKIPPED",
-    '[warn] NOTHING TO MEASURE IN MUTE.WAV · SKIPPED',
+    '[run] 2 songs added to your releases.',
+    '[fault] Can’t read bad.wav and 1 more. They were left out.',
+    '[warn] There is nothing to measure in mute.wav. It was left out.',
   ]);
   // Numbers and a name: no audio, no path.
   assert.deepEqual(Object.keys(st().houseSound.songs[0]).sort(), ['bands', 'lufs', 'name', 'sideRatioDb']);
@@ -319,7 +327,7 @@ test('releases are measured one after another, and what is no use is skipped and
   // The same files again add nothing; a new mix under an old name does.
   await st().addHouseSongs();
   assert.equal(names().length, 2);
-  assert.ok(b.toasts().includes('[info] 2 ALREADY IN MY SOUND'));
+  assert.ok(b.toasts().includes('[info] 2 songs are in your releases already.'));
   await st().addHouseSongs([file('one.wav', 22)]);
   assert.deepEqual(names(), ['one.wav', 'two.wav', 'one.wav']);
   b.bridge.pickFiles = async () => null;
@@ -335,7 +343,7 @@ test('a house holds twenty-four, and says what it left out', async () => {
   await three();
   assert.equal(names().length, HOUSE_MAX);
   assert.equal(names().at(-1), 'one.wav');
-  assert.equal(b.toasts().at(-1), '[warn] 1 RELEASE ADDED TO MY SOUND · 2 LEFT OUT, IT HOLDS 24');
+  assert.equal(b.toasts().at(-1), '[warn] 1 song added to your releases. 2 were left out: there is room for 24 songs.');
 });
 
 test('releases dropped while others are read join the run; a stop keeps what is in', async () => {
@@ -359,15 +367,15 @@ test('releases dropped while others are read join the run; a stop keeps what is 
   assert.deepEqual(names(), ['one.wav', 'five.wav'], 'and the next run is a clean one');
 });
 
-test('APPLY fits the track to the house: curve, loudness and width as one step', async () => {
+test('Use this sound fits the song to your releases: curve, loudness and width as one step', async () => {
   await fresh();
   await three();
-  st().nameHouse('  jamware ');
-  assert.equal(st().houseSound.name, 'JAMWARE');
+  st().nameHouse('  Jamware ');
+  assert.equal(st().houseSound.name, 'Jamware');
   st().setMacro('tone', 0.3);
   b.tick(1000);
   const depth = st().undoDepth;
-  st().openMatch(true);
+  st().go('match');
   await st().applyHouse();
   const want = houseFit(st().houseSound.songs, { bands: [...new Float32Array(HEARD[30].bands)], sideRatioDb: -14 })!;
   assert.deepEqual(st().matchEqGains, want.deltaGains);
@@ -376,16 +384,16 @@ test('APPLY fits the track to the house: curve, loudness and width as one step',
   assert.equal(st().macros.width, want.suggestedWidth);
   assert.ok(want.suggestedWidth > 1);
   assert.equal(st().macros.tone, 0.3);
-  assert.equal(st().matchOpen, false);
+  assert.equal(st().place, 'match', 'you stay where you were');
   assert.equal(st().undoDepth, depth + 1);
   assert.deepEqual(chain().matchEqGains, want.deltaGains, 'the audio has it');
-  assert.deepEqual(b.toasts().at(-1), '[run] MATCHED TO JAMWARE');
+  assert.ok(!b.toasts().some((t) => t.includes('Matched to')), 'the tab you are on shows it by itself');
   st().undo();
   assert.deepEqual(st().matchEqGains, []);
   assert.equal(st().targetLufs, -14);
   assert.equal(st().macros.width, 1);
   st().redo();
-  assert.deepEqual(b.mod.matchOrigin(st().matchEqGains), { kind: 'house', name: 'JAMWARE' }, 'and it still knows where it came from');
+  assert.deepEqual(b.mod.matchOrigin(st().matchEqGains), { kind: 'house', name: 'Jamware' }, 'and it still knows where it came from');
 });
 
 test('a house of one release and that release as the reference: the same console', async () => {
@@ -399,43 +407,44 @@ test('a house of one release and that release as the reference: the same console
   assert.deepEqual({ gains: st().matchEqGains, target: st().targetLufs, width: st().macros.width }, asReference);
 });
 
-test('MATCH opens on the side with something in it', async () => {
+test('Match a song opens on the side with something in it', async () => {
   await fresh();
-  st().openMatch(true);
+  /** Left on the other side, and come back to. */
+  const again = () => { st().setMatchMode('track'); st().go('start'); st().go('match'); };
+  st().go('match');
   assert.equal(st().matchMode, 'track');
   await three();
   assert.equal(st().matchMode, 'house', 'what was added is what shows');
-  st().openMatch(false);
-  st().setMatchMode('track');
-  st().openMatch(true);
+  again();
   assert.equal(st().matchMode, 'house');
   await settled(() => st().srcProfile !== null);
   // Both filled: the side the curve in the chain came from, else where it was left.
   await st().loadReference(file('ref.wav', 22));
-  st().setMatchMode('track');
-  st().openMatch(true);
+  again();
   assert.equal(st().matchMode, 'track');
   await st().applyHouse();
-  st().setMatchMode('track');
-  st().openMatch(true);
+  again();
   assert.equal(st().matchMode, 'house');
-  st().openMatch(false);
+  st().go('start');
 });
 
-test('a track that lands while MATCH shows the house is measured for it', async () => {
+test('a new song is measured for your releases when they are looked at again', async () => {
   await fresh();
   await three();
-  st().openMatch(true);
+  st().go('match');
   await settled(() => st().srcProfile !== null);
   const before = st().srcProfile;
   await load('under.wav');
+  assert.deepEqual([st().place, st().srcProfile], ['start', null], 'what was measured went with the song before it');
+  st().go('match');
+  assert.equal(st().matchMode, 'house');
   await settled(() => st().srcProfile !== null);
   assert.notStrictEqual(st().srcProfile, before);
   assert.deepEqual(st().matchEqGains, [], 'shown, not applied');
-  st().openMatch(false);
+  st().go('start');
 });
 
-test('EVERY NEW TRACK: the next one takes its own curve by itself, one undo away', async () => {
+test('every new song: the next one takes its own curve by itself, one undo away', async () => {
   await fresh();
   await three();
   await load();
@@ -450,7 +459,7 @@ test('EVERY NEW TRACK: the next one takes its own curve by itself, one undo away
   assert.deepEqual(chain().matchEqGains, want.deltaGains);
   assert.equal(st().targetLufs, -14, 'the loudness stays the console\'s');
   assert.equal(st().macros.width, 1.1, 'and so does the width');
-  assert.equal(b.toasts().at(-1), '[run] FITTED TO MY SOUND · CTRL+Z TAKES IT OFF');
+  assert.equal(b.toasts().at(-1), '[run] Matched to your releases. Ctrl+Z takes it off.');
   assert.equal(st().undoDepth, 1);
   st().undo();
   assert.deepEqual(st().matchEqGains, []);
@@ -458,7 +467,7 @@ test('EVERY NEW TRACK: the next one takes its own curve by itself, one undo away
   assert.equal(st().macros.width, 1.1);
 });
 
-test('EVERY NEW TRACK leaves alone what got there first, and a track that has gone', async () => {
+test('every new song: what got there first is left alone, and so is a song that has gone', async () => {
   await fresh();
   await three();
   st().setHouseEvery(true);
@@ -485,7 +494,7 @@ test('EVERY NEW TRACK leaves alone what got there first, and a track that has go
   await sleep(10);
   b.engine.requestSourceProfile = profile;
   assert.deepEqual(st().matchEqGains, []);
-  assert.ok(b.toasts().includes("[warn] MY SOUND NOT APPLIED · THIS TRACK COULDN'T BE MEASURED"));
+  assert.ok(b.toasts().includes('[warn] This song couldn’t be measured, so it wasn’t matched to your releases.'));
 });
 
 test('a reference that was applied re-fits to the next track, unless the house takes every one', async () => {
@@ -523,7 +532,7 @@ test('a project comes as it was saved, whatever the switch says', async () => {
   await st().saveProject();
   delete b.bridge.saveProjectFile;
   assert.equal(JSON.parse(saved).console.balanceDb, 1);
-  assert.ok(!/one\.wav|houseSound|MY SOUND/.test(saved), 'the house stays out of it');
+  assert.ok(!/one\.wav|houseSound|Your releases/.test(saved), 'the house stays out of it');
 
   st().setHouseEvery(true);
   b.files.set('C:\\out\\song.wav', new Uint8Array(8).buffer);
@@ -546,13 +555,14 @@ test('a project comes as it was saved, whatever the switch says', async () => {
   await settled(() => st().matchEqGains.length > 0);
 });
 
-test('BATCH fits every queued track by its own measure; the loaded one stays as the console has it', async () => {
+test('several songs: each is fitted by its own measure; the open one stays as the console has it', async () => {
   await fresh();
   await three();
   await load('here.wav', 'C:\\q\\here.wav');
   for (const [n, code] of [['here.wav', 30], ['thin.wav', 30], ['dull.wav', 31]] as const) b.files.set(`C:\\q\\${n}`, new Uint8Array([code]).buffer);
   b.bridge.pickFiles = async () => ['here.wav', 'thin.wav', 'dull.wav'].map((n) => ({ name: n, path: `C:\\q\\${n}` }));
   await st().addBatchFiles();
+  st().setBatchSuits(false);
   const notes = () => st().batchItems.map((it: any) => b.mod.houseNote(st(), it));
   assert.deepEqual(notes(), [null, null, null]);
   st().setHouseEvery(true);
@@ -609,9 +619,9 @@ test('the report names the house a curve came from, by the name it has now', asy
     },
   };
   const html = b.mod.reportHtml(result, 'x.wav', 'X');
-  assert.ok(html.includes('FITTED TO THE HOUSE SOUND · JAMWARE'));
+  assert.ok(html.includes('Matched to jamware'));
   assert.ok(!html.includes('one.wav'), 'and none of the songs in it');
   await st().loadReference(file('ref.wav', 21));
   st().applyMatch();
-  assert.ok(b.mod.reportHtml(result, 'x.wav', 'X').includes('FITTED TO A REFERENCE'));
+  assert.ok(b.mod.reportHtml(result, 'x.wav', 'X').includes('Matched to a reference song'));
 });

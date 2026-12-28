@@ -1,5 +1,5 @@
-// The console as data: what a preset, an A/B slot, an undo step and a
-// project file each carry, and the checks that keep any of it from
+// The console (every setting together) as data: what a style, settings A and
+// B, an undo step and a project file each carry, and the checks that keep any of it from
 // arriving out of range. Pure: no store, no engine.
 //
 // Two layers. The SOUND (macros, EQ, stems, target, ceiling, clip) is how
@@ -9,21 +9,30 @@
 // rides, the faders over its stems and takes) are made to one track's own
 // measure; they stay with that track and never go along to the next one.
 import {
-  FadeCurve, MacroValues, PRESETS, PLATFORMS, defaultAdvEq, AdvEqBand, MATCH_EQ_CENTERS, MACRO_RANGE,
+  FadeCurve, MacroValues, PRESETS, PLATFORMS, defaultAdvEq, AdvEqBand, MATCH_EQ_CENTERS, MACRO_RANGE, eqBandActive,
   type ClipMode, type EqChannel, type EqBandType, type SourceFix, type GenrePreset,
 } from '../audio/dsp/params';
 import { cleanRides, type Rides } from '../audio/dsp/ride';
 import { cleanFaders, type Faders } from '../lib/desk';
+import { RIDE_NAME } from '../lib/ride-view';
 
 export interface StemTrims { bass: number; drums: number; vocal: number; air: number }
+
+/**
+ * What the song's own fixes need of two of the style's sliders: at most this
+ * wide, at least this smooth. A fix is the song's, not the style's: it stays
+ * in whichever style is picked, and goes no further than this song.
+ */
+export interface SliderFixes { width?: number; smooth?: number }
 
 /** The sound of a console. */
 export interface ConsoleSnapshot {
   macros: MacroValues;
+  sliderFixes?: SliderFixes;
   targetLufs: number;
   ceilingDb: number;
   presetId: string | null;
-  /** The preset the console was last set from, for MODIFIED and REVERT. */
+  /** The preset the console was last set from, to say that it was changed since, and to go back to it. */
   lastPresetId?: string | null;
   /** How much of the preset is dialled in (1 = as written). */
   presetAmount?: number;
@@ -51,13 +60,14 @@ export interface TrackCorrections {
   fadeOutCurve: FadeCurve;
   /** Knobs that move with the song. (A lane is replaced, never changed in place: snapshots share them.) */
   rides: Rides;
-  /** SIT IN: how loud each stem and take is, by its lane's id. (Replaced whole, never changed in place.) */
+  /** How loud each stem and recording is, by its lane's id. (Replaced whole, never changed in place.) */
   faders: Faders;
 }
 
 /** Everything undo/redo and project files consider "the console". */
 export interface ConsoleState extends TrackCorrections {
   macros: MacroValues;
+  sliderFixes: SliderFixes;
   targetLufs: number;
   ceilingDb: number;
   presetId: string | null;
@@ -83,11 +93,6 @@ export const NEUTRAL_MACROS: MacroValues = {
 export { MACRO_RANGE };
 export const AMOUNT_RANGE: [number, number] = [0, 1.5];
 
-const MACRO_LABEL: Record<keyof MacroValues, string> = {
-  tone: 'TONE', shape: 'SHAPE', air: 'AIR', smooth: 'SMOOTH',
-  character: 'CHAR', density: 'DENSITY', impact: 'IMPACT', width: 'WIDTH',
-};
-
 /**
  * A preset's macros with `amount` of it dialled in: every knob moves from
  * neutral toward (or, past 1, beyond) where the preset puts it.
@@ -102,6 +107,48 @@ export function scaleMacros(m: MacroValues, amount: number): MacroValues {
   return out;
 }
 
+/** Two settings this close are the same one. */
+const SAME = 0.005;
+export const sameSliders = (a: MacroValues, b: MacroValues): boolean =>
+  (Object.keys(NEUTRAL_MACROS) as (keyof MacroValues)[]).every((k) => Math.abs(a[k] - b[k]) <= SAME);
+
+/** Sliders with what the song's fixes need of them. */
+export const heldTo = (m: MacroValues, f: SliderFixes): MacroValues => ({
+  ...m, width: Math.min(m.width, f.width ?? m.width), smooth: Math.max(m.smooth, f.smooth ?? m.smooth),
+});
+
+/** Those of the song's fixes that are in: a slider moved past one by hand has taken it out. */
+export function fixesIn({ macros, sliderFixes: { width, smooth } }: Pick<ConsoleState, 'macros' | 'sliderFixes'>): SliderFixes {
+  return {
+    ...(width !== undefined && macros.width <= width + SAME ? { width } : {}),
+    ...(smooth !== undefined && macros.smooth >= smooth - SAME ? { smooth } : {}),
+  };
+}
+
+type Styled = Pick<ConsoleState, 'macros' | 'sliderFixes' | 'presetId' | 'lastPresetId' | 'presetAmount'> & { userPresets: UserPreset[] };
+
+/** Where the style in force puts the sliders; at rest without one. */
+export function styledMacros(s: Styled): MacroValues {
+  const style = findPreset(s, s.presetId ?? s.lastPresetId);
+  return style ? scaleMacros(style.macros, s.presetAmount) : { ...NEUTRAL_MACROS };
+}
+
+/** The sliders without what this song's fixes made of them: what goes along to another song. */
+export function ownSliders(s: Styled): MacroValues {
+  const styled = styledMacros(s), held = heldTo(styled, fixesIn(s));
+  const out = { ...s.macros };
+  for (const k of ['width', 'smooth'] as const) if (Math.abs(out[k] - held[k]) <= SAME) out[k] = styled[k];
+  return out;
+}
+
+/** The sound as every song comes: no style, no band of the equaliser, nothing turned up or down, whole or in part, no curve. */
+export function soundAtRest(s: Pick<ConsoleState, 'macros' | 'sliderFixes' | 'advEq' | 'stems' | 'rides' | 'matchEqGains'>): boolean {
+  return sameSliders(s.macros, heldTo(NEUTRAL_MACROS, fixesIn(s)))
+    && !s.advEq.some(eqBandActive)
+    && Object.values(s.stems).every((v) => v === 0)
+    && Object.keys(s.rides).length === 0 && s.matchEqGains.length === 0;
+}
+
 /** The three settings that most distinguish a console, for a spec line. */
 export function summarizeMacros(m: MacroValues): string {
   const dev = (Object.keys(m) as (keyof MacroValues)[])
@@ -110,20 +157,20 @@ export function summarizeMacros(m: MacroValues): string {
     .sort((a, b) => b.d - a.d)
     .slice(0, 3)
     .map(({ k }) => k === 'width'
-      ? `WIDTH ${Math.round(m.width * 100)}%`
-      : `${MACRO_LABEL[k]} ${m[k] > 0 && (k === 'tone' || k === 'shape' || k === 'impact') ? '+' : ''}${Math.round(m[k] * 100)}`);
-  return dev.length > 0 ? dev.join(' · ') : 'NEUTRAL';
+      ? `Width ${Math.round(m.width * 100)}%`
+      : `${RIDE_NAME[k]} ${m[k] > 0 && (k === 'tone' || k === 'shape' || k === 'impact') ? '+' : ''}${Math.round(m[k] * 100)}`);
+  return dev.length > 0 ? dev.join(', ') : 'Nothing changed';
 }
 
-/** A console saved by the user, shown in the rack above the genres. */
+/** A style saved by the user, listed above the built-in ones. */
 export interface UserPreset {
   id: string;            // 'u-…', never collides with built-in ids
-  name: string;          // uppercase display name
+  name: string;
   macros: MacroValues;
   targetLufs: number;
   ceilingDb: number;
   genre?: string;        // metadata genre at save time, reapplied on use
-  /** Pinned to the top of the rack. */
+  /** Pinned to the top of the list. */
   favourite?: boolean;
   savedAt: string;
 }
@@ -144,26 +191,9 @@ export function findPreset(
   return PRESETS.find((p) => p.id === id) ?? null;
 }
 
-/** True when the console still matches the preset (at the amount dialled in). */
-export function consoleMatchesPreset(
-  s: { macros: MacroValues; targetLufs: number; ceilingDb: number; presetAmount?: number },
-  p: { macros: MacroValues; targetLufs: number; ceilingDb: number },
-): boolean {
-  const want = scaleMacros(p.macros, s.presetAmount ?? 1);
-  for (const k of Object.keys(want) as (keyof MacroValues)[]) {
-    if (Math.abs(s.macros[k] - want[k]) > 0.005) return false;
-  }
-  return Math.abs(s.targetLufs - p.targetLufs) < 0.05 && Math.abs(s.ceilingDb - p.ceilingDb) < 0.05;
-}
-
-/** "SOUTHERN ROCK" → "Southern Rock" for genre tags. */
-export function titleCase(s: string): string {
-  return s.toLowerCase().replace(/(^|[\s-])\w/g, (c) => c.toUpperCase());
-}
-
-/** The genre tag a preset sets (none for REFERENCE, or a user preset saved without one). */
+/** The genre tag a style sets (none for Neutral, or one of your own saved without one). */
 export function presetGenre(p: GenrePreset & { user?: boolean }): string | undefined {
-  return p.user ? p.genre : p.id === 'flat' ? undefined : p.genre ?? titleCase(p.name);
+  return p.user ? p.genre : p.id === 'flat' ? undefined : p.genre ?? p.name;
 }
 
 // ── values from files ─────────────────────────────────────────────────
@@ -201,6 +231,13 @@ export function cleanAdvEq(raw: unknown): AdvEqBand[] {
   }));
 }
 
+function cleanSliderFixes(raw: unknown): SliderFixes {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  return Object.fromEntries((['width', 'smooth'] as const)
+    .filter((k) => typeof r[k] === 'number' && Number.isFinite(r[k]))
+    .map((k) => [k, num(r[k], MACRO_RANGE[k][0], MACRO_RANGE[k][1], NEUTRAL_MACROS[k])]));
+}
+
 /** A preset id that names something: a built-in, or the shape of a user preset's. */
 function cleanPresetId(v: unknown): string | null {
   if (typeof v !== 'string') return null;
@@ -214,6 +251,7 @@ function cleanSound(r: Record<string, any>, base: ConsoleState): Omit<ConsoleSta
   const presetId = cleanPresetId(r.presetId);
   return {
     macros: cleanMacros(r.macros, base.macros),
+    sliderFixes: cleanSliderFixes(r.sliderFixes),
     targetLufs: num(r.targetLufs, -24, -6, base.targetLufs),
     ceilingDb: num(r.ceilingDb, -3, -0.1, base.ceilingDb),
     presetId,
@@ -263,7 +301,7 @@ export function cleanSnapshot(raw: unknown, base: ConsoleState): ConsoleSnapshot
 /** A user preset from disk, or null when it isn't one. */
 export function cleanUserPreset(u: any, baseMacros: MacroValues): UserPreset | null {
   if (!u || typeof u.name !== 'string' || typeof u.id !== 'string' || !/^u-[a-z0-9]+$/.test(u.id)) return null;
-  const name = u.name.trim().toUpperCase().slice(0, 28);
+  const name = u.name.trim().slice(0, 28);
   if (!name) return null;
   return {
     id: u.id,

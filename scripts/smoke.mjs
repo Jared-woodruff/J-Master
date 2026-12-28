@@ -106,11 +106,11 @@ try {
   await sleep(600);
   const sheet = await app.eval(`(() => {
     const d = document.querySelector('.dialog.about');
-    return d ? d.innerText.replace(/\\s+/g, ' ') : '';
+    return d ? d.textContent.replace(/\\s+/g, ' ') : '';
   })()`);
-  check(sheet.includes(`REV ${version}`), 'About shows the version');
+  check(sheet.includes(`Version ${version}`), 'About shows the version');
   check(sheet.includes('8B7D B009 2780 E002 ACD8 7FB8 F457 E824 8036 1760'), 'About shows the signing certificate');
-  check(sheet.includes('REPORT A PROBLEM'), 'About offers Report a problem');
+  check(sheet.includes('Report a problem'), 'About offers Report a problem');
   await app.key('Escape', 'Escape');
   await sleep(300);
   check(await app.store('!st().aboutOpen'), 'Esc closes About');
@@ -119,12 +119,12 @@ try {
   let s;
   await updates('await u.getState().check(true);');
   s = await updateState();
-  check(s.phase === 'failed' && /NO SIGNED FILE LIST/.test(s.problem), 'no release list: nothing offered', s.problem);
+  check(s.phase === 'failed' && /no signed file list/.test(s.problem), 'no release list: nothing offered', s.problem);
 
   routes.set(LIST, Buffer.from('<html><body>Sign in to continue</body></html>'));
   await updates('await u.getState().check(true);');
   s = await updateState();
-  check(s.phase === 'failed' && /NOT A RELEASE LIST/.test(s.problem), 'a sign-in page: nothing offered, not called a forgery', s.problem);
+  check(s.phase === 'failed' && /not a release list/.test(s.problem), 'a sign-in page: nothing offered, not called a forgery', s.problem);
 
   const stranger = generateKeyPairSync('ml-dsa-87').privateKey;
   const fake = JSON.stringify({
@@ -136,7 +136,7 @@ try {
   routes.set('/releases/download/v99.0.0/J-Master-Setup-99.0.0-arm64.exe', Buffer.from('evil'));
   await updates('await u.getState().check(true);');
   s = await updateState();
-  check(s.phase === 'failed' && /NOT SIGNED BY JAMWARE RECORDS/.test(s.problem) && s.latest !== '99.0.0',
+  check(s.phase === 'failed' && /not signed by Jamware Records/.test(s.problem) && s.latest !== '99.0.0',
     'a list signed by another key: refused', s.problem);
   await updates('await u.getState().download();');
   check((await updateState()).phase !== 'ready', 'and nothing of it is downloaded');
@@ -158,7 +158,7 @@ try {
     routes.set(url, tampered);
     await updates('await u.getState().download();');
     s = await updateState();
-    check(s.phase === 'available' && /DID NOT MATCH/.test(s.problem ?? ''), 'a download changed by one byte: refused and deleted', s.problem);
+    check(s.phase === 'available' && /did not match/.test(s.problem ?? ''), 'a download changed by one byte: refused and deleted', s.problem);
     routes.set(url, real);
     await updates('await u.getState().download();');
     s = await updateState();

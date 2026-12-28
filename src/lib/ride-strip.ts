@@ -1,7 +1,7 @@
-// The arithmetic behind RIDE's strip: the measured line it draws, how much
+// The arithmetic behind the strip in Part by part: the measured line it draws, how much
 // of the scale to show, which point is under the pointer, and what a drag
 // does to a line. Pure: no DOM, no store.
-import { rideAt, rideClamp, rideRange, rideSpan, type RideKey, type RideLane } from '../audio/dsp/ride';
+import { liftRide, rideAt, rideClamp, rideRange, rideSpan, type RideKey, type RideLane } from '../audio/dsp/ride';
 import { measureLine, type MeasureLine, type Measures } from '../audio/analysis/measures';
 import { RIDE_LINE } from './ride-view';
 
@@ -165,6 +165,19 @@ export function addPoint(lane: RideLane | undefined, sec: number): { lane: RideL
 export function dropPoint(lane: RideLane, i: number): RideLane | undefined {
   const out = [...lane.slice(0, i), ...lane.slice(i + 2)];
   return out.length >= 2 ? out : undefined;
+}
+
+/** A part moved up or down gets there in this long. */
+export const LIFT_RAMP_SEC = 0.12;
+
+/**
+ * The line with one part (from `a` to `b`) moved so that the setting stands
+ * at `value` at the moment `atSec`. What the part does within itself is kept.
+ */
+export function partTo(
+  key: RideKey, lane: RideLane | undefined, a: number, b: number, atSec: number, base: number, value: number, songSec: number,
+): RideLane | undefined {
+  return liftRide(key, lane, a, b, value - base - roomFor(key, base, rideAt(lane, atSec)), LIFT_RAMP_SEC, songSec);
 }
 
 /** What of an offset the knob has room for, standing at `base`. */

@@ -1,5 +1,5 @@
-// Loudness against track position: the short-term loudness of everything
-// that has been played, drawn where in the track it was heard, so a pass
+// Loudness against song position: the short-term loudness of everything
+// that has been played, drawn where in the song it was heard, so a pass
 // through the song leaves its whole loudness curve behind. The target is
 // the one orange line, with a band one LU either side of it; the source's
 // own curve sits behind, moved to the target's level, to show what the
@@ -14,13 +14,13 @@ import { HISTORY_STEP_SEC } from '../../lib/meter-book';
 import { LUFS_FLOOR, timeTickStep } from '../../lib/meter-math';
 import { mmss } from '../../lib/tempo-text';
 import { useCanvasLoop, type DrawFn } from './use-canvas-loop';
-import { book, WELL_FONT, drawChip, trackText } from './book';
+import { book, WELL_FONT, drawChip } from './book';
 
 /** The scale: this much above the target, this much in all. */
 const ABOVE_TARGET_LU = 9;
 const SPAN_LU = 36;
 const GRID_LU = 6;
-const AXIS_H = 15;
+const AXIS_H = 18;
 const PLOT_TOP = 3;
 
 function makeDraw(hover: { x: number | null }): DrawFn {
@@ -69,7 +69,7 @@ function makeDraw(hover: { x: number | null }): DrawFn {
     for (const v of rules) ctx.fillRect(0, Math.round(y(v)), w, 1);
     ctx.fillRect(0, Math.round(base), w, 1);
 
-    // Time along the bottom, in the track's own minutes and seconds.
+    // Time along the bottom, in the song's own minutes and seconds.
     ctx.font = WELL_FONT;
     ctx.textBaseline = 'alphabetic';
     ctx.textAlign = 'center';
@@ -169,17 +169,17 @@ function makeDraw(hover: { x: number | null }): DrawFn {
       const left = align === 'right' ? tx - tw : tx;
       ctx.globalAlpha = 0.78;
       ctx.fillStyle = pal.well;
-      ctx.fillRect(left - 2, baseline - 9, tw + 4, 12);
+      ctx.fillRect(left - 2, baseline - 11, tw + 4, 14);
       ctx.globalAlpha = 1;
       ctx.fillStyle = ink;
       ctx.fillText(text, tx, baseline);
     };
-    const figure = (v: number): string => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1));
+    const figure = (v: number): string => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1)).replace('-', '−');
     for (const v of rules) {
       const gy = Math.round(y(v));
-      if (gy > 12) plate(figure(v), 3, gy - 2, 'left', pal.spec);
+      if (gy > 14) plate(figure(v), 3, gy - 2, 'left', pal.spec);
     }
-    plate(target.toFixed(1), 3, ty - 2, 'left', pal.signal);
+    plate(figure(target), 3, ty - 2, 'left', pal.signal);
 
     // Where the export lands: a flag on the right edge.
     if (est && est.measured) {
@@ -195,17 +195,15 @@ function makeDraw(hover: { x: number | null }): DrawFn {
       // The figure gives way to the pointer's readout, which lands in the same corner.
       if (hover.x === null) {
         // Clear of the target's own line when the two coincide.
-        plate(`EXPORT ${est.lufs.toFixed(1)}`, w - 11, ey > 16 ? ey - 5 : ey + 12, 'right', ink);
+        plate(`Master ${figure(est.lufs)}`, w - 11, ey > 18 ? ey - 5 : ey + 14, 'right', ink);
       }
     }
 
     if (!played && !ghost && dur > 0) {
-      ctx.font = WELL_FONT;
-      trackText(ctx, 0.8);
+      ctx.font = `13px Archivo, sans-serif`;
       ctx.textAlign = 'center';
       ctx.fillStyle = pal.spec;
-      ctx.fillText('PLAY TO DRAW ITS LOUDNESS', w / 2, PLOT_TOP + plotH * 0.72);
-      trackText(ctx, 0);
+      ctx.fillText('Play the song to draw its loudness', w / 2, PLOT_TOP + plotH * 0.72);
     }
     ctx.textAlign = 'left';
 
@@ -218,7 +216,7 @@ function makeDraw(hover: { x: number | null }): DrawFn {
       ctx.globalAlpha = 1;
       const t = k0 + (hover.x / w) * span;
       const v = book.st[Math.max(0, Math.min(book.st.length - 1, Math.floor(t / HISTORY_STEP_SEC)))];
-      drawChip(ctx, [mmss(t), v > LUFS_FLOOR ? `S ${v.toFixed(1)} LUFS` : 'NOT PLAYED YET'], hover.x, w, pal.well, pal.text);
+      drawChip(ctx, [mmss(t), v > LUFS_FLOOR ? `${figure(v)} LUFS` : 'not played yet'], hover.x, w, pal.well, pal.text);
     }
   };
 }
@@ -251,7 +249,7 @@ export function LoudnessHistory({ labelledBy }: { labelledBy: string }) {
       }}
     >
       <canvas ref={canvasRef} role="img"
-        aria-label="Short-term loudness of what has been played, by position in the track, against the target. Click to play from there." />
+        aria-label="How loud what you played was, along the song, against the loudness it should land at. Click to play from there." />
     </div>
   );
 }

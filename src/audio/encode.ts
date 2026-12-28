@@ -97,7 +97,7 @@ export async function encodeAudio(
   // The PCM writers pack 16- and 24-bit samples, the float writer 32; any
   // other depth would produce headers that disagree with the data.
   if ((opts.format === 'wav' || opts.format === 'flac') && depth !== 16 && depth !== 24 && depth !== 32) {
-    throw new Error(`unsupported bit depth ${opts.bitDepth}`);
+    throw new Error(`${opts.bitDepth}-bit files can’t be made`);
   }
   const dither = opts.dither ?? 'tpdf';
   const t = opts.tags;

@@ -1,35 +1,27 @@
-// SIT IN's recorder, beside the waveform: the microphone, how loud it is,
-// the count-in, and REC. The recording itself is state/desk.ts.
+// The recorder of Vocals, drums, bass: the microphone, how loud it is, a count
+// before you come in, and Record. The recording itself is state/desk.ts.
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import { engine } from '../audio/engine';
-import { timecode } from '../lib/wave-math';
+import { mmss } from '../lib/tempo-text';
 import type { DeskState } from '../state/desk';
-import '../styles/desk.css';
+import { Tick } from './Choice';
+import { Icon } from './Icon';
 
 const FAULT: Record<NonNullable<DeskState['deskInputFault']>, string> = {
-  blocked: 'WINDOWS KEEPS THE MICROPHONE FROM DESKTOP APPS',
-  none: 'NO MICROPHONE FOUND · PLUG ONE IN',
-  busy: 'IT WON’T OPEN · ANOTHER APP MAY BE USING IT',
+  blocked: 'Windows keeps desktop apps from using the microphone.',
+  none: 'No microphone found. Plug one in and try again.',
+  busy: 'The microphone won’t open. Another app may be using it.',
 };
 
 export function DeskRecorder() {
   const roll = useStore((s) => s.deskRolling);
   const input = useStore((s) => s.deskInput);
-  const inputs = useStore((s) => s.deskInputs);
-  const opening = useStore((s) => s.deskInputOpening);
-  const fault = useStore((s) => s.deskInputFault);
   const countIn = useStore((s) => s.deskCountIn);
   const pulse = useStore((s) => !!s.tempo && s.tempo.bpm > 0);
-  const timed = useStore((s) => (s.deskInput ? s.deskTimings[s.deskInput.label] : undefined));
-  const recordTake = useStore((s) => s.recordTake);
-  const openMic = useStore((s) => s.openMic);
-  const closeMic = useStore((s) => s.closeMic);
   const refreshMics = useStore((s) => s.refreshMics);
-  const setCountIn = useStore((s) => s.setCountIn);
-  const checkTiming = useStore((s) => s.checkTiming);
   const { beat, sec } = useRoll(roll);
-  const bridge = (window as any).jmaster;
+  const st = () => useStore.getState();
 
   // One that is plugged in now is in the list now.
   useEffect(() => {
@@ -41,63 +33,84 @@ export function DeskRecorder() {
   }, [refreshMics]);
 
   const taking = roll?.kind === 'take', timing = roll?.kind === 'timing', counting = taking && beat >= 0;
-  const listed = input && !inputs.some((x) => x.id === input.id) ? [input, ...inputs] : inputs;
-
   return (
-    <div className="deskrec" role="group" aria-label="Recorder">
-      <button className={`rec ${taking ? 'on rolling' : ''} ${counting ? 'counting' : ''}`} aria-pressed={taking} disabled={timing}
-        title={taking ? 'Stop: what you sang or played is worked into the song · S or Space'
-          : `REC: ${countIn ? (pulse ? 'counts you in on the bar, then records' : 'rolls two seconds early, then records') : 'records at once'} over the song, from the playhead · a loop gives you a take for every lap · S`}
-        onClick={() => void recordTake()}>
+    <div className={`recorder ${roll ? 'rolling' : ''}`} role="group" aria-label="Recorder">
+      <button type="button" className={`btn btn-lg btn-secondary recbtn ${taking ? 'on' : ''} ${taking && !counting ? 'rolling' : ''}`} aria-pressed={taking} disabled={timing}
+        title={taking ? 'Stop · S or Space' : 'Records over the song from where the playhead stands. With a loop on, every round is a recording of its own · S'}
+        onClick={() => void st().recordTake()}>
         {counting && roll.counts.length > 0 ? (
           <span className="beats" aria-label={`Count ${beat}`}>
             {roll.counts.map((_, i) => <b key={i} className={i + 1 === beat ? 'now' : i + 1 < beat ? 'gone' : ''}>{i + 1}</b>)}
           </span>
         ) : (
-          <><span aria-hidden="true" />{timing ? 'SIX CLICKS…' : counting ? 'ROLLING…' : taking ? `RECORDING ${timecode(sec)}` : 'REC'}</>
+          <><Icon name={taking ? 'stop' : 'record'} size={18} />{timing ? 'Six clicks…' : counting ? 'Get ready…' : taking ? <>Stop<span className="num">{mmss(sec)}</span></> : 'Record'}</>
         )}
       </button>
-      <div className="recbody">
-        {input ? (
-          <>
-            <div className="microw">
-              <select className="micselect" aria-label="Microphone" value={input.id} disabled={!!roll || opening} title={input.label}
-                onChange={(e) => void openMic(e.target.value)}>
-                {listed.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
-              </select>
-              <button className="lanebtn off" disabled={!!roll} aria-label="Turn the microphone off" title="Turn the microphone off" onClick={closeMic}>✕</button>
-            </div>
-            <MicLevel />
-            <p className="spec rechint">HEADPHONES ON: WHAT THE SPEAKERS PLAY IS RECORDED TOO</p>
-          </>
-        ) : fault ? (
-          <>
-            <p className="spec rechint fault" role="alert">{FAULT[fault]}</p>
-            <div className="microw">
-              {fault === 'blocked' && bridge?.openMicSettings && (
-                <button className="btn btn-sm btn-secondary" title="Windows’ own page: microphone access for desktop apps" onClick={() => bridge.openMicSettings()}>SETTINGS…</button>
-              )}
-              <button className="btn btn-sm btn-secondary" disabled={opening} onClick={() => void openMic()}>TRY AGAIN</button>
-            </div>
-          </>
-        ) : (
-          <>
-            <button className="btn btn-sm btn-secondary micopen" disabled={opening}
-              title="Opens the microphone, so you can set its level. Nothing is recorded until you press REC, and nothing leaves this computer"
-              onClick={() => void openMic()}>{opening ? 'OPENING…' : 'MICROPHONE ON'}</button>
-            <p className="spec rechint">HEADPHONES ON: WHAT THE SPEAKERS PLAY IS RECORDED TOO</p>
-          </>
-        )}
-        <div className="microw recopts">
-          <button className={`btn btn-sm btn-toggle ${countIn ? 'on' : ''}`} aria-pressed={countIn} disabled={!!roll}
-            title={pulse ? 'Count-in: four clicks before you come in, on the song’s own beat · never recorded' : 'Count-in: this song has no steady pulse to count, so it rolls two seconds before you come in'}
-            onClick={() => setCountIn(!countIn)}><span className="lamp" aria-hidden="true" />COUNT-IN</button>
-          <button className={`btn btn-sm btn-toggle ${timed !== undefined ? 'on' : ''}`} disabled={!!roll}
-            title={`${timed !== undefined ? `Timing checked: ${Math.round(Math.abs(timed) * 1000)} ms made good. ` : ''}Hold an earpiece to the microphone and press: six clicks play, and what you record from then on lies exactly on the beat. Once for every microphone`}
-            onClick={() => void checkTiming()}><span className="lamp" aria-hidden="true" />TIMING</button>
-        </div>
+      <Microphone />
+      <div className="recopts">
+        <Tick label="Count me in" on={countIn} disabled={!!roll} onChange={(on) => st().setCountIn(on)}
+          title={pulse ? 'Four clicks on the song’s own beat before you come in. They are never recorded' : 'This song has no steady beat to count, so it plays two seconds before you come in'} />
+        {input && <Timing />}
       </div>
+      {!roll && <p className="note rechint">Wear headphones, or the song ends up in your recording.</p>}
     </div>
+  );
+}
+
+/** Off, on, or why it won't come on. */
+function Microphone() {
+  const roll = useStore((s) => s.deskRolling);
+  const input = useStore((s) => s.deskInput);
+  const inputs = useStore((s) => s.deskInputs);
+  const opening = useStore((s) => s.deskInputOpening);
+  const fault = useStore((s) => s.deskInputFault);
+  const st = () => useStore.getState();
+  const bridge = (window as any).jmaster;
+
+  if (input) {
+    const listed = !inputs.some((x) => x.id === input.id) ? [input, ...inputs] : inputs;
+    return (
+      <div className="mic">
+        <select aria-label="Microphone" value={input.id} disabled={!!roll || opening} title={input.label} onChange={(e) => void st().openMic(e.target.value)}>
+          {listed.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+        </select>
+        <button type="button" className="tool square" disabled={!!roll} aria-label="Turn the microphone off" title="Turn the microphone off" onClick={() => st().closeMic()}>
+          <Icon name="close" size={16} />
+        </button>
+        <MicLevel />
+      </div>
+    );
+  }
+  if (fault) {
+    return (
+      <div className="mic">
+        <p className="note warn" role="alert">{FAULT[fault]}</p>
+        {fault === 'blocked' && bridge?.openMicSettings && (
+          <button type="button" className="btn btn-secondary" title="Opens the page in Windows where you can allow it" onClick={() => bridge.openMicSettings()}>Open Windows settings</button>
+        )}
+        <button type="button" className="btn btn-secondary" disabled={opening} onClick={() => void st().openMic()}>Try again</button>
+      </div>
+    );
+  }
+  return (
+    <div className="mic">
+      <button type="button" className="btn btn-secondary" disabled={opening} onClick={() => void st().openMic()}
+        title="To choose one and see how loud it is. Nothing is recorded until you press Record, and nothing leaves this computer">
+        <Icon name="mic" size={18} />{opening ? 'Opening it…' : 'Set up the microphone'}
+      </button>
+    </div>
+  );
+}
+
+/** How late this computer hears its own clicks: once known, every recording lies on the beat. */
+function Timing() {
+  const busy = useStore((s) => s.deskRolling !== null);
+  const timed = useStore((s) => (s.deskInput ? s.deskTimings[s.deskInput.label] : undefined));
+  return (
+    <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void useStore.getState().checkTiming()}
+      title={`Hold an earpiece to the microphone and press. Six clicks play, and from then on your recordings lie exactly on the beat. Once for every microphone${timed !== undefined ? ` · ${Math.round(Math.abs(timed) * 1000)} ms made up for now` : ''}`}>
+      {timed !== undefined && <Icon name="check" size={18} />}{timed !== undefined ? 'Timing checked' : 'Check the timing'}
+    </button>
   );
 }
 
@@ -137,7 +150,7 @@ function MicLevel() {
       last = now;
       if (db >= top || now - topAt > 1500) { top = db; topAt = now; }
       if (bar.current) bar.current.style.transform = `scaleX(${((Math.min(0, shown) - FLOOR_DB) / -FLOOR_DB).toFixed(3)})`;
-      const next = top <= FLOOR_DB ? 'SILENT' : `${top < -0.05 ? '−' : ''}${Math.abs(top).toFixed(0)} dB`;
+      const next = top <= FLOOR_DB ? 'silent' : `${top < -0.05 ? '−' : ''}${Math.abs(top).toFixed(0)} dB`;
       if (next !== said && text.current) { said = next; text.current.textContent = next; }
       box.current?.classList.toggle('hot', top > -6 && top <= -0.5);
       box.current?.classList.toggle('over', top > -0.5);
@@ -146,9 +159,9 @@ function MicLevel() {
     return () => cancelAnimationFrame(raf);
   }, []);
   return (
-    <div className="miclevel" ref={box} title="How loud the microphone comes in · its loudest moments belong between −18 and −6 dB. Set it at the microphone or the interface, not here">
+    <div className="miclevel" ref={box} title="How loud you come in. Your loudest moments belong between the two marks. Turn it up or down at the microphone itself">
       <span className="miclane"><span className="micbar" ref={bar} /><i style={{ left: '70%' }} /><i style={{ left: '90%' }} /></span>
-      <span className="micdb" ref={text} />
+      <span className="micdb num" ref={text} />
     </div>
   );
 }

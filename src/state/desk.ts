@@ -1,4 +1,4 @@
-// SIT IN: the song's stems as faders, and what you sing or play over it.
+// The desk: the song's stems as faders, and what you sing or play over it.
 //
 // The faders are the track's own corrections: the console keeps them, and
 // undoes them. What they move is here: the stems that were read, the takes
@@ -26,8 +26,6 @@ import type { JMasterState } from './store';
 export type DeskFile = File | { name: string; path: string };
 
 export interface DeskState {
-  /** SIT IN: the strip under the waveform. */
-  deskOpen: boolean;
   deskStems: DeskStem[];
   deskTakes: DeskTake[];
   /** Lanes heard on their own: a way of listening, never in a master. */
@@ -47,13 +45,14 @@ export interface DeskState {
   deskInputFault: 'blocked' | 'none' | 'busy' | null;
   /** The one that was chosen (kept between sessions). */
   deskMic: InputDevice | null;
-  /** What the TIMING check found each one's figures to be wrong by, s, by its name (kept between sessions). */
+  /** What the timing check found each one's figures to be wrong by, s, by its name (kept between sessions). */
   deskTimings: Readonly<Record<string, number>>;
   deskCountIn: boolean;
-  /** The tape runs: for a take (you come in at `fromSec`), or for the TIMING check. */
+  /** The tape runs: for a take (you come in at `fromSec`), or for the timing check. */
   deskRolling: { kind: 'take' | 'timing'; fromSec: number; /** The beats counted before that, s. */ counts: number[] } | null;
 
-  openDesk(open: boolean): void;
+  /** Its tab is left: nothing listens, and nothing is left out, out of sight. */
+  leaveDesk(): void;
   /** Lays files over the song: its stems (a ZIP of them too), a take of J-Master's own, or any one sound on top. */
   addToDesk(files?: DeskFile[]): Promise<void>;
   /** Takes a stem or a take off again. */
@@ -84,7 +83,7 @@ export interface DeskKit {
   amend(change: (faders: Faders) => Faders): void;
   /** The console as it stands goes to the audio. */
   push(): void;
-  /** What is running that a recording would get in the way of (THE EXPORT). */
+  /** What is running that a recording would get in the way of ("The export is still running"). */
   busy(s: JMasterState): string | null;
   /** Whatever else sounds, or writes down what the knobs do, ends. */
   hush(): void;
@@ -104,7 +103,8 @@ const isSilent = (l: Float32Array, r: Float32Array): boolean => {
   for (const x of [l, r]) for (let i = 0; i < x.length; i++) if (Math.abs(x[i]) > SILENT) return false;
   return true;
 };
-const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 'S'}`;
+export const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
+const were = (n: number): string => (n === 1 ? 'was' : 'were');
 const omit = <T,>(o: Readonly<Record<string, T>>, id: string): Record<string, T> => {
   const { [id]: _gone, ...rest } = o;
   return rest;
@@ -112,22 +112,22 @@ const omit = <T,>(o: Readonly<Record<string, T>>, id: string): Record<string, T>
 const bridge = (): any => (window as any).jmaster;
 /** What a file is called, wherever it is kept. */
 const calledIn = (x: { path: string | null; file?: string; entry?: string }): string => baseName(x.entry ?? x.path ?? x.file ?? '').toLowerCase();
-const listed = (names: string[]): string => (names.length < 2 ? names.join() : `${names.slice(0, -1).join(', ')} AND ${names.at(-1)}`);
+/** "Drums", "Drums and Bass", "Drums, Bass and Vocals". */
+export const listed = (names: string[]): string => (names.length < 2 ? names.join() : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
 /** Lanes a project came back without: their files are gone, or hold another sound by now. */
 function lostWords(lanes: readonly { name: string }[], other: boolean): string {
-  const one = lanes.length === 1, those = lanes.length > 3 ? `${lanes.length} STEMS AND TAKES` : listed(lanes.map((x) => x.name));
-  return [
-    other ? `ANOTHER SOUND IS WHERE ${those} ${one ? 'WAS' : 'WERE'}` : `${those} NOT FOUND WHERE ${one ? 'IT WAS' : 'THEY WERE'}`,
-    `${one ? 'ITS FADER MOVES' : 'THEIR FADERS MOVE'} NOTHING UNTIL YOU ADD THE ${one ? 'FILE' : 'FILES'} ${!other ? 'AGAIN' : one ? 'IT WAS' : 'THEY WERE'}`,
-  ].join(' · ');
+  const one = lanes.length === 1, those = lanes.length > 3 ? `${lanes.length} stems and recordings` : listed(lanes.map((x) => x.name));
+  return other
+    ? `${one ? 'The file' : 'The files'} of ${those} ${one ? 'holds another sound' : 'hold other sounds'} now. Add the right ${one ? 'file to use it' : 'files to use them'} again.`
+    : `Not found: ${those}. Add the ${one ? 'file' : 'files'} again to use ${one ? 'it' : 'them'}.`;
 }
 
 /** Something on the desk is still on its way: a master made now would go out without it, or with it as it was. */
 export function deskWaits(s: DeskState): string | null {
-  if (s.deskRolling) return s.deskRolling.kind === 'take' ? 'THE RECORDING IS STILL RUNNING' : 'THE TIMING CHECK IS STILL RUNNING';
-  if (s.deskReading) return 'WHAT GOES OVER THE SONG IS STILL BEING READ';
+  if (s.deskRolling) return s.deskRolling.kind === 'take' ? 'The recording is still running' : 'The timing check is still running';
+  if (s.deskReading) return 'The stems and recordings are still being read';
   const take = s.deskTakes.find((t) => t.status === 'sitting' || t.working);
-  return take ? `${take.name} IS STILL BEING WORKED IN` : null;
+  return take ? `${take.name} is still being worked into the song` : null;
 }
 
 /** Anything of the song's own lies over it, or is about to. */
@@ -220,7 +220,7 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
           });
         } catch {
           if (raws.get(t.id) !== raw) continue;
-          get().pushToast(`${t.name} COULDN'T BE WORKED IN · IT PLAYS AS IT WAS RECORDED`, 'warn');
+          get().pushToast(`${t.name} couldn’t be worked into the song. It plays as it was recorded.`, 'warn');
           got = { layer: raw, wave: laneWave(raw) };
         }
         // Taken off, or another song loaded, meanwhile.
@@ -274,12 +274,12 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
 
   /** Why nothing can be laid over the song now; null when it can. */
   function refused(s: JMasterState, what: string): string | null {
-    if (!s.loaded || !s.source) return 'LOAD THE SONG FIRST · ITS STEMS AND TAKES GO OVER IT';
-    if (s.loading) return 'THE SONG IS STILL LOADING';
-    if (s.repairing) return `THE DRIFT REPAIR IS STILL RUNNING · ${what} WHEN IT LANDS`;
-    if (s.driftRepair) return 'STEMS AND TAKES GO OVER THE FILE ITSELF · TAKE THE DRIFT REPAIR OFF, OR SAVE IT AS A WAV AND OPEN THAT';
+    if (!s.loaded || !s.source) return 'Open the song first. Its stems and recordings go over it.';
+    if (s.loading) return 'The song is still loading. Try again in a moment.';
+    if (s.repairing) return `The tempo is still being steadied. ${what} when it is done.`;
+    if (s.driftRepair) return 'Stems and recordings go over the song as it came, not over one with a steadied tempo. Undo that under Problems, or save it as a WAV there and open that.';
     const busy = kit.busy(s);
-    return busy ? `${busy} IS STILL RUNNING · ${what} WHEN IT LANDS` : null;
+    return busy ? `${busy}. ${what} when it is done.` : null;
   }
 
   /** A run is about to read what lies over the song: nothing of it changes until it has. (The faders were read when it began.) */
@@ -287,58 +287,49 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
     const busy = kit.busy(s);
     if (!busy) return false;
     // (Said once, not at every step of a drag.)
-    const why = `${busy} IS STILL RUNNING · CHANGE IT WHEN IT LANDS`;
+    const why = `${busy}. Change this when it is done.`;
     if (!s.toasts.some((t) => t.text === why)) s.pushToast(why, 'warn');
     return true;
   }
 
   const slice: DeskState = {
     ...EMPTY_DESK,
-    deskOpen: false,
     deskInput: null, deskInputs: [], deskInputOpening: false, deskInputFault: null,
     deskMic: null, deskTimings: {}, deskCountIn: true,
 
-    openDesk(open) {
-      if (open === get().deskOpen) return;
-      if (open) {
-        // One strip at a time under the waveform.
-        get().openRide(false);
-        set({ deskOpen: true });
-        return;
-      }
-      // Nothing listens, and nothing is left out, out of sight.
+    leaveDesk() {
       get().closeMic();
-      const solo = get().deskSolo.length > 0;
-      set({ deskOpen: false, deskSolo: [] });
-      if (solo) kit.push();
+      if (get().deskSolo.length === 0) return;
+      set({ deskSolo: [] });
+      kit.push();
     },
 
     async addToDesk(files) {
-      const why = refused(get(), 'ADD THEM') ?? (get().deskReading ? 'STILL READING THE LAST ONES · ADD THESE WHEN THEY ARE IN' : null);
+      const why = refused(get(), 'Add them') ?? (get().deskReading ? 'The last files are still being read. Add these when they are in.' : null);
       if (why) { get().pushToast(why, 'warn'); return; }
       const source = get().source!;
       if (!files) {
         try {
           files = (await bridge()?.pickFiles?.('stems')) ?? undefined;
         } catch (err) {
-          get().pushToast(`CAN'T ADD THEM · ${fileErrorText(err)}`, 'fault');
+          get().pushToast(`Can’t add them: ${fileErrorText(err)}.`, 'fault');
           return;
         }
         // (Something else may have begun behind the dialog.)
-        if (!files || get().source !== source || refused(get(), 'ADD THEM') || get().deskReading) return;
+        if (!files || get().source !== source || refused(get(), 'Add them') || get().deskReading) return;
       }
       if (files.length === 0) return;
       const mine = ++run;
       const current = () => mine === run && get().source === source;
       const notes: string[] = [];
       const unread: string[] = [];
-      get().openDesk(true);
+      get().go('parts');
       set({ deskReading: { done: 0, total: files.length, name: files[0].name } });
       try {
         // What there is, and what of it is here already.
         const found: Found[] = [];
         for (const f of files) {
-          try { found.push(...await soundsIn(f)); } catch (err) { unread.push(`${f.name.toUpperCase()} · ${fileErrorText(err)}`); }
+          try { found.push(...await soundsIn(f)); } catch (err) { unread.push(`${f.name}: ${fileErrorText(err)}`); }
           if (!current()) return;
         }
         const keyOf = (x: { file: string; path: string | null; entry?: string }) => `${x.path ?? x.file}|${x.entry ?? ''}`;
@@ -352,7 +343,7 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
         const lostTakes = () => get().deskTakes.filter((t) => t.status === 'missing');
         const lostStems = () => get().deskStems.filter((y) => y.missing && !back.some((z) => z.id === y.id));
         const full = () => get().deskStems.length + lanes.length >= MAX_STEMS;
-        let bytes = laid(), silent = 0, over = 0, takes = 0, here = found.length - fresh.length;
+        let bytes = laid(), silent = 0, over = 0, here = found.length - fresh.length;
         for (let i = 0; i < fresh.length; i++) {
           const x = fresh[i];
           set({ deskReading: { done: i, total: fresh.length, name: baseName(x.name) } });
@@ -369,7 +360,7 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
             sound = await engine.decodeOnly(data);
           } catch (err) {
             if (!current()) return;
-            unread.push(`${baseName(x.name).toUpperCase()} · ${fileErrorText(err)}`);
+            unread.push(`${baseName(x.name)}: ${fileErrorText(err)}`);
             continue;
           }
           if (!current()) return;
@@ -391,9 +382,8 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
             // One of ours comes home: it says itself where it goes. One that is there already isn't laid over itself.
             const at = Math.round((place.at * fs()) / place.sampleRate);
             if (get().deskTakes.some((t) => Math.abs(t.at - at) < 2 && isTake(t, layer, mark))) { here++; continue; }
-            addTake({ name: `TAKE ${nextTakeNumber(get().deskTakes)}`, path: x.entry ? null : x.path, recorded: true, at }, layer);
+            addTake({ name: `Recording ${nextTakeNumber(get().deskTakes)}`, path: x.entry ? null : x.path, recorded: true, at }, layer);
             bytes += bytesOf(layer);
-            takes++;
             continue;
           }
           const same = lostStems().filter((y) => isStem(y, layer, mark));
@@ -411,9 +401,10 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
           layers.push(layer);
           lanes.push({ id, name: names[i].name, kind: names[i].kind, file: x.file, path: x.path, ...(x.entry ? { entry: x.entry } : {}) });
         }
-        if (here > 0) notes.push(`${here} ${here === 1 ? 'WAS' : 'WERE'} HERE ALREADY`);
-        if (silent > 0) notes.push(`${silent} WITH NOTHING ON ${silent === 1 ? 'IT' : 'THEM'} LEFT OUT`);
-        if (over > 0) notes.push(`${over} LEFT OUT, THE DESK HOLDS ${MAX_STEMS}`);
+        const noRoom = (n: number) => `${plural(n, 'file')} ${were(n)} left out: there is room for ${MAX_STEMS} stems.`;
+        if (here > 0) notes.push(`${plural(here, 'file')} ${were(here)} here already.`);
+        if (silent > 0) notes.push(`${plural(silent, 'silent file')} ${were(silent)} left out.`);
+        if (over > 0) notes.push(noRoom(over));
 
         if (back.length > 0) {
           // They lie where they lay: the master is again what it was, to the sample.
@@ -423,7 +414,7 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
           if (back.some(isApart)) kit.amend((f) => withFader(f, REST, { mute: true }));
         }
         if (home.length > 0) {
-          get().pushToast(`${home.length > 3 ? plural(home.length, 'FILE') : listed(home)} BACK ON ${home.length === 1 ? 'ITS LANE' : 'THEIR LANES'}`, 'run');
+          get().pushToast(`Found again: ${home.length > 3 ? plural(home.length, 'file') : listed(home)}`, 'run');
         }
 
         // A mix without the voice holds what its own parts hold: once is enough.
@@ -431,11 +422,11 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
         for (let i = lanes.length - 1; i >= 0; i--) {
           if (lanes[i].kind !== 'instrumental' || parts < 2) continue;
           lanes.splice(i, 1); layers.splice(i, 1);
-          notes.push('THE INSTRUMENTAL LEFT OUT, ITS PARTS ARE HERE');
+          notes.push('The instrumental was left out, because its parts are here.');
         }
 
         if (lanes.length > 0) {
-          set({ deskReading: { done: fresh.length, total: fresh.length, name: 'LAYING THEM OVER THE SONG' } });
+          set({ deskReading: { done: fresh.length, total: fresh.length, name: 'Laying them over the song' } });
           const { fit, waves } = await engine.fitStems(layers);
           if (!current()) return;
           const at = (keep: (i: number) => boolean) => lanes.map((_, i) => i).filter(keep);
@@ -445,37 +436,36 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
             layStems(which.map((i) => ({ ...as(lanes[i]), laid: { ...fit.laid[i], length: layers[i].l.length, mark: soundMark(layers[i]) } })),
               which.map((i) => fit.layers[i]), which.map((i) => waves[i]));
 
-          if (whole.length > 0) notes.push(lanes.length === 1 ? 'THAT IS THE SONG ITSELF · NOTHING ADDED' : 'THE WHOLE SONG LEFT OUT');
+          if (whole.length > 0) notes.push(lanes.length === 1 ? 'That is the song itself, so nothing was added.' : 'The whole song was left out.');
           if (inIt.length > 0 && get().deskStems.length >= MAX_STEMS) {
             // It was let in to see whether it goes on top: it is one more stem.
-            notes.push(`${inIt.length} LEFT OUT, THE DESK HOLDS ${MAX_STEMS}`);
+            notes.push(noRoom(inIt.length));
           } else if (inIt.length > 0) {
             lay(inIt);
-            if (not.length > 0) notes.push(`${not.length} NOT IN THIS SONG LEFT OUT`);
-            get().pushToast([`${plural(inIt.length, 'STEM')} LAID OVER THE SONG · REST IS WHAT THEY LEAVE OUT`, ...notes.splice(0)].join(' · '), 'run');
+            if (not.length > 0) notes.push(`${plural(not.length, 'file')} ${were(not.length)} left out: ${not.length === 1 ? 'it isn’t' : 'they aren’t'} in this song.`);
           } else if (fresh.length === 1 && not.length > 0) {
             // One sound that isn't in the song goes on top of it: from the top when it is as long as the song, else from the playhead.
             const lane = lanes[0], long = layers[0].l.length > 0.9 * source.durationSec * fs();
             const from = long ? 0 : Math.round(get().playheadSec * fs());
             addTake({ name: lane.name, path: lane.entry ? null : lane.path, recorded: false, at: from }, layers[0], { raw: true });
-            get().pushToast(`${lane.name} LAID ON TOP, FROM ${long ? 'THE TOP' : 'THE PLAYHEAD'} · IT ISN'T IN THIS SONG`, 'run');
+            get().pushToast(`${lane.name} isn’t in this song, so it was laid on top, from ${long ? 'the start' : 'where the song stands now'}.`, 'run');
           } else if (not.length > 1 && fit.alike > 0.5 && not.filter((i) => isPartName(lanes[i].name)).length > 1 && get().deskStems.length === 0) {
             // The song made again, part by part: its parts can't be turned down in the file, but they can play in its place.
             kit.amend((f) => withFader(f, REST, { mute: true }));
             lay(not, (lane) => ({ ...lane, id: lane.id.replace(STEM, APART) }));
-            get().pushToast(`THESE ${not.length} STEMS ARE ANOTHER RENDER OF THE SONG, NOT CUT FROM THIS FILE · THEY PLAY IN ITS PLACE`, 'warn');
+            get().pushToast(`These ${not.length} stems are from another version of the song. They play instead of the file you opened.`, 'warn');
           } else if (not.length > 0) {
-            get().pushToast(`NOT STEMS OF THIS SONG · NOTHING ADDED${not.length > 1 ? ' · DROP ONE BY ITSELF TO LAY IT ON TOP' : ''}`, 'warn');
+            get().pushToast(not.length > 1 ? 'These aren’t stems of this song, so nothing was added. Drop one by itself to lay it on top.'
+              : 'That isn’t a stem of this song, so nothing was added.', 'warn');
           }
         }
-        if (takes > 0) get().pushToast(`${plural(takes, 'TAKE')} BACK WHERE ${takes === 1 ? 'IT WAS' : 'THEY WERE'} RECORDED`, 'run');
-        if (notes.length > 0) get().pushToast(notes.join(' · '), 'info');
-        if (found.length === 0 && unread.length === 0) get().pushToast('NO AUDIO IN THERE', 'warn');
-        for (const u of unread.slice(0, 2)) get().pushToast(`CAN'T READ ${u}`, 'fault');
+        if (notes.length > 0) get().pushToast(notes.join(' '), 'info');
+        if (found.length === 0 && unread.length === 0) get().pushToast('There is no audio in there.', 'warn');
+        for (const u of unread.slice(0, 2)) get().pushToast(`Can’t read ${u}.`, 'fault');
         kit.push();
         await drawRest(current);
       } catch (err) {
-        if (current()) get().pushToast(`CAN'T LAY THEM OVER THE SONG · ${fileErrorText(err)}`, 'fault');
+        if (current()) get().pushToast(`Can’t lay them over the song: ${fileErrorText(err)}.`, 'fault');
       } finally {
         if (mine === run) set({ deskReading: null });
       }
@@ -489,7 +479,7 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
       sat.delete(id);
       engine.dropLayer(id);
       const deskStems = s.deskStems.filter((x) => x.id !== id), deskTakes = s.deskTakes.filter((x) => x.id !== id);
-      // With the last stem REST is the song again, and stands where the song stood.
+      // With the last stem the rest is the song again, and stands where the song stood.
       const reset = deskStems.length === 0 ? !!stem || deskTakes.length === 0 : songReplaced(s.deskStems) && !songReplaced(deskStems);
       kit.amend((f) => (reset ? omit(omit(f, id), REST) : omit(f, id)));
       set({ deskStems, deskTakes, deskSolo: s.deskSolo.filter((x) => x !== id), deskWaves: omit(s.deskWaves, id) });
@@ -497,9 +487,6 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
       if (stem) {
         const source = s.source;
         void drawRest(() => get().source === source);
-        get().pushToast(`${stem.name} OFF THE DESK${isApart(stem) || stem.missing || deskStems.length === 0 ? '' : ' · IT IS PART OF REST AGAIN'}`, 'info');
-      } else {
-        get().pushToast(`${take!.name} OFF THE SONG${take!.path ? ' · ITS FILE STAYS WHERE IT IS' : ''}`, 'info');
       }
     },
 
@@ -514,7 +501,6 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
       kit.push();
       const source = s.source;
       void drawRest(() => get().source === source);
-      get().pushToast('STEMS OFF THE DESK · THE FILE PLAYS AGAIN', 'info');
     },
 
     setFader(id, patch) {
@@ -530,7 +516,7 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
     toggleSolo(id) {
       const s = get();
       const deskSolo = s.deskSolo.includes(id) ? s.deskSolo.filter((x) => x !== id) : [...s.deskSolo, id];
-      // REF and HEAR IT are heard alone too: the last one asked for is.
+      // Before, and what the shimmer removal takes, are heard alone too: the last one asked for is.
       set({ deskSolo, ...(deskSolo.length > 0 ? { bypass: false, shimmerSolo: false } : {}) });
       kit.push();
     },
@@ -551,7 +537,7 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
       const lost = () => {
         if (get().deskRolling) engine.pause();
         set({ deskInput: null, deskInputFault: 'none' });
-        get().pushToast('THE MICROPHONE IS GONE · PLUG IT IN AGAIN, OR CHOOSE ANOTHER', 'fault');
+        get().pushToast('The microphone is gone. Plug it in again, or choose another.', 'fault');
         void get().refreshMics();
       };
       try {
@@ -573,8 +559,8 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
         if (mine !== micAsked) return false;
         const fault = inputProblem(err);
         set({ deskInput: null, deskInputOpening: false, deskInputFault: fault });
-        get().pushToast(fault === 'blocked' ? 'WINDOWS KEEPS THE MICROPHONE FROM DESKTOP APPS · ALLOW IT IN ITS PRIVACY SETTINGS'
-          : fault === 'none' ? 'NO MICROPHONE FOUND · PLUG ONE IN' : 'THE MICROPHONE WON\'T OPEN · ANOTHER APP MAY BE USING IT', 'fault');
+        get().pushToast(fault === 'blocked' ? 'Windows keeps desktop apps from using the microphone. Allow it in its privacy settings.'
+          : fault === 'none' ? 'No microphone was found. Plug one in.' : 'The microphone won’t open. Another program may be using it.', 'fault');
         return false;
       }
     },
@@ -600,15 +586,15 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
     async recordTake() {
       // The key that starts it ends it.
       if (get().deskRolling) { if (get().deskRolling!.kind === 'take') engine.pause(); return; }
-      const why = refused(get(), 'RECORD');
+      const why = refused(get(), 'Record');
       if (why) { get().pushToast(why, 'warn'); return; }
       const source = get().source!;
-      get().openDesk(true);
+      get().go('parts');
       kit.hush();
       if (!get().deskInput && !(await get().openMic())) return;
       const s = get();
       // Windows may have asked first: what was true then may not be now.
-      if (s.source !== source || s.deskRolling || !s.deskInput || refused(s, 'RECORD')) return;
+      if (s.source !== source || s.deskRolling || !s.deskInput || refused(s, 'Record')) return;
       const rate = fs();
       const [k0, k1] = keptRange({ trimStartSec: s.trimStartSec, trimEndSec: s.trimEndSec, songLengthSec: source.durationSec });
       let sec = s.playheadSec >= k1 - LEAST_TAKE_SEC ? k0 : Math.max(k0, s.playheadSec);
@@ -622,7 +608,7 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
       if (closing) get().closeMic();
       if (get().source !== source) return;
       get().seekSec(Math.max(k0, from / rate));
-      if (!tape) { get().pushToast('THE MICROPHONE WASN\'T OPEN · NOTHING RECORDED', 'fault'); return; }
+      if (!tape) { get().pushToast('The microphone wasn’t open, so nothing was recorded.', 'fault'); return; }
 
       // From a beat before you came in: a pick-up belongs to what follows it.
       const early = counts.length > 1 ? counts[1] - counts[0] : 0.25 * rate;
@@ -632,12 +618,12 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
         return isSilent(l, r) ? [] : [{ at: c.at, ...oneSound(l, r) }];
       });
       if (laps.length === 0) {
-        get().pushToast(cuts.length === 0 ? 'TOO SHORT · NOTHING KEPT' : `NOTHING CAME IN AT ${label.toUpperCase()} · NOTHING KEPT`, 'warn');
+        get().pushToast(cuts.length === 0 ? 'That was too short, so nothing was kept.' : `Nothing came in from ${label}, so nothing was kept. Check that it is on.`, 'warn');
         return;
       }
       const song = source.name.replace(/\.[^.]+$/, '');
       const kept = laps.map((lap, i) => {
-        const name = `TAKE ${nextTakeNumber(get().deskTakes)}`;
+        const name = `Recording ${nextTakeNumber(get().deskTakes)}`;
         // A lap each: the last is the one that counts, the others wait.
         const id = addTake({ name, path: null, recorded: true, at: lap.at }, engine.pack('', lap.l, lap.r), i < laps.length - 1 ? { mute: true } : {});
         return { id, name, lap };
@@ -651,24 +637,25 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
       for (const { id, name, lap } of kept) {
         try {
           const saved: string | null = await bridge()?.saveTake?.(
-            `${song} - ${name[0]}${name.slice(1).toLowerCase()}.wav`, encodeTake(lap.l, lap.r, rate, lap.at, `${name} over ${song}`)) ?? null;
+            `${song} - ${name}.wav`, encodeTake(lap.l, lap.r, rate, lap.at, `${name} over ${song}`)) ?? null;
           if (saved) { dir = folderOf(saved); if (get().source === source) patchTake(id, { path: saved }); }
         } catch (err) { failed = fileErrorText(err); }
       }
-      const said = kept.length === 1 ? `${kept[0].name} IS IN` : `${kept.length} TAKES, THE LAST ONE IS IN`;
-      if (failed) get().pushToast(`${said} · COULDN'T SAVE ${kept.length === 1 ? 'IT' : 'THEM'} · ${failed}`, 'fault');
-      else get().pushToast(dir ? `${said} · SAVED IN ${baseName(dir).toUpperCase()}` : said, 'run');
+      const said = kept.length === 1 ? `${kept[0].name} is in the song.` : `${kept.length} recordings made. The last one is in the song.`;
+      const they = kept.length === 1 ? 'It' : 'They';
+      if (failed) get().pushToast(`${said} ${they} couldn’t be saved: ${failed}.`, 'fault');
+      else get().pushToast(dir ? `${said} ${they} ${were(kept.length)} saved in ${baseName(dir)}.` : said, 'run');
     },
 
     async checkTiming() {
       if (get().deskRolling) return;
-      const why = refused(get(), 'CHECK');
+      const why = refused(get(), 'Check the timing');
       if (why) { get().pushToast(why, 'warn'); return; }
       const source = get().source!;
       kit.hush();
       if (!get().deskInput && !(await get().openMic())) return;
       const s = get();
-      if (s.source !== source || s.deskRolling || !s.deskInput || refused(s, 'CHECK')) return;
+      if (s.source !== source || s.deskRolling || !s.deskInput || refused(s, 'Check the timing')) return;
       const { label } = s.deskInput, was = s.playheadSec;
       set({ deskRolling: { kind: 'timing', fromSec: 0, counts: [] }, playing: false });
       const off = await engine.checkTiming().catch(() => null);
@@ -677,11 +664,11 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
       if (get().source !== source) return;
       get().seekSec(was);
       if (off === null) {
-        get().pushToast('THE CLICKS WEREN\'T HEARD · HOLD THE MICROPHONE TO AN EARPIECE AND CHECK AGAIN', 'warn');
+        get().pushToast('The clicks weren’t heard. Hold the microphone to an earpiece and check again.', 'warn');
         return;
       }
       set((st) => ({ deskTimings: { ...st.deskTimings, [label]: off } }));
-      get().pushToast(`TIMING SET · ${label.toUpperCase()} WAS ${Math.abs(Math.round(off * 1000))} ms ${off < 0 ? 'EARLIER' : 'LATER'} THAN IT SAYS`, 'run');
+      get().pushToast(`Timing set. ${label} is ${Math.abs(Math.round(off * 1000))} ms ${off < 0 ? 'earlier' : 'later'} than it says.`, 'run');
     },
   };
 
@@ -725,7 +712,7 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
       const source = get().source;
       if (!source) return;
       if (saved.songLength > 0 && Math.abs(source.durationSec * fs() - saved.songLength) > 0.01 * fs()) {
-        get().pushToast('THE SONG\'S FILE CHANGED · ITS STEMS AND TAKES WERE LEFT OUT', 'warn');
+        get().pushToast('The song’s file has changed, so its stems and recordings were left out.', 'warn');
         return;
       }
       const mine = ++run;
@@ -791,7 +778,7 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
         }
         coming = null;
         const lost = [...get().deskStems.filter((x) => x.missing), ...get().deskTakes.filter((x) => x.status === 'missing')];
-        if (lost.length > 0) get().openDesk(true);
+        if (lost.length > 0) get().go('parts');
         for (const changed of [false, true]) {
           const those = lost.filter((x) => other.has(x.id) === changed);
           if (those.length > 0) get().pushToast(lostWords(those, changed), 'fault');
@@ -799,7 +786,7 @@ export function createDesk(set: Setter, get: Getter, kit: DeskKit) {
         kit.push();
         await drawRest(current);
       } catch (err) {
-        if (current()) get().pushToast(`THE STEMS COULDN'T BE LAID OVER THE SONG · ${fileErrorText(err)}`, 'fault');
+        if (current()) get().pushToast(`Can’t lay the stems over the song: ${fileErrorText(err)}.`, 'fault');
       } finally {
         if (mine === run) { coming = null; set({ deskReading: null }); }
       }

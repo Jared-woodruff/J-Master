@@ -107,7 +107,7 @@ test('chain: flat settings pass the signal untouched (HPF aside)', () => {
   close(toneDb(out.l, 1000, FS, FS / 2, tone.length), -12, 0.01, '1 kHz');
 });
 
-test('CHARACTER: adds colour, not level, and stays flat to 15 kHz', () => {
+test('Character: adds colour, not level, and stays flat to 15 kHz', () => {
   for (const drive of [0.3, 1]) {
     for (const f of [100, 1000, 10000, 15000]) {
       const sat = new Saturator(FS);
@@ -120,7 +120,7 @@ test('CHARACTER: adds colour, not level, and stays flat to 15 kHz', () => {
   }
 });
 
-test('STEM LANES: unity trims change nothing, and each lane moves its band', () => {
+test('bass, drums, vocals: unity trims change nothing, and each lane moves its band', () => {
   const s = song(4);
   const lanes = new StemLanes(FS);
   lanes.setTrims(0, 0, 0, 0);
@@ -144,7 +144,7 @@ test('STEM LANES: unity trims change nothing, and each lane moves its band', () 
   close(probe(60, [0, 0, 3, 0]), 0, 0.3, 'vocal lane leaves the bass');
 });
 
-test('STEM LANES: a trim never moves a band the other way', () => {
+test('bass, drums, vocals: a trim never moves a band the other way', () => {
   // A parallel band added back out of phase carves a notch beside the
   // boost: every frequency must move with the trim, or not at all.
   const freqs = [20, 30, 50, 80, 100, 120, 150, 200, 250, 400, 700, 1000, 2000, 3500, 5000, 8000, 10000, 16000];
@@ -167,7 +167,7 @@ test('STEM LANES: a trim never moves a band the other way', () => {
   }
 });
 
-test('WIDTH: mono stays mono, bass mono empties the side below 140 Hz', () => {
+test('Width: mono stays mono, bass mono empties the side below 140 Hz', () => {
   const w = new StereoWidth(FS);
   w.setWidth(1.5);
   const m = sine(440, 0.5, FS, -12);
@@ -186,16 +186,16 @@ test('WIDTH: mono stays mono, bass mono empties the side below 140 Hz', () => {
   assert.ok(rmsDb(side, FS, side.length) < -45, `side at 60 Hz: ${rmsDb(side, FS, side.length).toFixed(1)} dB`);
 });
 
-test('BALANCE: a track that leans ends up centred, whatever BASS MONO and WIDTH are doing', () => {
-  // The whole image 3 dB to the left, as the IMAGE LEAN fix meets it.
+test('balance: a track that leans ends up centred, with the bass in the centre or not, at any Width', () => {
+  // The whole image 3 dB to the left, as the fix for a louder side meets it.
   const s = song(6);
   const [gl, gr] = [dbToLin(-9 + 1.5), dbToLin(-9 - 1.5)];
   for (let i = 0; i < s.l.length; i++) { s.l[i] *= gl; s.r[i] *= gr; }
   const lean = rmsDb(s.l) - rmsDb(s.r);
   close(lean, 3, 0.3, 'the lean going in'); // the song has a little of its own
   const cases: [string, Partial<ChainParams>][] = [
-    ['on its own', {}], ['with BASS MONO', { bassMono: true }],
-    ['at WIDTH 50%', { width: 0.5 }], ['at WIDTH 85%', { width: 0.85 }], ['at WIDTH 200%', { width: 2 }],
+    ['on its own', {}], ['with the bass in the centre', { bassMono: true }],
+    ['at Width 50%', { width: 0.5 }], ['at Width 85%', { width: 0.85 }], ['at Width 200%', { width: 2 }],
   ];
   for (const [what, extra] of cases) {
     const out = runChain(s, { balanceDb: lean, ...extra }, 4096, false);
@@ -203,7 +203,7 @@ test('BALANCE: a track that leans ends up centred, whatever BASS MONO and WIDTH 
   }
 });
 
-test('BALANCE: the trim moves the image, and BASS MONO keeps the bass in the middle', () => {
+test('balance: the trim moves the image, and bass in the centre stays there', () => {
   const lean = (freq: number, p: Partial<ChainParams>) => {
     const tone = sine(freq, 2, FS, -12);
     const out = runChain({ l: tone, r: new Float32Array(tone) }, { balanceDb: 3, ...p }, 4096, false);
@@ -211,8 +211,8 @@ test('BALANCE: the trim moves the image, and BASS MONO keeps the bass in the mid
   };
   close(lean(5000, {}), 3, 0.02, '5 kHz');
   close(lean(50, {}), 3, 0.02, '50 Hz');
-  close(lean(5000, { bassMono: true }), 3, 0.05, '5 kHz with BASS MONO');
-  close(lean(50, { bassMono: true }), 0, 0.1, '50 Hz with BASS MONO');
+  close(lean(5000, { bassMono: true }), 3, 0.05, '5 kHz with the bass in the centre');
+  close(lean(50, { bassMono: true }), 0, 0.1, '50 Hz with the bass in the centre');
 });
 
 test('fades: start silent, end silent, unity between', () => {

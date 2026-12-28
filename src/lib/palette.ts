@@ -28,7 +28,7 @@ export function palette(): CanvasPalette {
       rms: s.getPropertyValue('--wave-rms').trim() || '#565B61',
       signal: s.getPropertyValue('--signal-500').trim() || '#FF4D00',
       // Wells are dark in both themes: their rules and traces never follow
-      // the page's (light, in PAPER) hairline.
+      // the page's (light, in the light theme) hairline.
       hair: s.getPropertyValue('--well-hair').trim() || '#26292E',
       spec: s.getPropertyValue('--graphite-400').trim() || '#878D93',
       src: s.getPropertyValue('--well-src').trim() || '#AFB3B8',

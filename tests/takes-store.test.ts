@@ -1,4 +1,4 @@
-// TAKES with the real store under it: who gets which letter, what is let in,
+// Compare versions with the real store under it: who gets which letter, what is let in,
 // one loudness for all, the stamps, and what happens to a take you choose.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -128,7 +128,7 @@ test('the checks stamp each take, with what they found', async () => {
   assert.equal(named('one.wav').report.worst, null);
   assert.equal(named('one.wav').report.ran >= 11, true);
   assert.deepEqual(named('two.wav').report.note, ['[Outro: the last chord rings out]']);
-  assert.deepEqual(named('three.wav').report.fixes.map((f: any) => f.how), ['MONO BELOW 140 HZ']);
+  assert.deepEqual(named('three.wav').report.fixes.map((f: any) => f.how), ['Centre the bass']);
   assert.deepEqual(takes().map((t) => t.letter), ['A', 'B', 'C']);
   assert.ok(takes().every((t) => t.mine === null && t.hookSec >= 0));
   // A song no pulse was found in is judged by the checks that don't need one.
@@ -141,20 +141,20 @@ test('six at a time; what is over, unreadable or too long stays out, and says so
   await fresh(...[1, 2, 3, 4, 1, 2, 3, 4].map((s, i) => onDisk(`t${i}.wav`, s)));
   assert.equal(takes().length, 6);
   assert.deepEqual(takes().map((t) => t.letter).join(''), 'ABCDEF');
-  assert.match(b.toasts().join('\n'), /\[warn\] SIX TAKES AT A TIME · 2 LEFT OUT/);
+  assert.ok(b.toasts().includes('[warn] 2 files were left out: there is room for six versions.'), b.toasts().join(' | '));
   await fresh(onDisk('one.wav', 1), onDisk('epic.wav', 5));
   assert.deepEqual(takes().map((t) => t.name), ['one.wav']);
-  assert.match(lastToast(), /EPIC\.WAV IS OVER 15 MINUTES/);
+  assert.equal(lastToast(), '[fault] epic.wav is longer than 15 minutes, so it was left out.');
   T.getState().add([onDisk('notes.wav', 6)]);
   await settled();
   assert.equal(takes().length, 1);
-  assert.match(lastToast(), /\[fault\] CAN'T READ NOTES\.WAV/);
+  assert.match(lastToast(), /^\[fault\] Can’t read notes\.wav\. /);
   T.getState().add([{ name: 'gone.wav', path: 'C:\\music\\gone.wav' }]);
   await settled();
-  assert.match(lastToast(), /CAN'T OPEN GONE\.WAV/);
+  assert.match(lastToast(), /^\[fault\] Can’t open gone\.wav: .+\.$/);
   T.getState().add([onDisk('one.wav', 1)]);
   assert.equal(takes().length, 1);
-  assert.match(lastToast(), /THAT TAKE IS HERE ALREADY/);
+  assert.match(lastToast(), /That version is here already\.$/);
 });
 
 test('a take taken out while it is being read never comes back', async () => {
@@ -191,11 +191,11 @@ test('a late take gets a free letter; those already heard keep theirs', async ()
   T.getState().pause();
 });
 
-test('keep, kill and a click on the stamp: your word goes, and it can be taken back', async () => {
+test('keep and rule out: your word goes, and it can be taken back', async () => {
   await fresh(onDisk('one.wav', 1), onDisk('two.wav', 2), onDisk('three.wav', 3));
   const { verdictOf, isKept } = mod;
   const s = T.getState();
-  const [one, two, three] = ['one.wav', 'two.wav', 'three.wav'].map((n) => named(n).id);
+  const [two, three] = ['two.wav', 'three.wav'].map((n) => named(n).id);
   s.select(three);
   s.keep();
   assert.deepEqual([verdictOf(named('three.wav')), isKept(named('three.wav'))], ['fix', true], 'kept, and it still wants its fix');
@@ -207,10 +207,7 @@ test('keep, kill and a click on the stamp: your word goes, and it can be taken b
   assert.deepEqual([verdictOf(named('two.wav')), isKept(named('two.wav'))], ['killed', false]);
   s.kill(two);
   assert.equal(verdictOf(named('two.wav')), 'back', 'the checks’ own word again');
-  const round: any[] = [];
-  for (let i = 0; i < 4; i++) { s.restamp(one); round.push([verdictOf(named('one.wav')), named('one.wav').mine !== null]); }
-  assert.deepEqual(round, [['fix', true], ['back', true], ['killed', true], ['master', false]]);
-  // The note is about the take, not about the stamp.
+  // The note is about the recording, not about what you said of it.
   assert.equal(named('two.wav').report.note.length, 1);
 });
 
@@ -224,7 +221,7 @@ test('a take kept while its checks still run is stamped by them when they are in
   assert.equal(takes()[0].mine, 'fix');
 });
 
-test('hook and ending are each take’s own, and SAME TIME comes back to the moment you heard', async () => {
+test('loudest part and ending are each take’s own, and Same time comes back to the moment you heard', async () => {
   SONGS[1].sections = [{ startSec: 0, endSec: 60, label: 'VERSE' }, { startSec: 60, endSec: 90, label: 'PEAK' }];
   await fresh(onDisk('one.wav', 1), onDisk('three.wav', 3));
   delete SONGS[1].sections;
@@ -255,7 +252,6 @@ test('hook and ending are each take’s own, and SAME TIME comes back to the mom
 
 test('one sound at a time: the console stops for the takes, and they for it', async () => {
   await main().loadFile(new ArrayBuffer(4), 'desk.wav', 'C:\\music\\desk.wav');
-  main().openDiag(false);
   main().togglePlay();
   await sleep(1);
   assert.equal(main().playing, true);
@@ -297,10 +293,10 @@ test('the take you choose opens in the console, from where it is on disk', async
   T.getState().keep();
 });
 
-test('KEPT → BATCH queues what you kept, and nothing else', async () => {
+test('mastering what you keep puts it in the list of songs, and nothing else', async () => {
   await fresh(onDisk('one.wav', 1), onDisk('two.wav', 2), onDisk('three.wav', 3));
   T.getState().keptToBatch();
-  assert.equal(main().batchOpen, false, 'the checks’ own MASTER IT is not a take you kept');
+  assert.equal(main().batchOpen, false, 'the checks’ own Good to go is not a take you kept');
   T.getState().keep(named('one.wav').id);
   T.getState().keep(named('three.wav').id);
   T.getState().kill(named('two.wav').id);
@@ -309,18 +305,18 @@ test('KEPT → BATCH queues what you kept, and nothing else', async () => {
   T.getState().keptToBatch();
   assert.deepEqual([main().takesOpen, main().batchOpen], [false, true]);
   assert.deepEqual(main().batchItems.map((i: any) => i.name).sort(), ['one.wav', 'three.wav']);
-  // Picked in the dialog they are paths, and BATCH reads them from there.
+  // Picked in the dialog they are paths, and the list reads them from there.
   for (let i = 0; i < 200 && main().batchItems.some((x: any) => !x.scanned); i++) await sleep(2);
   b.bridge.readFileByPath = readFile;
   assert.deepEqual(read.sort(), ['C:\\music\\one.wav', 'C:\\music\\three.wav']);
   assert.ok(main().batchItems.every((x: any) => x.scanned && !x.error));
-  assert.match(b.toasts().join('\n'), /2 KEPT TAKES QUEUED IN BATCH/);
+  assert.ok(b.toasts().some((t) => t.endsWith('2 kept versions added to the list')), b.toasts().join(' | '));
   main().openBatch(false);
   // Again: they are there, and are not queued twice.
   main().openTakes(true);
   T.getState().keptToBatch();
   assert.equal(main().batchItems.length, 2);
-  assert.match(lastToast(), /IN BATCH ALREADY/);
+  assert.match(lastToast(), /What you kept is in the list already\.$/);
   main().openBatch(false);
 });
 

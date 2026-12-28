@@ -1,37 +1,29 @@
-// TAKES: versions of one song, told apart by ear. They have letters instead
-// of names, one clock and one loudness; the wave you hear is orange, the
-// line across them is where you are, and each take carries a stamp that
-// says what to do with it. What no console can put right gets a note to
-// paste back into the generator.
+// Compare versions: up to six versions of one song, told apart by ear. They
+// have letters instead of names, one clock and one loudness; the wave you
+// hear is orange, the line across them is where you are, and each says what
+// its checks make of it. What J-Master can't put right gets a note to paste
+// back into the generator.
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import {
-  canHear, commonLufs, consoleBusy, isKept, MAX_TAKES, takeKey, takesPlayer, useTakes, verdictOf, type Take,
+  canHear, consoleBusy, isKept, MAX_TAKES, takeKey, takesPlayer, useTakes, verdictOf, type Take,
 } from '../state/takes';
 import { ENDING_SEC, HOOK_SEC, startIn, type TakePlace } from '../audio/takes-player';
-import { STAMP, type TakeReport } from '../lib/take-verdict';
-import { lufsText } from '../lib/level-text';
+import { cutShort, STAMP, type TakeReport } from '../lib/take-verdict';
 import { palette } from '../lib/palette';
 import { timecode } from '../lib/wave-math';
-import { useSheetFocus } from '../lib/use-sheet-focus';
-import { Phrases } from './Phrases';
-import '../styles/takes.css';
+import { Seg, Tick } from './Choice';
+import { Icon } from './Icon';
+import { Sheet } from './Sheet';
 
-const PLACES: { id: TakePlace; name: string; title: string }[] = [
-  { id: 'time', name: 'SAME TIME', title: 'Every take at the same time of the song · S' },
-  { id: 'hook', name: 'HOOK', title: `Each take at its own loudest peak, ${HOOK_SEC} s of it, round and round · H` },
-  { id: 'end', name: 'ENDING', title: `The last ${ENDING_SEC} s of each take · N` },
+const PLACES: { id: TakePlace; label: string; title: string }[] = [
+  { id: 'time', label: 'Same time', title: 'All of them at the same time of the song · S' },
+  { id: 'hook', label: 'Loudest part', title: `Each at its own loudest part, ${HOOK_SEC} seconds of it over and over · H` },
+  { id: 'end', label: 'Ending', title: `The last ${ENDING_SEC} seconds of each · N` },
 ];
 
-/** What the footer says each key does. */
-const HINTS: [keys: string, does: string][] = [
-  ['A - F', 'SWITCH'], ['SPACE', 'PLAY'], ['← →', '5 S'], ['S', 'SAME TIME'], ['H', 'HOOK'], ['N', 'ENDING'],
-  ['K', 'KEEP'], ['X', 'KILL'], ['R', 'NAMES'], ['ESC', 'CLOSE'],
-];
-
-function useTakeKeys(open: boolean): void {
+function useTakeKeys(): void {
   useEffect(() => {
-    if (!open) return;
     // Space presses a button that Tab brought you to. One that was only
     // clicked has the focus too, and there Space is still the transport.
     let tabbed = false;
@@ -39,7 +31,7 @@ function useTakeKeys(open: boolean): void {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Tab') { tabbed = true; return; }
       // Esc, ? and everything with Ctrl are the app's; under another sheet
-      // (the palette, KEYS) the keys are that sheet's.
+      // (Search, the shortcuts) the keys are that sheet's.
       if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || document.querySelectorAll('.scrim').length > 1) return;
       const el = e.target as HTMLElement;
       if (/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) || el.isContentEditable) return;
@@ -56,7 +48,7 @@ function useTakeKeys(open: boolean): void {
       window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('pointerdown', onPointer, true);
     };
-  }, [open]);
+  }, []);
 }
 
 /** To the clipboard; false when the window won't have it. */
@@ -77,7 +69,7 @@ async function copyText(text: string): Promise<boolean> {
   return ok;
 }
 
-/** A take's waveform as bars, on the time axis all of them share; outside `from`..`to` (of the take, 0 to 1) it is dimmed. */
+/** A version's waveform as bars, on the time axis all of them share; outside `from`..`to` (of the version, 0 to 1) it is dimmed. */
 function TakeWave({ wave, share, tone, from, to }: {
   wave: NonNullable<Take['wave']>; share: number; tone: 'on' | 'rest' | 'killed'; from: number; to: number;
 }) {
@@ -114,29 +106,33 @@ function TakeWave({ wave, share, tone, from, to }: {
   return <canvas ref={ref} aria-hidden="true" />;
 }
 
-/** What a row says about its take: the worst check and what it found, and how many more there are. */
-function foundIn(r: TakeReport): { check: string; says: string } {
-  if (!r.worst) return { check: `ALL ${r.ran} CHECKS`, says: 'PASS' };
-  return { check: r.failed > 1 ? `${r.worst.check} · +${r.failed - 1}` : r.worst.check, says: r.worst.says };
+/** What a row says was found: the worst of it, and how many more there are. */
+function foundIn(r: TakeReport, short: boolean): string {
+  const all = [...(short && r.note.length === 0 ? ['Much shorter than the longest'] : []), ...(r.worst ? [r.worst.says] : [])];
+  const more = r.failed + (short ? 1 : 0) - 1;
+  return all.length === 0 ? 'Nothing wrong' : more > 0 ? `${all[0]}, and ${more} more` : all[0];
 }
 
 function TakeRow({ t, span, headRef }: { t: Take; span: number; headRef: (el: HTMLElement | null) => void }) {
   const on = useTakes((s) => s.selected === t.id);
   const place = useTakes((s) => s.place);
   const revealed = useTakes((s) => s.revealed);
-  // Tab stops at the take being heard, or at the first when there is none.
+  // Tab stops at the version being heard, or at the first when there is none.
   const stop = useTakes((s) => (s.selected ?? s.takes.find(canHear)?.id) === t.id);
-  const { select, seekTake, restamp, remove } = useTakes.getState();
+  const { select, seekTake, keep, kill, remove } = useTakes.getState();
   const verdict = verdictOf(t);
-  const found = t.report && foundIn(t.report);
+  const out = verdict === 'killed', kept = isKept(t);
   const ready = canHear(t);
   const start = startIn(place, t), length = place === 'hook' ? HOOK_SEC : ENDING_SEC;
-  const word = verdict ? STAMP[verdict] : ready ? 'CHECKING' : t.status === 'reading' ? 'READING' : 'WAITING';
+  const word = t.report ? STAMP[t.report.verdict] : ready ? 'Checking' : t.status === 'reading' ? 'Opening' : 'Waiting';
+  const short = ready && cutShort(t.durationSec, span);
+  const found = t.report ? foundIn(t.report, short) : '';
+  const all = [...(short ? [`Length: ${timecode(t.durationSec)}, the longest is ${timecode(span)}`] : []), ...(t.report?.found ?? [])];
 
   return (
-    <div className={`take ${on ? 'on' : ''} ${verdict === 'killed' ? 'killed' : ''}`} onClick={() => select(t.id)}>
-      <button className="display tk-letter" role="radio" aria-checked={on} aria-disabled={!ready} tabIndex={stop ? 0 : -1}
-        aria-label={`Take ${t.letter}${revealed ? `, ${t.name}` : ''}. ${found ? `${found.check}: ${found.says}` : word}`}>
+    <div className={`take ${on ? 'on' : ''} ${out ? 'out' : ''}`} onClick={() => select(t.id)}>
+      <button type="button" className="display tk-letter" role="radio" aria-checked={on} aria-disabled={!ready} tabIndex={stop ? 0 : -1}
+        aria-label={`Version ${t.letter}${revealed ? `, ${t.name}` : ''}. ${word}. ${found}`}>
         {t.letter}
       </button>
       <div className="tk-track">
@@ -147,85 +143,76 @@ function TakeRow({ t, span, headRef }: { t: Take; span: number; headRef: (el: HT
             seekTake(t.id, ((e.clientX - box.left) / box.width) * span);
           }}>
           {t.wave ? (
-            <TakeWave wave={t.wave} share={t.durationSec / span} tone={on ? 'on' : verdict === 'killed' ? 'killed' : 'rest'}
+            <TakeWave wave={t.wave} share={t.durationSec / span} tone={on ? 'on' : out ? 'killed' : 'rest'}
               from={place === 'time' ? 0 : start / t.durationSec} to={place === 'time' ? 1 : (start + length) / t.durationSec} />
           ) : t.status === 'reading' && <div className="loadbar"><span /></div>}
           {ready && <i className="tk-head" ref={headRef} />}
         </div>
         <div className="tk-line">
-          {ready && <span>{timecode(t.durationSec)}</span>}
-          {revealed && <span className="tk-name" title={t.name}>{t.name}</span>}
+          {revealed && <span className="tk-name cut" title={t.name}>{t.name}</span>}
+          <span className="num">{ready ? timecode(t.durationSec) : ''}</span>
         </div>
       </div>
-      <div className="tk-found" title={t.report && t.report.failed > 0
-        ? `${t.report.failed} of ${t.report.ran} checks found something · ${t.report.found.join(' · ')}` : undefined}>
-        {found && <><span className="spec">{found.check}</span><span className="tk-says">{found.says}</span></>}
+      <div className="tk-found" title={t.report && all.length > 0 ? all.join(' · ') : undefined}>
+        <strong>{word}</strong>{found && <span>{found}</span>}
       </div>
-      <div className="tk-stamp">
-        <button className={`stamp ${verdict ?? 'wait'}`} disabled={!verdict}
-          onClick={(e) => { e.stopPropagation(); restamp(t.id); }}
-          aria-label={`${word}, take ${t.letter}${t.mine ? ', your call' : ''}`}
-          title={!verdict ? undefined
-            : t.mine ? `Your call${t.report ? ` · the checks said ${STAMP[t.report.verdict]}` : ''} · click for the next stamp`
-            : 'What the checks make of it · click to change it'}>
-          {word}
-        </button>
-        {t.mine && <span className="tk-mine" aria-hidden="true">{isKept(t) ? 'KEPT' : 'YOUR CALL'}</span>}
+      <div className="tk-say" role="group" aria-label={`Your say on version ${t.letter}`}>
+        <button type="button" className={`btn btn-sm ${kept ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={kept} disabled={!ready}
+          title={kept ? 'You keep it · click to take that back' : 'Keep it · K'}
+          onClick={(e) => { e.stopPropagation(); keep(t.id); }}>{kept && <Icon name="check" size={14} />}Keep</button>
+        <button type="button" className={`btn btn-sm ${out ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={out} disabled={!ready}
+          title={out ? 'You ruled it out · click to take that back' : 'Rule it out · X'}
+          onClick={(e) => { e.stopPropagation(); kill(t.id); }}>Rule out</button>
+        <button type="button" className="tool square" aria-label={`Remove version ${t.letter}`} title="Remove it from the list"
+          onClick={(e) => { e.stopPropagation(); remove(t.id); }}><Icon name="close" size={16} /></button>
       </div>
-      <button className="tk-x" onClick={(e) => { e.stopPropagation(); remove(t.id); }}
-        aria-label={`Remove take ${t.letter}`} title={`Remove take ${t.letter}`}>×</button>
     </div>
   );
 }
 
-/** Fixes named beside the list; fewer under a note, which matters more. */
-const MAX_FIXES = 4, MAX_FIXES_NOTED = 2;
+/** Fixes named beside the list; the rest are counted. */
+const MAX_FIXES = 4;
 
-/** Beside the list: what can be done for the take being heard. */
-function TakeCard({ t }: { t: Take }) {
-  const [copied, setCopied] = useState<string | null>(null);
+/** Beside the list: what can be done for the version being heard. */
+function TakeCard({ t, span }: { t: Take; span: number }) {
+  const [copied, setCopied] = useState(false);
   const r = t.report;
   const note = r?.note.join('\n') ?? '';
-  const shown = r?.fixes.slice(0, note ? MAX_FIXES_NOTED : MAX_FIXES) ?? [];
   useEffect(() => {
-    if (copied === null) return;
-    const timer = window.setTimeout(() => setCopied(null), 1600);
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 1600);
     return () => window.clearTimeout(timer);
   }, [copied]);
   const copy = async () => {
-    if (await copyText(note)) setCopied(note);
-    else useStore.getState().pushToast('COULDN’T COPY · SELECT THE NOTE AND PRESS CTRL+C', 'warn');
+    if (await copyText(note)) setCopied(true);
+    else useStore.getState().pushToast('Can’t copy that. Select the text and press Ctrl+C.', 'warn');
   };
 
-  if (!r) return <div className="tk-card"><span className="spec">CHECKING TAKE {t.letter}…</span></div>;
+  if (!r) return <p className="note">Checking version {t.letter}…</p>;
+  const short = cutShort(t.durationSec, span);
   return (
     <>
+      <h2>Version {t.letter}: {STAMP[r.verdict].toLowerCase()}</h2>
+      {short && <p>At {timecode(t.durationSec)} it is much shorter than the longest version, so it may have been cut off.</p>}
       {note && (
-        <section className="tk-note" aria-label={`Note to the band, take ${t.letter}`}>
-          <div className="tk-notehead">NOTE TO THE BAND · {t.letter}</div>
-          {r.note.map((line) => <p className="tk-direction" key={line}>{line}</p>)}
-          <p>Paste it into your generator and roll again.</p>
-          <button className="tk-copy" onClick={() => void copy()}>{copied === note ? 'COPIED' : 'COPY'}</button>
+        <section className="tk-note">
+          <p>J-Master can’t put this right. Paste these lines into your generator and make the song again:</p>
+          <pre>{note}</pre>
+          <button type="button" className="btn btn-sm btn-secondary" onClick={() => void copy()}>{copied ? 'Copied' : 'Copy'}</button>
         </section>
       )}
-      {shown.length > 0 ? (
-        <section className="tk-card" aria-label={`What the console offers, take ${t.letter}`}>
-          <span className="spec">THE CONSOLE OFFERS · {t.letter}</span>
-          {shown.map((f, i) => (
-            <div className="tk-fix" key={i}><span>{f.what}</span><b>{f.how}</b></div>
-          ))}
-          {r.fixes.length > shown.length && (
-            <div className="tk-fix"><span>+{r.fixes.length - shown.length} MORE IN ITS CHECK SHEET</span></div>
-          )}
+      {r.fixes.length > 0 ? (
+        <section>
+          <p>J-Master has a fix for {r.fixes.length === 1 ? 'this' : 'these'}:</p>
+          <ul>
+            {r.fixes.slice(0, MAX_FIXES).map((f) => <li key={f.what}>{f.what}</li>)}
+            {r.fixes.length > MAX_FIXES && <li>{r.fixes.length - MAX_FIXES} more</li>}
+          </ul>
         </section>
       ) : !note && (
-        <section className="tk-card">
-          <span className="spec">NOTHING TO FIX · {t.letter}</span>
-          <p>{t.mine === 'back' ? 'You sent this one back. The checks found nothing a new roll has to change, so there is no note for it.'
-            : r.failed === 0 ? `All ${r.ran} checks pass. It is ready for the console.`
-            : r.worst?.check === 'PEAKS' ? 'A few peaks were clipped before this file was made. Nothing brings them back, and a few seldom matter.'
-            : 'The console has no fix for what the checks found. Listen for it, and decide by ear.'}</p>
-        </section>
+        <p>{r.failed === 0 ? (short ? `Everything else is fine.` : `All ${r.ran} checks are fine. It is ready to master.`)
+          : r.worst?.check === 'peaks' ? 'A few peaks were cut off before this file was made. Nothing brings them back, but a few are seldom heard.'
+          : 'There is no fix for what the checks found. Listen for it, and decide by ear.'}</p>
       )}
     </>
   );
@@ -233,37 +220,25 @@ function TakeCard({ t }: { t: Take }) {
 
 export function TakesSheet() {
   const open = useStore((s) => s.takesOpen);
-  const sheetRef = useSheetFocus<HTMLDivElement>(open);
-  useTakeKeys(open);
-  if (!open) return null;
-  const close = () => useStore.getState().openTakes(false);
-  return (
-    <div className="scrim" onPointerDown={(e) => { if (e.target === e.currentTarget) close(); }}>
-      <div className="dialog frame takes" role="dialog" aria-modal="true" tabIndex={-1} ref={sheetRef} aria-label="Takes">
-        <span className="xh tl">+</span><span className="xh tr">+</span>
-        <span className="xh bl">+</span><span className="xh br">+</span>
-        <Takes close={close} />
-      </div>
-    </div>
-  );
+  return open ? <Takes /> : null;
 }
 
-function Takes({ close }: { close: () => void }) {
+function Takes() {
   const { takes, selected, place, playing, revealed, moves } = useTakes();
-  const { pick, clear, toggle, setPlace, reveal, master, keptToBatch } = useTakes.getState();
+  const { pick, toggle, setPlace, reveal, master, keptToBatch } = useTakes.getState();
   const dragging = useStore((s) => s.fileDrag !== null && (s.fileDrag.images < s.fileDrag.count || s.fileDrag.count === 0));
   const busy = useStore(consoleBusy);
   const heads = useRef(new Map<number, HTMLElement>());
   const clock = useRef<HTMLSpanElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  useTakeKeys();
+  const close = () => useStore.getState().openTakes(false);
 
-  const ready = takes.filter(canHear);
   const at = takes.find((t) => t.id === selected) ?? null;
-  const common = commonLufs(ready);
   const kept = takes.filter(isKept).length;
   const room = MAX_TAKES - takes.length;
-  /** The time axis they share: the longest take fills it. */
-  const span = Math.max(1, ...ready.map((t) => t.durationSec));
+  /** The time axis they share: the longest version fills it. */
+  const span = Math.max(1, ...takes.filter(canHear).map((t) => t.durationSec));
 
   // The playheads and the clock follow the audio, not React.
   useEffect(() => {
@@ -281,109 +256,63 @@ function Takes({ close }: { close: () => void }) {
     return () => cancelAnimationFrame(frame);
   }, [takes, at, place, playing, span, moves]);
 
-  // Focus on a take's letter goes along when the keys choose another.
+  // Focus on a letter goes along when the keys choose another.
   useEffect(() => {
     if (document.activeElement?.getAttribute('role') !== 'radio') return;
     list.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus({ preventScroll: true });
   }, [selected]);
 
-  const head = (
-    <div>
-      <div className="display dtitle">Takes</div>
-      <div className="spec dsub">
-        <Phrases text={[
-          takes.length > 0 ? `${takes.length} VERSION${takes.length > 1 ? 'S' : ''}` : 'SAME SPOT · SAME LOUDNESS',
-          revealed ? 'NAMES SHOWN' : 'NAMES HIDDEN',
-          ...(ready.length > 1 && common !== null ? [`ALL AT ${lufsText(common)}`] : []),
-        ].join(' · ')} />
-      </div>
-    </div>
-  );
-
   if (takes.length === 0) {
     return (
-      <>
-        {head}
-        <div className={`tk-empty ${dragging ? 'over' : ''}`}>
-          <div className="display">{dragging ? 'Drop to compare' : 'Can’t choose'}<span>{dragging ? '.' : '?'}</span></div>
-          <p>
-            Drop up to six versions of one song here. They get letters in a shuffled order and play in step
-            at one loudness, so your ears choose and not the file names. Keep or kill each one with a key.
-          </p>
-          <button className="btn btn-accent" onClick={() => void pick()}>ADD TAKES →</button>
+      <Sheet title="Compare versions" className="takes" onClose={close}>
+        <div className={`sheetdrop ${dragging ? 'over' : ''}`}>
+          <h2>{dragging ? 'Drop them here' : 'Can’t choose between versions?'}</h2>
+          <p>Add up to six versions of one song. They play in step and equally loud, with letters for names, so your ears choose and not the file names.</p>
+          <button type="button" className="btn btn-accent btn-lg" onClick={() => void pick()}>Add versions</button>
+          <span className="note">or drop them in this window</span>
         </div>
-        <div className="tk-foot"><span className="grow" /><button className="btn btn-secondary" onClick={close}>CLOSE</button></div>
-      </>
+      </Sheet>
     );
   }
 
   const verdict = at && verdictOf(at);
   return (
-    <>
-      {head}
-
+    <Sheet title="Compare versions" lead="They play in step and equally loud. Click one to hear it, keep the ones you like and rule out the rest." className="takes" onClose={close}
+      foot={(
+        <>
+          <button type="button" className="btn btn-ghost" onClick={() => useTakes.getState().clear()}>Remove all</button>
+          <span className="grow" />
+          {kept > 1 && (
+            <button type="button" className="btn btn-secondary" disabled={busy} onClick={keptToBatch} title="They go into the list under Several songs">Master the {kept} you keep</button>
+          )}
+          {/* The way on, unless what it says of this one is to make it again. */}
+          <button type="button" className={`btn ${verdict === 'back' ? 'btn-secondary' : 'btn-accent'}`} disabled={!at || verdict === 'killed' || busy} onClick={() => void master()}
+            title="Opens it as your song">Master version {at?.letter ?? ''}</button>
+        </>
+      )}>
       <div className="tk-bar">
-        <div className="transport">
-          <button className={playing ? 'play-on' : ''} disabled={!at} onClick={toggle}
-            aria-label={playing ? 'Pause' : 'Play'} title={playing ? 'Pause · Space' : 'Play them all in step · Space'}>
-            <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
-              <path d={playing ? 'M2.5 2h4v12h-4zM9.5 2h4v12h-4z' : 'M3 1.5v13L14.5 8z'} fill="currentColor" />
-            </svg>
-          </button>
-        </div>
-        <div className="timecode"><span ref={clock} /> <span className="total">/ {timecode(at?.durationSec ?? 0)}</span></div>
-        <div className="wseg pick" role="group" aria-label="Where to listen">
-          {PLACES.map((p) => (
-            <button key={p.id} className={place === p.id ? 'on' : ''} aria-pressed={place === p.id}
-              onClick={() => setPlace(p.id)} title={p.title}>{p.name}</button>
-          ))}
-        </div>
+        <button type="button" className="playbtn" disabled={!at} onClick={toggle} aria-label={playing ? 'Pause' : 'Play'}
+          title={playing ? 'Pause · Space' : 'Play them all in step · Space'}><Icon name={playing ? 'pause' : 'play'} /></button>
+        <span className="num"><span ref={clock} /> <span className="of">/ {timecode(at?.durationSec ?? 0)}</span></span>
+        <Seg label="Where to listen" value={place} onPick={setPlace} options={PLACES} />
         <span className="grow" />
-        <button className={`btn btn-sm btn-toggle ${revealed ? 'on' : ''}`} aria-pressed={revealed} onClick={reveal}
-          title={revealed ? 'Letters only again · R' : 'Show which file is which · R'}>
-          <span className={`lamp ${revealed ? 'signal' : ''}`} />
-          REVEAL NAMES
-        </button>
-        <button className="btn btn-sm btn-secondary" disabled={room === 0} onClick={() => void pick()}
-          title={room > 0 ? `Room for ${room} more · or drop them here` : 'Six is all it holds'}>ADD TAKES</button>
-        <button className="btn btn-sm btn-ghost" onClick={clear} title="Take them all out">CLEAR</button>
+        <Tick label="Show the names" on={revealed} onChange={reveal} title="Which file is which · R" />
+        <button type="button" className="btn btn-secondary" disabled={room === 0} onClick={() => void pick()}
+          title={room > 0 ? `Room for ${room} more. You can also drop them in` : 'Six is the most'}>Add versions</button>
       </div>
-
       <div className="tk-main">
-        <div className="tk-rows" role="radiogroup" aria-label="Takes" ref={list}>
+        <div className="tk-rows" role="radiogroup" aria-label="Versions" ref={list}>
           {takes.map((t) => (
             <TakeRow key={t.id} t={t} span={span}
               headRef={(el) => { if (el) heads.current.set(t.id, el); else heads.current.delete(t.id); }} />
           ))}
-          {dragging && (
-            <div className="tk-drop"><span className="spec">
-              {room > 0 ? `DROP TO ADD · ROOM FOR ${room} MORE` : 'SIX IS ALL IT HOLDS · REMOVE ONE FIRST'}
-            </span></div>
-          )}
+          {dragging && <div className="tk-drop">{room > 0 ? `Drop to add, room for ${room} more` : 'Six is the most. Remove one first'}</div>}
         </div>
-        <div className="tk-side">
-          {at ? <TakeCard key={at.id} t={at} /> : <div className="tk-card"><span className="spec">READING THE FIRST TAKE…</span></div>}
-        </div>
+        <aside className="tk-side">{at ? <TakeCard key={at.id} t={at} span={span} /> : <p className="note">Opening the first one…</p>}</aside>
       </div>
-
-      <div className="tk-foot">
-        <div className="spec tk-keys">
-          {HINTS.map(([keys, does]) => <span className="nw" key={keys}><kbd>{keys}</kbd> {does}</span>)}
-        </div>
-        <div className="tk-acts">
-          <button className="btn btn-secondary" onClick={close}>CLOSE</button>
-          <button className="btn btn-secondary" disabled={kept === 0 || busy} onClick={keptToBatch}
-            title={kept > 0 ? 'Queue every take you kept, to master them all' : 'Keep a take first · K'}>
-            {kept > 0 ? `${kept} ` : ''}KEPT → BATCH
-          </button>
-          <button className="btn btn-accent" disabled={!at || verdict === 'killed' || busy} onClick={() => void master()}
-            title="Open it in the console, as any file">MASTER TAKE {at?.letter ?? ''} →</button>
-        </div>
+      <div className="sr" role="status">
+        {at ? `Version ${at.letter}${verdict ? `. ${STAMP[verdict]}${isKept(at) ? ', you keep it' : ''}` : ''}` : ''}
       </div>
-
-      <div className="tk-said" role="status">
-        {at ? `Take ${at.letter}${verdict ? `. ${STAMP[verdict].toLowerCase()}${isKept(at) ? ', kept' : ''}` : ''}` : ''}
-      </div>
-    </>
+    </Sheet>
   );
 }

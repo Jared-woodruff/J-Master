@@ -1,4 +1,4 @@
-// DE-SHIMMER: finds the metallic flicker in a generated song's top end.
+// Remove shimmer: finds the metallic flicker in a generated song's top end.
 //
 // A generator (and any starved codec) guesses the highs in small tiles of
 // time and frequency, and its guesses jump: narrow stripes of a cymbal or a
@@ -240,7 +240,7 @@ class Finder {
       first = lo;
       for (let t = first + have; t < hi; t++) this.read(t - first, t);
       have = hi - first;
-      if (have > rowsMax) throw new Error('de-shimmer: a stretch outgrew its room');
+      if (have > rowsMax) throw new Error('the shimmer couldn’t be worked out');
       const found = this.find(first, have);
       for (let t = core; t < stop; t++) each(found, t - first, t);
       onProgress?.((stop - start) / (end - start));
@@ -278,7 +278,7 @@ class Finder {
   }
 }
 
-/** What DE-SHIMMER takes from a song at full: source − amount × this is the song with less of its flicker. */
+/** What Remove shimmer takes from a song at full: source − amount × this is the song with less of its flicker. */
 export function findShimmer(L: Float32Array, R: Float32Array, fs: number, onProgress?: (part: number) => void): Shimmer {
   const l = new Float32Array(L.length), r = new Float32Array(L.length);
   const f = new Finder(L, R, fs);

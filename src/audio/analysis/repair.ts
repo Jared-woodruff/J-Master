@@ -74,7 +74,7 @@ const CURVE_EDGE_SEC = 6;
  */
 export function planRepair(curve: TempoCurve, targetBpm: number, fs: number, sourceLength: number): RepairPlan {
   const { vals, slope0, slope1 } = smoothCurve(curve);
-  if (vals.length < 2 || !(targetBpm > 0)) throw new Error('no tempo curve to repair from');
+  if (vals.length < 2 || !(targetBpm > 0)) throw new Error('its beats couldn’t be followed');
   const last = vals.length - 1;
   const edge = CURVE_EDGE_SEC / curve.stepSec;
   const bpmAt = (t: number): number => {

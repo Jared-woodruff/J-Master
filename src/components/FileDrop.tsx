@@ -1,7 +1,8 @@
 // The one owner of file drag-and-drop. A single set of window listeners
-// routes every drop by context (batch queue, MATCH reference, cover art,
-// takes, SIT IN, or the console), so no drop can ever be handled twice. Two
-// handlers once fired for the same drop and started two audio engines.
+// routes every drop by context (the batch, versions to compare, a song to
+// match, stems, a cover, or a song to open), so no drop can ever be handled
+// twice. Two handlers once fired for the same drop and started two audio
+// engines.
 import { useEffect, useState } from 'react';
 import { useStore } from '../state/store';
 import type { FileDragInfo } from '../state/store';
@@ -10,29 +11,28 @@ import { loadDroppedFile } from '../lib/filepick';
 import { isImageFile, isLoadableFile } from '../lib/filepath';
 import { lookLikeStems } from '../lib/desk';
 import { closeReadOnlySheets } from '../lib/sheets';
-import '../styles/desk.css';
 
-type Route = 'console' | 'batch' | 'match' | 'cover' | 'takes' | 'blocked';
+type Route = 'song' | 'batch' | 'takes' | 'blocked';
 type State = ReturnType<typeof useStore.getState>;
 
 /**
- * Where a drop would go, from the open dialogs alone. Read-only sheets
- * (diagnosis, repair, keys, about, the AUTO report) don't block: a drop closes them and
- * loads, since DIAG opens by itself after most loads.
+ * Where a drop would go, from the open sheets alone. The ones that only
+ * show something (the tempo, the keys, about) don't block: a drop closes
+ * them and loads.
  */
 function routeFor(s: State): Route {
-  if (s.batchOpen) return 'batch';
-  if (s.matchOpen) return 'match';
-  if (s.exportOpen) return 'cover';
-  if (s.albumOpen) return 'blocked';
+  if (s.albumAssembling || s.exporting) return 'blocked';
+  // An album is made from the same list, so a song dropped on it goes on the end.
+  if (s.albumOpen || s.batchOpen) return 'batch';
   if (s.takesOpen) return 'takes';
-  return 'console';
+  return 'song';
 }
 const routeNow = () => routeFor(useStore.getState());
 
-/** With SIT IN open a drop has two homes, side by side: over the song, or in its place. */
-type Half = 'over' | 'new';
-const halfAt = (x: number): Half => (x < window.innerWidth / 2 ? 'over' : 'new');
+/** On two tabs a drop has two homes, side by side: what the tab is for, or in the song's place. */
+type Half = 'here' | 'new';
+const halfAt = (x: number): Half => (x < window.innerWidth / 2 ? 'here' : 'new');
+const SOUNDS = 'WAV, FLAC, MP3, OGG, Opus, M4A or AIFF';
 
 function infoOf(dt: DataTransfer): FileDragInfo {
   const files = Array.from(dt.items).filter((i) => i.kind === 'file');
@@ -52,70 +52,67 @@ function routeDrop(files: File[], half: Half): void {
 
   switch (routeNow()) {
     case 'batch':
-      // The batch dialog carries the cover tile too.
+      // Its songs all get the same cover.
       if (audio.length > 0) s.addBatchDroppedFiles(audio);
       else if (image && !s.batchRunning) void s.setCoverFromFile(image);
-      else s.pushToast('BATCH TAKES AUDIO FILES · WAV / FLAC / MP3 / OGG / OPUS / M4A', 'info');
-      return;
-    case 'match':
-      // One reference is one file: several are releases for the house sound.
-      if (audio.length === 0) s.pushToast('MATCH TAKES AUDIO FILES · WAV / FLAC / MP3 / OGG / OPUS / M4A', 'info');
-      else if (s.matchMode === 'house' || audio.length > 1) void s.addHouseSongs(audio);
-      else void s.loadReference(audio[0]);
-      return;
-    case 'cover':
-      if (image) void s.setCoverFromFile(image);
-      else s.pushToast('CLOSE EXPORT TO LOAD A NEW TRACK', 'info');
+      else s.pushToast(`Only songs can go in here: ${SOUNDS}.`, 'info');
       return;
     case 'takes':
       if (audio.length > 0) useTakes.getState().add(audio);
-      else s.pushToast('TAKES ARE AUDIO FILES · WAV / FLAC / MP3 / OGG / OPUS / M4A', 'info');
+      else s.pushToast(`Only songs can be compared: ${SOUNDS}.`, 'info');
       return;
     case 'blocked':
-      s.pushToast('CLOSE THE DIALOG TO LOAD A TRACK', 'info');
+      s.pushToast(s.exporting ? 'The master is still being saved.' : 'The CD image is still being made.', 'info');
       return;
-    case 'console':
+    case 'song':
       break;
   }
 
   if (audio.length > 0 || project || (s.loaded && zips.length > 0)) closeReadOnlySheets();
 
-  // Stems of the song that is open, and whatever is dropped on SIT IN's half.
+  // A song to match, or releases of your own: one is a song you like, several are yours.
+  if (s.place === 'match' && half === 'here' && audio.length > 0 && !project) {
+    if (s.matchMode === 'house' || audio.length > 1) void s.addHouseSongs(audio);
+    else void s.loadReference(audio[0]);
+    return;
+  }
+
+  // Stems of the song that is open, and whatever is dropped on that tab's half.
   const stems = lookLikeStems(audio.map((f) => f.name), s.source?.name ?? null);
   if (!project && (audio.length > 0 || zips.length > 0)) {
-    if (s.loaded && (zips.length > 0 || (s.deskOpen ? half === 'over' : stems))) {
+    if (s.loaded && (zips.length > 0 || (s.place === 'parts' ? half === 'here' : stems))) {
       void s.addToDesk([...audio, ...zips]);
       return;
     }
     if (!s.loaded && (stems || audio.length === 0)) {
-      s.pushToast('THOSE LOOK LIKE A SONG’S STEMS · OPEN THE SONG FIRST, THEN DROP THEM ON IT', 'info');
+      s.pushToast('Those look like the stems of a song. Open the song first, then drop them on it.', 'info');
       return;
     }
   }
 
   if (project && audio.length === 0) { void loadDroppedFile(project); return; }
   if (audio.length === 0) {
-    s.pushToast(image
-      ? 'THAT’S AN IMAGE · COVER ART GOES ON THE COVER TILE IN EXPORT (E)'
-      : `CAN’T OPEN ${files[0]?.name.toUpperCase() ?? 'THAT'} · NOT AN AUDIO FILE`, 'fault');
+    if (image && s.loaded) void s.setCoverFromFile(image);
+    else if (image) s.pushToast('That is a picture. Open a song first, then it can be the cover.', 'info');
+    else s.pushToast(`Can’t open ${files[0]?.name ?? 'that'}. Songs can be ${SOUNDS}.`, 'fault');
     return;
   }
   if (audio.length === 1) { void loadDroppedFile(audio[0]); return; }
-  // Several tracks: an album. They queue in BATCH; the first one opens in
-  // the console if it's empty, so the sound can be dialled in first.
+  // Several songs: an album. The first one opens if nothing is open yet, so
+  // the sound can be set first.
   if (!s.loaded) void loadDroppedFile(audio[0]);
   s.openBatch(true);
   s.addBatchDroppedFiles(audio);
-  s.pushToast(`${audio.length} TRACKS QUEUED IN BATCH`, 'run');
 }
 
 export function FileDrop() {
   const drag = useStore((s) => s.fileDrag);
   const loaded = useStore((s) => s.loaded);
-  const trackName = useStore((s) => s.source?.name ?? null);
+  const song = useStore((s) => s.source?.name ?? 'the song');
   const route = useStore(routeFor);
-  const deskOpen = useStore((s) => s.deskOpen);
-  const [half, setHalf] = useState<Half>('over');
+  const place = useStore((s) => s.place);
+  const house = useStore((s) => s.matchMode === 'house');
+  const [half, setHalf] = useState<Half>('here');
 
   useEffect(() => {
     let depth = 0;
@@ -145,15 +142,9 @@ export function FileDrop() {
     const onOver = (e: DragEvent) => {
       if (!hasFiles(e)) return;
       e.preventDefault();
-      const info = infoOf(e.dataTransfer!);
-      const route = routeNow();
-      const accept =
-        route === 'blocked' ? false
-          : route === 'cover' ? info.images > 0
-          : route === 'console' || route === 'takes' ? info.images < info.count || info.count === 0
-          : true;
-      e.dataTransfer!.dropEffect = accept ? 'copy' : 'none';
-      st().setFileDrag(info);
+      // Whatever it is may be let go here: what can't be used gets an answer, not a dead cursor.
+      e.dataTransfer!.dropEffect = 'copy';
+      st().setFileDrag(infoOf(e.dataTransfer!));
       setHalf(halfAt(e.clientX));
       arm();
     };
@@ -186,64 +177,49 @@ export function FileDrop() {
     };
   }, []);
 
-  // The empty state and the dialogs light up their own drop zones; the
-  // veil is for the loaded console (over any read-only sheet) only.
-  if (!drag || !loaded || route !== 'console') return null;
+  // The start screen and the sheets light up their own; this is for a drop over the open song.
+  if (!drag || !loaded || route !== 'song') return null;
 
-  const imagesOnly = drag.images > 0 && drag.images === drag.count;
-  const many = drag.count - drag.images > 1;
-  const song = trackName ? trackName.toUpperCase() : 'THE TRACK';
-
-  if (deskOpen && !imagesOnly && drag.zips < drag.count) {
+  const songs = drag.count - drag.images;
+  const many = songs > 1;
+  if (songs === 0 && drag.images > 0) {
+    return <div className="dropveil" aria-hidden="true"><DropCard on title="Use as the cover" text="It goes into every file you save." /></div>;
+  }
+  const instead = many
+    ? { title: `Master ${songs} songs`, text: 'They wait under Several songs and get these settings.' }
+    : { title: 'Open it', text: `Instead of ${song}. Your settings stay.` };
+  if (place === 'parts' && drag.zips < drag.count) {
     return (
       <div className="dropveil two" aria-hidden="true">
-        <DropCard on={half === 'over'} title="Over the song" text={`STEMS OF ${song}, THE ZIP THEY CAME IN, OR ONE SOUND TO LAY ON TOP`} />
-        <DropCard on={half === 'new'} title={many ? 'Into batch' : 'In its place'}
-          text={many ? `${drag.count - drag.images} TRACKS QUEUED · MASTERED WITH THIS CONSOLE` : `REPLACES ${song} · YOUR CONSOLE SETTINGS CARRY OVER`} />
+        <DropCard on={half === 'here'} title="Lay it over the song" text="Stems, the ZIP they came in, or any one sound to go on top." />
+        <DropCard on={half === 'new'} {...instead} />
       </div>
     );
   }
-
+  if (place === 'match' && drag.zips === 0) {
+    return (
+      <div className="dropveil two" aria-hidden="true">
+        <DropCard on={half === 'here'} title={house || many ? 'Add to your releases' : 'Match this song'}
+          text={house || many ? 'J-Master measures what they have in common.' : 'J-Master shows what would change, and you decide.'} />
+        <DropCard on={half === 'new'} {...instead} />
+      </div>
+    );
+  }
   return (
     <div className="dropveil" aria-hidden="true">
-      <div className={`dropcard frame ${imagesOnly ? 'reject' : ''}`}>
-        <span className="xh tl">+</span><span className="xh tr">+</span>
-        <span className="xh bl">+</span><span className="xh br">+</span>
-        {imagesOnly ? (
-          <>
-            <div className="display headline">That’s an image<span className="accentdot">.</span></div>
-            <div className="spec">COVER ART GOES ON THE COVER TILE IN EXPORT · PRESS E</div>
-          </>
-        ) : drag.zips > 0 ? (
-          <>
-            <div className="display headline">Drop its stems<span className="accentdot">.</span></div>
-            <div className="spec">LAID OVER {song} · A FADER FOR EACH</div>
-          </>
-        ) : many ? (
-          <>
-            <div className="display headline">Drop {drag.count - drag.images} tracks<span className="accentdot">.</span></div>
-            <div className="spec">QUEUED IN BATCH · STEMS OF THIS SONG GET A FADER EACH IN SIT IN INSTEAD</div>
-          </>
-        ) : (
-          <>
-            <div className="display headline">Drop to load<span className="accentdot">.</span></div>
-            <div className="spec">REPLACES {song} · YOUR CONSOLE SETTINGS CARRY OVER</div>
-          </>
-        )}
-        <div className="spec" style={{ opacity: 0.6 }}>WAV · FLAC · MP3 · OGG · OPUS · M4A · AIFF · .JMASTER PROJECTS</div>
-      </div>
+      {drag.zips > 0
+        ? <DropCard on title="Lay the stems over the song" text="Each one gets its own volume." />
+        : <DropCard on {...instead} />}
     </div>
   );
 }
 
-/** One of two homes for a drop; the one under the pointer is lit. */
+/** A home for a drop; of two, the one under the pointer is lit. */
 function DropCard({ on, title, text }: { on: boolean; title: string; text: string }) {
   return (
-    <div className={`dropcard frame ${on ? '' : 'other'}`}>
-      <span className="xh tl">+</span><span className="xh tr">+</span>
-      <span className="xh bl">+</span><span className="xh br">+</span>
-      <div className="display headline">{title}<span className="accentdot">.</span></div>
-      <div className="spec">{text}</div>
+    <div className={`dropcard ${on ? '' : 'other'}`}>
+      <div className="display">{title}</div>
+      <p>{text}</p>
     </div>
   );
 }

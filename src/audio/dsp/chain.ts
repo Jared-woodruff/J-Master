@@ -1,17 +1,17 @@
 // The J-Master chain. One class, used by BOTH the real-time worklet and the
 // offline renderer, so the export is numerically the preview:
 //
-//   staging gain → HPF → AIR RESTORE → tone tilt → shape contour → air shelf
-//   → match EQ → advanced EQ (stereo / mid / side bands) → STEM LANES
+//   staging gain → HPF → REBUILD (the top end) → tone tilt → shape contour
+//   → air shelf → match EQ → equaliser (stereo / mid / side bands) → PARTS
 //   → SMOOTH → CHARACTER (saturation) → DENSITY (glue) → IMPACT (transients)
 //   → balance → WIDTH (M/S) → trim + fades → output gain → CLIP → limiter
 //
-// Continuous params are slewed per block (~15 ms) for a zipperless console.
-// A RIDE (a knob that moves with the song) is read at fixed places in the
+// Continuous params are slewed per block (~15 ms), so no setting zips.
+// A ride (a slider that moves with the song) is read at fixed places in the
 // song instead: while one is on, a block is taken in pieces that end where
-// those places fall, so block size never decides where a knob turns.
+// those places fall, so block size never decides where a slider moves.
 //
-// Three stages run 4x oversampled (AIR RESTORE, CHARACTER, CLIP) and each
+// Three stages run 4x oversampled (REBUILD, CHARACTER, CLIP) and each
 // costs the oversampler's delay. They keep that delay whether they are
 // working or resting, so the chain's latency never moves; the fades follow
 // each sample's own song position, carried through the same delay.
@@ -389,7 +389,7 @@ export class MasterChain {
     dynDirty = this.restore.tick() || dynDirty;
     this.restale = false;
     if (this.riding) {
-      // The knobs are turned stretch by stretch, below; AIR RESTORE doesn't ride.
+      // The sliders move stretch by stretch, below; the rebuilt top end doesn't.
       this.restoreProc.setAmount(this.restore.current);
     } else {
       if (eqDirty) { for (const k of EQ_KNOBS) this.at[k] = this.knobs[k].current; this.applyEq(); }

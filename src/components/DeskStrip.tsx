@@ -1,6 +1,6 @@
-// SIT IN's lanes under the waveform, on the waveform's own time axis: the
-// song's stems, REST (what they leave out), and what you sang or played over
-// it, a fader each. Grey is the song's; paper white is you.
+// The lanes of Vocals, drums, bass, on the waveform's own time axis: the
+// song's stems, what they leave out, and what you sang or played over it,
+// a fader each. Grey is the song's; paper white is you.
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react';
 import { useStore } from '../state/store';
@@ -11,13 +11,17 @@ import {
   type Fader, type Version,
 } from '../lib/desk';
 import { laneColumns, lanePeak, laneZoom, lapStart, liveColumns } from '../lib/lane-draw';
-import { barLines, type ViewRange } from '../lib/wave-math';
+import { barLines } from '../lib/wave-math';
+import { waveView as view, waveWheel } from '../lib/wave-view';
 import { palette } from '../lib/palette';
 import { pageScrollsUnder } from '../lib/scroll';
-import { Scrub } from './Scrub';
-import '../styles/desk.css';
+import { HOW, pct } from '../lib/settings';
+import { Seg } from './Choice';
+import { Icon } from './Icon';
+import { PopSwitch, Popover, closePopover } from './Popover';
+import { Slider } from './Slider';
 
-const FONT = `10.5px 'IBM Plex Mono', monospace`;
+const FONT = `600 13px Archivo, sans-serif`;
 /** The lane of the recording under way. */
 const LIVE = 'live';
 /** A press that moves less than this is a click. */
@@ -28,13 +32,12 @@ const NUDGE_MS_PER_PX = 4;
 /** Every canvas of the strip by its lane's id, and what each was last drawn from. */
 type Canvases = Map<string, { canvas: HTMLCanvasElement; sig: unknown[] }>;
 
-export function DeskStrip({ view }: { view: RefObject<ViewRange> }) {
+export function DeskStrip() {
   const stems = useStore((s) => s.deskStems);
   const takes = useStore((s) => s.deskTakes);
   const faders = useStore((s) => s.faders);
   const solo = useStore((s) => s.deskSolo);
   const rolling = useStore((s) => s.deskRolling?.kind === 'take');
-  const reading = useStore((s) => s.deskReading);
   const source = useStore((s) => s.source);
 
   const canvases = useRef<Canvases>(new Map());
@@ -126,7 +129,7 @@ export function DeskStrip({ view }: { view: RefObject<ViewRange> }) {
           if (lap !== lapAt) {
             laps = lap === 0 ? 0 : laps + 1;
             lapAt = lap;
-            if (lapName.current) lapName.current.textContent = `TAKE ${nextTakeNumber(s.deskTakes) + laps}`;
+            if (lapName.current) lapName.current.textContent = `Recording ${nextTakeNumber(s.deskTakes) + laps}`;
           }
           if (lap > 0) {
             liveColumns(live, 0, lap, v.start * fs, perPx, cols, lo, hi);
@@ -171,47 +174,47 @@ export function DeskStrip({ view }: { view: RefObject<ViewRange> }) {
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [source, view]);
+  }, [source]);
+
+  // Over the waves the wheel zooms, as it does over the song's own, unless the lanes are to be scrolled.
+  useEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if ((e.target as Element).closest('.lanewave') && (e.ctrlKey || !pageScrollsUnder(el))) waveWheel.handle?.(e);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
 
   // What is being recorded is what you want to see, and then what became of it.
   const were = useRef(takes.length);
   useEffect(() => {
-    if (rolling || takes.length > were.current) list.current?.scrollTo({ top: list.current.scrollHeight });
+    if (rolling || takes.length > were.current) list.current?.lastElementChild?.previousElementSibling?.scrollIntoView({ block: 'nearest' });
     were.current = takes.length;
   }, [rolling, takes.length]);
 
-  const there = useMemo(() => stems.filter((x) => !x.missing), [stems]);
-  const empty = stems.length === 0 && takes.length === 0 && !rolling;
   const heard = (id: string) => (solo.length > 0 ? solo.includes(id) : !faderOf(faders, id).mute);
+  // Many of them stand closer, so that what is under them stays in sight.
+  const many = stems.length + takes.length + (rolling ? 1 : 0) > 3;
 
   return (
-    <div className={`desk ${empty ? 'bare' : ''}`} role="group" aria-label="Sit in: stems and takes">
-      {empty ? <DeskEmpty /> : (
-        <div className="desklist" ref={list}>
-          <div className="lanes">
-            {stems.map((x) => (
-              <Lane key={x.id} id={x.id} name={x.name} kind="stem" fader={faderOf(faders, x.id)} heard={heard(x.id)} solo={solo.includes(x.id)}
-                file={x.entry ?? x.path ?? x.file} state={x.missing ? 'missing' : null} canvas={reg} view={view} />
-            ))}
-            {!songReplaced(stems) && (
-              <Lane id={REST} name={stems.length > 0 ? 'REST' : 'THE SONG'} kind="rest" fader={faderOf(faders, REST)} heard={heard(REST)}
-                solo={solo.includes(REST)} file={null} state={null} canvas={reg} view={view} />
-            )}
-            {takes.map((t, i) => (
-              <Lane key={t.id} id={t.id} name={t.name} kind="take" first={i === 0} fader={faderOf(faders, t.id)} heard={heard(t.id)} solo={solo.includes(t.id)}
-                file={t.path} state={t.status === 'missing' ? 'missing' : t.status === 'sitting' || t.working ? 'working' : null} canvas={reg} view={view} />
-            ))}
-            {rolling && <LiveLane first={takes.length === 0} canvas={reg} name={`TAKE ${nextTakeNumber(takes)}`} nameRef={lapName} />}
-            <i className="laneahead" ref={ahead} aria-hidden="true" />
-            <i className="laneplay" ref={play} aria-hidden="true" />
-          </div>
-        </div>
+    <div className={`lanes ${many ? 'many' : ''}`} ref={list} role="group" aria-label="Stems and recordings">
+      {stems.map((x) => (
+        <Lane key={x.id} id={x.id} name={x.name} kind="stem" fader={faderOf(faders, x.id)} heard={heard(x.id)} solo={solo.includes(x.id)}
+          file={x.entry ?? x.path ?? x.file} state={x.missing ? 'missing' : null} canvas={reg} />
+      ))}
+      {!songReplaced(stems) && (
+        <Lane id={REST} name={stems.length > 0 ? 'The rest' : 'The song'} kind="rest" fader={faderOf(faders, REST)} heard={heard(REST)}
+          solo={solo.includes(REST)} file={null} state={null} canvas={reg} />
       )}
-      <div className="deskfoot">
-        <DeskFoot reading={reading} stems={there.length} missing={stems.length - there.length} takes={takes.length}
-          replaced={songReplaced(stems)} solo={solo.length > 0} empty={empty} />
-        {there.some((x) => x.kind === 'vocal') && <Versions version={versionOf(there, faders)} />}
-      </div>
+      {takes.map((t) => (
+        <Lane key={t.id} id={t.id} name={t.name} kind="take" fader={faderOf(faders, t.id)} heard={heard(t.id)} solo={solo.includes(t.id)}
+          file={t.path} state={t.status === 'missing' ? 'missing' : t.status === 'sitting' || t.working ? 'working' : null} canvas={reg} />
+      ))}
+      {rolling && <LiveLane canvas={reg} name={`Recording ${nextTakeNumber(takes)}`} nameRef={lapName} />}
+      <i className="laneahead" ref={ahead} aria-hidden="true" />
+      <i className="laneplay" ref={play} aria-hidden="true" />
     </div>
   );
 }
@@ -233,7 +236,7 @@ function drawHead(
     ctx.globalAlpha = 1;
     ctx.font = FONT;
     ctx.fillStyle = pal.text;
-    const text = roll.counts.length > 0 ? 'YOU COME IN HERE' : 'IT ROLLS UP TO HERE';
+    const text = roll.counts.length > 0 ? 'You come in here' : 'Recording starts here';
     const tw = ctx.measureText(text).width;
     ctx.fillText(text, from + 10 + tw > w ? from - tw - 10 : from + 10, h / 2);
     return;
@@ -243,7 +246,7 @@ function drawHead(
   ctx.fillStyle = pal.signal;
   ctx.fillRect(Math.round(x) - 1, 0, 2, h);
   ctx.font = FONT;
-  const text = roll.counts.length > 0 ? 'RECORDING ON THE GRID' : 'RECORDING';
+  const text = 'Recording';
   const tw = ctx.measureText(text).width;
   if (x + 12 + tw > w) return;
   ctx.fillStyle = pal.spec;
@@ -254,18 +257,15 @@ interface LaneProps {
   id: string;
   name: string;
   kind: 'stem' | 'rest' | 'take';
-  /** The first of your own: a line sets them apart from the song's. */
-  first?: boolean;
   fader: Fader;
   heard: boolean;
   solo: boolean;
   file: string | null;
   state: 'missing' | 'working' | null;
   canvas: (id: string) => (el: HTMLCanvasElement | null) => void;
-  view: RefObject<ViewRange>;
 }
 
-const Lane = memo(function Lane({ id, name, kind, first, fader, heard, solo, file, state, canvas, view }: LaneProps) {
+const Lane = memo(function Lane({ id, name, kind, fader, heard, solo, file, state, canvas }: LaneProps) {
   const ref = useMemo(() => canvas(id), [canvas, id]);
   const setFader = useStore((s) => s.setFader);
   const toggleSolo = useStore((s) => s.toggleSolo);
@@ -274,14 +274,32 @@ const Lane = memo(function Lane({ id, name, kind, first, fader, heard, solo, fil
   const drag = useRef<{ x: number; from: number; travel: number; moved: boolean } | null>(null);
   const [held, setHeld] = useState(false);
   const end = () => { drag.current = null; setHeld(false); };
-  const what = kind === 'rest' ? (name === 'REST' ? 'what the stems leave out' : 'the song') : name;
 
   return (
-    <div className={`lane ${take ? 'own' : ''} ${first ? 'first' : ''} ${heard ? '' : 'unheard'} ${missing ? 'missing' : ''} ${held ? 'held' : ''}`} role="group" aria-label={name}>
+    <div className={`lane ${take ? 'own' : ''} ${heard ? '' : 'unheard'} ${missing ? 'missing' : ''} ${held ? 'held' : ''}`} role="group" aria-label={name}>
+      <div className="lanectl">
+        <div className="lanehead">
+          <span className="lanename" title={file ? `${name} · ${file}` : kind === 'rest' && name !== 'The song' ? 'Everything in the song that is in none of the stems' : name}>{name}</span>
+          <button type="button" className="tool square" aria-pressed={!fader.mute} aria-label={`${name} in the master`}
+            title={fader.mute ? `Put ${name} back in the master` : `Leave ${name} out of the master`}
+            onClick={() => setFader(id, { mute: !fader.mute })}><Icon name={fader.mute ? 'mute' : 'sound'} size={18} /></button>
+          <button type="button" className={`tool square ${solo ? 'lit' : ''}`} aria-pressed={solo} aria-label={`Hear ${name} alone`} disabled={missing}
+            title={solo ? 'Hear everything again' : `Hear ${name} alone. The master stays as it is`}
+            onClick={() => toggleSolo(id)}><Icon name="listen" size={18} /></button>
+          {take && !missing ? <TakeOptions id={id} name={name} fader={fader} />
+            : kind === 'rest' ? <span className="tool square" aria-hidden="true" />
+            : <button type="button" className="tool square" aria-label={`Remove ${name}`}
+              title={take ? 'Remove it from the song. Its file stays where it is' : 'Remove this stem: it is part of the song again'}
+              onClick={() => removeLane(id)}><Icon name="close" size={16} /></button>}
+        </div>
+        <div className="lanelevel">
+          <LaneFader name={name} db={fader.db} mute={!heard} disabled={missing} onChange={(db) => setFader(id, { db })} />
+          <span className="num" aria-hidden="true">{fader.mute ? 'out' : faderText(fader.db)}</span>
+        </div>
+      </div>
       <div className="lanewave"
-        title={missing ? `Not found: ${file ?? name} is gone, or holds another sound now · add the file it was, from wherever that is, and it goes back to this lane`
-          : take ? `${name} · drag to move it earlier or later (Shift for fine) · click to go there${file ? ` · ${file}` : ''}`
-          : `${name} · click to go there${file ? ` · ${file}` : ''}`}
+        title={missing ? `The file ${file ?? name} is gone or holds another sound now. Add it again from wherever it is, and it comes back to this lane`
+          : take ? 'Drag to move it earlier or later · Shift for fine steps · click to go there' : undefined}
         onPointerDown={(e: ReactPointerEvent<HTMLDivElement>) => {
           if (e.button !== 0) return;
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -310,55 +328,44 @@ const Lane = memo(function Lane({ id, name, kind, first, fader, heard, solo, fil
         }}
         onPointerCancel={end} onLostPointerCapture={end}>
         <canvas ref={ref} />
-        <span className="lanename">{take && <span className={`lamp ${state === 'working' ? 'busy' : ''}`} aria-hidden="true" />}{name}</span>
-        {state && <span className={`lanestate ${state}`} role="status">{missing ? 'NOT FOUND WHERE IT WAS' : 'WORKING IT IN…'}</span>}
-      </div>
-      <div className="lanectl">
-        <div className="lanerow">
-          <LaneFader name={name} db={fader.db} mute={!heard} disabled={missing} onChange={(db) => setFader(id, { db })} />
-          <span className="lanedb" aria-hidden="true">{fader.mute ? 'OUT' : faderText(fader.db)}</span>
-          <button className={`lanebtn ${fader.mute ? 'mute' : ''}`} aria-pressed={!!fader.mute} aria-label={`Mute ${name}`}
-            title={fader.mute ? `${name} is out of the master · click to bring it back` : `Take ${what} out of the master`}
-            onClick={() => setFader(id, { mute: !fader.mute })}>M</button>
-          <button className={`lanebtn ${solo ? 'solo' : ''}`} aria-pressed={solo} aria-label={`Hear ${name} alone`} disabled={missing}
-            title={`Hear ${what} by itself · only for listening, never in the master`}
-            onClick={() => toggleSolo(id)}>S</button>
-          {kind === 'rest' ? <span className="lanebtn blank" /> : (
-            <button className="lanebtn off" aria-label={`Take ${name} off`}
-              title={take ? `Take ${name} off the song${file ? ' · its file stays where it is' : ''}` : `Take ${name} off the desk · it is part of the rest again`}
-              onClick={() => removeLane(id)}>✕</button>
-          )}
-        </div>
-        {take && !missing && (
-          <div className="lanerow more">
-            <label className="spec">ROOM <Scrub label={`Room around ${name}`} value={Math.round((fader.room ?? ROOM_START) * 100)} min={0} max={100} step={1} notch={5} perPx={0.5}
-              home={ROOM_START * 100} format={(v) => `${v}%`} disabled={!!fader.raw}
-              title={fader.raw ? 'RAW leaves the take as it was recorded' : 'How much of the song’s room is around it · drag, wheel or type'}
-              onChange={(v) => setFader(id, { room: v / 100 })} /></label>
-            <label className="spec">NUDGE <Scrub label={`Move ${name} in time`} value={fader.nudge ?? 0} min={-NUDGE_MAX_MS} max={NUDGE_MAX_MS} step={1} notch={5}
-              home={0} format={(v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)} ms`}
-              title="Earlier or later in the song · drag, wheel or type, or drag its wave"
-              onChange={(v) => setFader(id, { nudge: v })} /></label>
-            <button className={`lanebtn raw ${fader.raw ? 'mute' : ''}`} aria-pressed={!!fader.raw}
-              title={fader.raw ? 'As it was recorded: no clean-up, no levelling, no room · click to have it worked in'
-                : 'Worked in: rumble and hiss cut, levelled, set against the song. Click to leave it as it was recorded'}
-              onClick={() => setFader(id, { raw: !fader.raw })}>RAW</button>
-          </div>
-        )}
+        {state && <span className={`lanestate ${state}`} role="status">{missing ? 'File not found' : 'Working it into the song…'}</span>}
+        {held && !!fader.nudge && <span className="lanestate">{shiftText(fader.nudge)}</span>}
       </div>
     </div>
   );
 });
 
-function LiveLane({ first, canvas, name, nameRef }: { first: boolean; canvas: LaneProps['canvas']; name: string; nameRef: RefObject<HTMLSpanElement | null> }) {
+/** "12 ms later", "30 ms earlier". */
+const shiftText = (ms: number): string => (Math.abs(ms) < 0.5 ? 'In place' : `${Math.abs(Math.round(ms))} ms ${ms > 0 ? 'later' : 'earlier'}`);
+
+/** What else a recording can be: how much of the room is on it, when it comes in, and whether it is worked on at all. */
+function TakeOptions({ id, name, fader }: { id: string; name: string; fader: Fader }) {
+  const set = (p: Partial<Fader>) => useStore.getState().setFader(id, p);
+  return (
+    <Popover icon="more" label={`More for ${name}`} title="Room, timing and more" bare lit={!!fader.raw}>
+      <div className="popgroup popsliders">
+        <Slider label="Room" value={fader.room ?? ROOM_START} min={0} max={1} rest={0} step={0.01} entryScale={100} ends={['Dry', 'In the room']} format={pct}
+          disabled={!!fader.raw} title={`How much of the song’s own room is around it · ${HOW}`}
+          onChange={(room) => set({ room })} onReset={() => set({ room: ROOM_START })} />
+        <Slider label="Timing" value={fader.nudge ?? 0} min={-NUDGE_MAX_MS} max={NUDGE_MAX_MS} rest={0} step={1} ends={['Earlier', 'Later']} format={shiftText}
+          title={`When it comes in. You can also drag its wave · ${HOW}`} onChange={(nudge) => set({ nudge })} />
+      </div>
+      <div className="popgroup">
+        <PopSwitch label="Leave it as it was recorded" hint="No clean-up, no levelling, no room" on={!!fader.raw} onChange={(raw) => set({ raw })} />
+        <button type="button" className="popitem" onClick={() => { closePopover(); useStore.getState().removeLane(id); }}>
+          <span className="tickbox"><Icon name="trash" size={16} /></span><span className="popword">Remove</span><span className="pophint">Its file stays where it is</span>
+        </button>
+      </div>
+    </Popover>
+  );
+}
+
+function LiveLane({ canvas, name, nameRef }: { canvas: LaneProps['canvas']; name: string; nameRef: RefObject<HTMLSpanElement | null> }) {
   const ref = useMemo(() => canvas(LIVE), [canvas]);
   return (
-    <div className={`lane own live ${first ? 'first' : ''}`} role="group" aria-label={`${name}, recording`}>
-      <div className="lanewave">
-        <canvas ref={ref} />
-        <span className="lanename"><span className="lamp" aria-hidden="true" />YOU</span>
-      </div>
-      <div className="lanectl"><div className="lanerow"><span className="livename" ref={nameRef}>{name}</span></div></div>
+    <div className="lane own live" role="group" aria-label={`${name}, being recorded`}>
+      <div className="lanectl"><div className="lanehead"><span className="lamp signal busy" aria-hidden="true" /><span className="lanename" ref={nameRef}>{name}</span></div></div>
+      <div className="lanewave"><canvas ref={ref} /></div>
     </div>
   );
 }
@@ -390,8 +397,8 @@ function LaneFader({ name, db, mute, disabled, onChange }: { name: string; db: n
 
   return (
     <div ref={ref} className={`lfader ${held ? 'held' : ''} ${mute ? 'quiet' : ''}`} role="slider" tabIndex={disabled ? -1 : 0} aria-disabled={disabled || undefined}
-      aria-label={`${name} level`} aria-valuemin={FADER_MIN} aria-valuemax={FADER_MAX} aria-valuenow={db} aria-valuetext={faderText(db)}
-      title={`${name} · drag, wheel or arrows · Shift for fine · double-click for 0 dB`}
+      aria-label={`${name}, volume`} aria-valuemin={FADER_MIN} aria-valuemax={FADER_MAX} aria-valuenow={db} aria-valuetext={faderText(db)}
+      title={`How loud it is in the song · ${HOW}`}
       onPointerDown={(e: ReactPointerEvent<HTMLDivElement>) => {
         if (e.button !== 0 || disabled) return;
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -430,58 +437,17 @@ function LaneFader({ name, db, mute, disabled, onChange }: { name: string; db: n
   );
 }
 
-/** Nothing on the desk yet: what may go there. */
-function DeskEmpty() {
-  const add = useStore((s) => s.addToDesk);
-  const reading = useStore((s) => s.deskReading !== null);
-  return (
-    <div className="deskempty">
-      <button className="btn btn-sm btn-secondary" disabled={reading} onClick={() => void add()}>ADD STEMS…</button>
-      <span className="spec">DROP THE SONG’S STEMS HERE, OR THE ZIP THEY CAME IN: EACH GETS A FADER. OR PRESS REC AND SING OVER IT.</span>
-    </div>
-  );
-}
-
-function DeskFoot({ reading, stems, missing, takes, replaced, solo, empty }: {
-  reading: { done: number; total: number; name: string } | null; stems: number; missing: number; takes: number; replaced: boolean; solo: boolean; empty: boolean;
-}) {
-  const add = useStore((s) => s.addToDesk);
-  const removeStems = useStore((s) => s.removeStems);
-  const said = reading ? `${reading.name.toUpperCase()}${reading.done < reading.total ? ` · ${reading.done + 1} OF ${reading.total}` : ''}`
-    : empty ? 'YOUR FILE IS NEVER TOUCHED · EVERY FADER AT 0 IS EXACTLY WHAT YOU LOADED'
-    : solo ? 'SOLO IS ONLY FOR LISTENING · THE MASTER KEEPS EVERY LANE THAT ISN’T OUT'
-    : replaced ? 'STEMS OF ANOTHER RENDER · THEY PLAY IN THE SONG’S PLACE'
-    : stems > 0 ? 'EVERY FADER AT 0 IS YOUR FILE · REST IS WHAT THE STEMS LEAVE OUT'
-    : 'DRAG A TAKE’S WAVE TO MOVE IT · EACH RECORDING IS A FILE OF ITS OWN IN J-MASTER TAKES';
-  return (
-    <>
-      {!empty && (
-        <span className="deskadd">
-          <button className="btn btn-sm btn-ghost" disabled={!!reading} title="Stems of this song, the ZIP they came in, or one sound to lay on top" onClick={() => void add()}>+ ADD</button>
-          {stems + missing > 0 && (
-            <button className="btn btn-sm btn-ghost" disabled={!!reading} title="Take every stem off the desk: the file plays again as it is" onClick={() => removeStems()}>STEMS OFF</button>
-          )}
-        </span>
-      )}
-      {reading && <span className="lamp run deskbusy" aria-hidden="true" />}
-      <span className="spec deskhint" role="status" title={said}>{said}</span>
-    </>
-  );
-}
-
-const VERSIONS: [Version, string, string][] = [
-  ['full', 'FULL', 'Every lane in'],
-  ['instrumental', 'INSTRUMENTAL', 'The song without its singer: every vocal stem out'],
-  ['acapella', 'ACAPELLA', 'The voice alone: only the vocal stems'],
+const VERSIONS: { id: Version; label: string; title: string }[] = [
+  { id: 'full', label: 'Everything', title: 'The whole song' },
+  { id: 'instrumental', label: 'Without vocals', title: 'An instrumental: every vocal stem is left out' },
+  { id: 'acapella', label: 'Vocals only', title: 'Just the voice' },
 ];
 
-function Versions({ version }: { version: Version | null }) {
-  const setVersion = useStore((s) => s.setVersion);
-  return (
-    <span className="wseg pick versions" role="group" aria-label="Version">
-      {VERSIONS.map(([v, label, title]) => (
-        <button key={v} className={version === v ? 'on' : ''} aria-pressed={version === v} title={title} onClick={() => setVersion(v)}>{label}</button>
-      ))}
-    </span>
-  );
+/** The song without its singer, or the singer alone, in one press. */
+export function Versions() {
+  const stems = useStore((s) => s.deskStems);
+  const faders = useStore((s) => s.faders);
+  const there = stems.filter((x) => !x.missing);
+  if (!there.some((x) => x.kind === 'vocal')) return null;
+  return <Seg label="Which version to master" value={versionOf(there, faders) ?? 'own'} options={VERSIONS} onPick={(v) => { if (v !== 'own') useStore.getState().setVersion(v); }} />;
 }

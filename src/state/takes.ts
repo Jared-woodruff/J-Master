@@ -1,6 +1,6 @@
-// TAKES: up to six versions of one song, told apart by letter and never by
-// name, heard in step and at one loudness, and each with a stamp that says
-// what to do with it. The checks propose the stamp; whoever listens decides.
+// Compare versions: up to six versions of one song, told apart by letter and
+// never by name, heard in step and at one loudness, and each with a stamp that
+// says what to do with it. The checks propose the stamp; whoever listens decides.
 //
 // Nothing here changes the console: a take only goes there when it is
 // opened in it, as any file is.
@@ -9,9 +9,10 @@ import { engine, type TempoInfo } from '../audio/engine';
 import { PRESETS } from '../audio/dsp/params';
 import { rideTips } from '../audio/analysis/ride-tips';
 import { hookStart, stageOf, startIn, TakesPlayer, type TakePlace } from '../audio/takes-player';
-import { judgeTake, keptAs, nextVerdict, type TakeReport, type Verdict } from '../lib/take-verdict';
+import { judgeTake, keptAs, type TakeReport, type Verdict } from '../lib/take-verdict';
 import { filePathOf } from '../lib/filepath';
 import { deriveDiagnosis, partsCheck, rideIssue, tempoCheck, type DiagCheck, type DiagIssue } from './diagnosis';
+import { plural } from './desk';
 import { fileErrorText } from './files';
 import { useStore } from './store';
 
@@ -112,8 +113,6 @@ interface TakesState {
   /** Yours to keep, or no longer. */
   keep(id?: number | null): void;
   kill(id?: number | null): void;
-  /** The next stamp round. */
-  restamp(id: number): void;
   /** Opens a take in the console, as any file. */
   master(id?: number | null): Promise<void>;
   keptToBatch(): void;
@@ -162,13 +161,13 @@ export const useTakes = create<TakesState>((set, get) => {
   };
 
   async function read(id: number): Promise<void> {
-    const name = byId(id)!.name.toUpperCase();
+    const name = byId(id)!.name;
     patch(id, { status: 'reading' });
     let bytes: ArrayBuffer | null;
     try {
       bytes = await bytesOf(sources.get(id)!);
     } catch (err) {
-      if (byId(id)) refuse(id, `CAN'T OPEN ${name} · ${fileErrorText(err)}`);
+      if (byId(id)) refuse(id, `Can’t open ${name}: ${fileErrorText(err)}.`);
       return;
     }
     if (!byId(id)) return;
@@ -179,7 +178,7 @@ export const useTakes = create<TakesState>((set, get) => {
       const { durationSec, clippedRuns } = pcm;
       if (!(durationSec > 0)) throw new Error('nothing in it');
       if (durationSec > MAX_TAKE_SEC) {
-        refuse(id, `${name} IS OVER ${MAX_TAKE_SEC / 60} MINUTES · LEFT OUT`);
+        refuse(id, `${name} is longer than ${MAX_TAKE_SEC / 60} minutes, so it was left out.`);
         return;
       }
       const buffer = new AudioBuffer({ numberOfChannels: 2, length: pcm.l.length, sampleRate: engine.sampleRate });
@@ -221,7 +220,7 @@ export const useTakes = create<TakesState>((set, get) => {
       });
       sync();
     } catch {
-      if (byId(id)) refuse(id, `CAN'T READ ${name} · UNSUPPORTED OR DAMAGED FILE`);
+      if (byId(id)) refuse(id, `Can’t read ${name}. The file is damaged, or of a kind J-Master doesn’t know.`);
     }
   }
 
@@ -261,7 +260,7 @@ export const useTakes = create<TakesState>((set, get) => {
         fresh.push({ name: f.name, src: { file, path } });
       }
       if (fresh.length === 0) {
-        if (files.length > 0) toast(files.length > 1 ? 'THOSE TAKES ARE HERE ALREADY' : 'THAT TAKE IS HERE ALREADY', 'info');
+        if (files.length > 0) toast(files.length > 1 ? 'Those versions are here already.' : 'That version is here already.', 'info');
         return;
       }
       const room = MAX_TAKES - get().takes.length;
@@ -273,9 +272,8 @@ export const useTakes = create<TakesState>((set, get) => {
           hookSec: 0, report: null, mine: null, heard: false,
         };
       });
-      if (fresh.length > joining.length) {
-        toast(`SIX TAKES AT A TIME · ${fresh.length - joining.length} LEFT OUT`, 'warn');
-      }
+      const over = fresh.length - joining.length;
+      if (over > 0) toast(`${plural(over, 'file')} ${over === 1 ? 'was' : 'were'} left out: there is room for six versions.`, 'warn');
       if (joining.length === 0) return;
       const all = [...get().takes, ...joining];
       const letters = dealLetters(all.map((t) => ({
@@ -291,7 +289,7 @@ export const useTakes = create<TakesState>((set, get) => {
         try {
           picked = await bridge().pickFiles('takes');
         } catch (err) {
-          toast(`CAN'T ADD TAKES · ${fileErrorText(err)}`, 'fault');
+          toast(`Can’t add versions: ${fileErrorText(err)}.`, 'fault');
           return;
         }
         if (picked) get().add(picked);
@@ -357,7 +355,7 @@ export const useTakes = create<TakesState>((set, get) => {
         await takesPlayer.play();
       } catch (err) {
         set({ playing: false });
-        toast(`CAN'T PLAY THE TAKES · ${fileErrorText(err)}`, 'fault');
+        toast(`Can’t play the versions: ${fileErrorText(err)}.`, 'fault');
       }
     },
 
@@ -417,15 +415,6 @@ export const useTakes = create<TakesState>((set, get) => {
       if (t) patch(t.id, { mine: t.mine === 'killed' ? null : 'killed' });
     },
 
-    restamp(id) {
-      const t = byId(id);
-      const now = t && verdictOf(t);
-      if (!t || !now) return;
-      const next = nextVerdict(now);
-      // All the way round: the checks' own word again.
-      patch(id, { mine: next === t.report?.verdict ? null : next });
-    },
-
     async master(id = get().selected) {
       const t = byId(id);
       const main = useStore.getState();
@@ -443,19 +432,19 @@ export const useTakes = create<TakesState>((set, get) => {
       main.openBatch(true);
       main.addBatchDroppedFiles(kept.map((t) => {
         const src = sources.get(t.id)!;
-        // (Picked in the file dialog, it is a path; BATCH reads it from there.)
+        // (Picked in the file dialog, it is a path; the list reads it from there.)
         return src.file ?? Object.assign(new File([], t.name), { path: src.path });
       }));
       // (One that is in the queue already isn't queued twice.)
       const n = useStore.getState().batchItems.length - main.batchItems.length;
-      toast(n > 0 ? `${n} KEPT TAKE${n > 1 ? 'S' : ''} QUEUED IN BATCH` : 'WHAT YOU KEPT IS IN BATCH ALREADY', n > 0 ? 'run' : 'info');
+      toast(n > 0 ? `${plural(n, 'kept version')} added to the list` : 'What you kept is in the list already.', n > 0 ? 'run' : 'info');
     },
   };
 });
 
 /**
- * What a key does while TAKES is the sheet on top; null when it is none of
- * its business. A letter, or a number, is a take.
+ * What a key does while Compare versions is the sheet on top; null when it is
+ * none of its business. A letter, or a number, is a version.
  */
 export function takeKey(e: { code: string; key: string }): (() => void) | null {
   const s = useTakes.getState();

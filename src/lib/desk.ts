@@ -1,5 +1,5 @@
-// SIT IN as data: what lies on the desk over the song. The generator's
-// stems, REST (whatever they leave out), and what you sang or played on top,
+// Stems and recordings as data: what lies on the desk over the song. The generator's
+// stems, the rest (whatever they leave out), and what you sang or played on top,
 // a fader each. What the faders ask for is the same few lines of arithmetic
 // for what plays and for what is written. Pure: no store, no audio.
 import type { ChainParams } from '../audio/dsp/params';
@@ -12,11 +12,11 @@ export const STEM = 'stem:';
 /**
  * A stem of another render of the song begins with this: it isn't in the
  * file, so it can't be turned down in it. A set of them plays in the song's
- * place, and REST, which is then the whole song, stays silent.
+ * place, and the rest, which is then the whole song, stays silent.
  */
 export const APART = 'alt:';
 export const isApart = (lane: { id: string }): boolean => lane.id.startsWith(APART);
-/** The song's place is taken by stems of another render: REST is out, and is no lane of its own. */
+/** The song's place is taken by stems of another render: the rest is out, and is no lane of its own. */
 export const songReplaced = (stems: readonly { id: string; missing?: boolean }[]): boolean => stems.some((s) => isApart(s) && !s.missing);
 
 export const FADER_MIN = -24;
@@ -41,7 +41,7 @@ export type StemKind = 'vocal' | 'instrumental' | 'part';
 
 export interface DeskStem {
   id: string;
-  /** What the lane is called: VOCALS, DRUMS. */
+  /** What the lane is called: Vocals, Drums. */
   name: string;
   kind: StemKind;
   /** The file it came from, and where that is (null: nowhere to go back to). */
@@ -94,7 +94,7 @@ type Lane = { id: string };
 /**
  * What the faders make of the song, in the terms the mix is made in: the
  * source at one gain, and each layer added or taken away from it. A stem is
- * in the source already, so its gain is by how much it differs from REST's;
+ * in the source already, so its gain is by how much it differs from the rest's;
  * a take is not, so its gain is its own. Null when nothing moves: with every
  * fader at 0 it is the file itself that plays.
  *
@@ -131,12 +131,13 @@ export function deskLost(stems: readonly DeskStem[], takes: readonly DeskTake[],
 export function lostText(lost: readonly { id: string; name: string }[]): string | null {
   if (lost.length === 0) return null;
   const one = lost.length === 1, sound = lost.every((x) => x.id.startsWith(TAKE));
-  return `${lost.map((x) => x.name).join(', ')} NOT FOUND · THE MASTER GOES OUT WITHOUT ${sound ? (one ? 'IT' : 'THEM') : one ? 'ITS FADER' : 'THEIR FADERS'}`;
+  const without = sound ? (one ? 'it' : 'them') : one ? 'its volume change' : 'their volume changes';
+  return `Not found: ${lost.map((x) => x.name).join(', ')}. The master goes out without ${without}.`;
 }
 
 /** The number the next recording over this song gets. */
 export const nextTakeNumber = (takes: readonly { name: string }[]): number =>
-  takes.reduce((top, t) => Math.max(top, Number(/^TAKE (\d+)$/.exec(t.name)?.[1] ?? 0)), 0) + 1;
+  takes.reduce((top, t) => Math.max(top, Number(/^Recording (\d+)$/.exec(t.name)?.[1] ?? 0)), 0) + 1;
 
 // ── versions: the same song without its singer, or with nothing else ──
 export type Version = 'full' | 'instrumental' | 'acapella';
@@ -168,15 +169,15 @@ export function asVersion(stems: readonly DeskStem[], faders: Faders, version: V
   return withFader(out, REST, { mute: version === 'acapella' || songReplaced(stems) });
 }
 
-/** What a report or an export says of the desk: "VOCALS +1.5 dB · DRUMS OUT · TAKE 1". */
+/** What a report or an export says of the desk: "Vocals +1.5 dB", "Drums muted", "Recording 1". */
 export function deskSummary(stems: readonly DeskStem[], takes: readonly DeskTake[], faders: Faders): string[] {
   const out: string[] = [];
   const say = (name: string, f: Fader) => {
-    if (f.mute) out.push(`${name} OUT`);
+    if (f.mute) out.push(`${name} muted`);
     else if (f.db !== 0) out.push(`${name} ${faderText(f.db)}`);
   };
   for (const s of stems) say(s.name, faderOf(faders, s.id));
-  if (!songReplaced(stems)) say(stems.length > 0 ? 'REST' : 'THE SONG', faderOf(faders, REST));
+  if (!songReplaced(stems)) say(stems.length > 0 ? 'The rest' : 'The song', faderOf(faders, REST));
   for (const t of takes) {
     const f = faderOf(faders, t.id);
     if (!f.mute) out.push(f.db === 0 ? t.name : `${t.name} ${faderText(f.db)}`);
@@ -197,20 +198,20 @@ export const faderText = (db: number): string => `${db > 0 ? '+' : db < 0 ? '−
 // ── what a stem is, from what its file is called ──────────────────────
 /** Most telling first: "no vocals" is not a vocal, "bass guitar" is a bass. */
 const PARTS: [RegExp, string, StemKind][] = [
-  [/\b(no|without|minus|less)[\s_-]*(voc|voice|vox)|instrumental|\binst\b|karaoke|minus[\s_-]*one|accompan/i, 'INSTRUMENTAL', 'instrumental'],
-  [/back(ing|ground|up)?[\s_-]*(voc|vox|voice|sing)|\bbgv|\bbv[sx]?\b|harmon(y|ies)|choir|adlib|ad-lib/i, 'BACKING VOCALS', 'vocal'],
-  [/voc|\bvox\b|voice|\bsing(er|ing)?\b|a[\s_-]?cap+ella/i, 'VOCALS', 'vocal'],
-  [/perc/i, 'PERCUSSION', 'part'],
-  [/drum|\bkit\b|\bbeat/i, 'DRUMS', 'part'],
-  [/bass|\b808/i, 'BASS', 'part'],
-  [/guit|\bgtr/i, 'GUITAR', 'part'],
-  [/piano|\bkeys?\b|keyboard|organ|rhodes/i, 'KEYS', 'part'],
-  [/synth|\bpads?\b|\barp/i, 'SYNTH', 'part'],
-  [/string|violin|viola|cello|orchest/i, 'STRINGS', 'part'],
-  [/brass|horns?\b|trumpet|trombone|\bsax/i, 'BRASS', 'part'],
-  [/woodwind|flute|clarinet|oboe/i, 'WOODWINDS', 'part'],
-  [/\bs?fx\b|effects?\b/i, 'FX', 'part'],
-  [/\bother|\brest\b|residual|\bmisc|\bmusic\b/i, 'OTHER', 'part'],
+  [/\b(no|without|minus|less)[\s_-]*(voc|voice|vox)|instrumental|\binst\b|karaoke|minus[\s_-]*one|accompan/i, 'Instrumental', 'instrumental'],
+  [/back(ing|ground|up)?[\s_-]*(voc|vox|voice|sing)|\bbgv|\bbv[sx]?\b|harmon(y|ies)|choir|adlib|ad-lib/i, 'Backing vocals', 'vocal'],
+  [/voc|\bvox\b|voice|\bsing(er|ing)?\b|a[\s_-]?cap+ella/i, 'Vocals', 'vocal'],
+  [/perc/i, 'Percussion', 'part'],
+  [/drum|\bkit\b|\bbeat/i, 'Drums', 'part'],
+  [/bass|\b808/i, 'Bass', 'part'],
+  [/guit|\bgtr/i, 'Guitar', 'part'],
+  [/piano|\bkeys?\b|keyboard|organ|rhodes/i, 'Keys', 'part'],
+  [/synth|\bpads?\b|\barp/i, 'Synth', 'part'],
+  [/string|violin|viola|cello|orchest/i, 'Strings', 'part'],
+  [/brass|horns?\b|trumpet|trombone|\bsax/i, 'Brass', 'part'],
+  [/woodwind|flute|clarinet|oboe/i, 'Woodwinds', 'part'],
+  [/\bs?fx\b|effects?\b/i, 'Effects', 'part'],
+  [/\bother|\brest\b|residual|\bmisc|\bmusic\b/i, 'Other', 'part'],
 ];
 
 /** A name `readStemNames` gave because it knew the part, not one of the file's own. */
@@ -247,9 +248,9 @@ export function readStemNames(files: readonly string[], song: string | null): { 
     if (title.length > 2 && rest.toLowerCase().startsWith(title)) rest = rest.slice(title.length);
     const part = partOf(rest) ?? (rest === full ? undefined : partOf(full));
     const own = words(rest).trim() || words(full).trim();
-    const name = part ? part[1] : own.toUpperCase().slice(0, 18).trim() || 'STEM';
-    const n = (seen.get(name) ?? 0) + 1;
-    seen.set(name, n);
+    const name = part ? part[1] : own.slice(0, 18).trim() || 'Stem';
+    const key = name.toLowerCase(), n = (seen.get(key) ?? 0) + 1;
+    seen.set(key, n);
     return { name: n === 1 ? name : `${name} ${n}`, kind: part ? part[2] : 'part' };
   });
 }
@@ -374,6 +375,16 @@ export interface SavedDesk {
 }
 
 const text = (v: unknown, most: number): string => (typeof v === 'string' ? v.slice(0, most) : '');
+/**
+ * A lane's name out of a project. Up to 3.3 the desk wrote its own in
+ * capitals (VOCALS, TAKE 2): those read as it would give them now.
+ */
+function laneName(v: unknown): string {
+  const name = text(v, 24), said = name.replace(/ \d+$/, '');
+  const now = said === 'TAKE' ? 'Recording' : said === 'STEM' ? 'Stem' : said === 'FX' ? 'Effects'
+    : PARTS.find(([, part]) => part.toUpperCase() === said)?.[1];
+  return now ? now + name.slice(said.length) : name;
+}
 const markOf = (v: unknown): number[] => (Array.isArray(v) ? v : []).slice(0, 16).filter((x) => typeof x === 'number' && Number.isFinite(x));
 
 export function cleanDesk(raw: unknown): SavedDesk | null {
@@ -393,7 +404,7 @@ export function cleanDesk(raw: unknown): SavedDesk | null {
         lag: s.laid.lag, gain: s.laid.gain, length: s.laid.length, mark: markOf(s.laid.mark),
       } : null;
     return [{
-      id: s.id, name: text(s.name, 24).toUpperCase() || 'STEM', kind, file: text(s.file, 300), path: text(s.path, 1000),
+      id: s.id, name: laneName(s.name) || 'Stem', kind, file: text(s.file, 300), path: text(s.path, 1000),
       ...(text(s.entry, 500) ? { entry: text(s.entry, 500) } : {}),
       ...(laid ? { laid } : {}),
     }];
@@ -401,7 +412,7 @@ export function cleanDesk(raw: unknown): SavedDesk | null {
   const takes = (Array.isArray(r.takes) ? r.takes : []).slice(-MOST_TAKES).flatMap((t: any): SavedDesk['takes'] => {
     if (!t || !text(t.path, 1000) || !fresh(t.id, TAKE)) return [];
     return [{
-      id: t.id, name: text(t.name, 24).toUpperCase() || 'TAKE', path: text(t.path, 1000),
+      id: t.id, name: laneName(t.name) || 'Recording', path: text(t.path, 1000),
       at: Math.round(within(t.at, -48000 * 60, 48000 * 36000, 0)), lengthSec: within(t.lengthSec, 0, 36000, 0), mark: markOf(t.mark),
       recorded: t.recorded !== false,
     }];

@@ -1,201 +1,204 @@
-// Batch album processing: queue tracks, apply the current console settings to
-// every one, render sequentially, save into a chosen folder.
-import { useStore, encodeOptionsFrom, findPreset, consoleMatchesPreset } from '../state/store';
-import { LevelsPicker } from './AlbumDialog';
-import { MetaFields } from './MetaFields';
-import { FormatPicker } from './FormatPicker';
-import { HouseChip } from './MatchDialog';
-import { Phrases } from './Phrases';
-import { effectiveBitDepth, effectiveRate } from '../audio/encode';
+// Several songs: put them in a list, and each is mastered in the style that
+// suits it, or all of them with the settings as they stand, one after
+// another, into one folder.
+import { useRef, useState } from 'react';
+import { useStore, findPreset, itemStyle, type BatchItem } from '../state/store';
 import { PRESETS } from '../audio/dsp/params';
 import { lufsText } from '../lib/level-text';
-import { useSheetFocus } from '../lib/use-sheet-focus';
+import { styleOf } from '../lib/step-status';
+import { LevelsPicker } from './AlbumDialog';
+import { FormatPicker } from './FormatPicker';
+import { Grip } from './Grip';
+import { Icon } from './Icon';
+import { HouseChip } from './MatchTab';
+import { CoverPicker, MetaFields } from './MetaFields';
+import { Seg } from './Choice';
+import { Sheet } from './Sheet';
+
+const st = () => useStore.getState();
+type State = ReturnType<typeof useStore.getState>;
+
+/** The settings as they stand, by their style's name. */
+const nowText = (s: State): string => {
+  const { name, changed } = styleOf(s);
+  return !name ? 'your settings' : changed ? `${name}, changed` : name;
+};
 
 export function BatchDialog() {
   const open = useStore((s) => s.batchOpen);
+  return open ? <Batch /> : null;
+}
+
+function Batch() {
   const items = useStore((s) => s.batchItems);
   const running = useStore((s) => s.batchRunning);
   const dir = useStore((s) => s.batchDir);
-  const targetLufs = useStore((s) => s.targetLufs);
-  const levels = useStore((s) => s.albumLevels);
-  const userPresets = useStore((s) => s.userPresets);
-  const consoleName = useStore((s) => {
-    const base = findPreset(s, s.presetId ?? s.lastPresetId);
-    if (!base) return 'CUSTOM';
-    return consoleMatchesPreset(s, base) ? base.name : `${base.name} (MODIFIED)`;
-  });
-  const openBatch = useStore((s) => s.openBatch);
-  const addBatchFiles = useStore((s) => s.addBatchFiles);
-  const clearBatch = useStore((s) => s.clearBatch);
-  const chooseBatchDir = useStore((s) => s.chooseBatchDir);
-  const startBatch = useStore((s) => s.startBatch);
-  const cancelBatch = useStore((s) => s.cancelBatch);
-  // Re-render when the delivery format changes (the subtitle names it).
-  useStore((s) => `${s.exportFormat}:${s.exportBitDepth}:${s.exportRate}:${s.exportMp3Kbps}:${s.exportOpusKbps}`);
-  const removeBatchItem = useStore((s) => s.removeBatchItem);
-  const assembling = useStore((s) => s.albumAssembling !== null);
-  const toggleItemFixes = useStore((s) => s.toggleItemFixes);
   const dragging = useStore((s) => s.fileDrag !== null && s.fileDrag.images < s.fileDrag.count) && !running;
+  const [held, setHeld] = useState<number | null>(null);
+  const list = useRef<HTMLUListElement>(null);
 
-  const sheetRef = useSheetFocus<HTMLDivElement>(open);
+  const bridge = (window as any).jmaster;
+  const hasBridge = Boolean(bridge?.chooseDirectory);
+  const todo = items.filter((i) => i.status !== 'done').length;
+  const lastSaved = items.reduce<string | undefined>((path, i) => i.outPath ?? path, undefined);
+  const nth = items.findIndex((i) => i.status === 'working') + 1;
+  // The whole run as one figure: finished songs plus the one in hand.
+  const overall = items.reduce((a, i) => a + (i.status === 'done' || i.status === 'failed' ? 1 : i.status === 'working' ? i.pct : 0), 0) / Math.max(1, items.length);
 
-  if (!open) return null;
+  const start = async () => {
+    if (hasBridge && !st().batchDir) await st().chooseBatchDir();
+    if (!hasBridge || st().batchDir) void st().startBatch();
+  };
 
-  const hasBridge = Boolean((window as any).jmaster?.chooseDirectory);
-  const encode = encodeOptionsFrom(useStore.getState());
-  const fmtLabel = encode.format === 'mp3' ? `MP3 ${encode.mp3Kbps}`
-    : encode.format === 'opus' ? `OPUS ${encode.opusKbps}`
-    : `${encode.format.toUpperCase()} ${effectiveRate(encode) === 44100 ? '44.1K' : '48K'}/${effectiveBitDepth(encode) === 32 ? '32F' : effectiveBitDepth(encode)}`;
-  const lands = `${levels === 'record' ? 'LOUDEST SONG AT ' : ''}${targetLufs.toFixed(1)} LUFS`;
-  const subtitle = `APPLIES CURRENT CONSOLE · ${consoleName} · ${lands} · ${fmtLabel}`;
-  const done = items.filter((i) => i.status === 'done').length;
-  const failed = items.filter((i) => i.status === 'failed').length;
-  // The whole run as one figure: finished tracks plus the one in hand.
-  const overall = items.length > 0
-    ? items.reduce((a, i) => a + (i.status === 'done' || i.status === 'failed' ? 1 : i.status === 'working' ? i.pct : 0), 0) / items.length
-    : 0;
-  const statusWord = (st: string) => (st === 'done' ? 'Mastered' : st === 'failed' ? 'Failed' : st === 'working' ? 'Rendering' : 'Waiting');
+  if (items.length === 0) {
+    return (
+      <Sheet title="Several songs" className="batch" onClose={() => st().openBatch(false)}>
+        <div className={`sheetdrop ${dragging ? 'over' : ''}`}>
+          <h2>{dragging ? 'Drop them here' : 'Master them all in one go'}</h2>
+          <p>J-Master fixes what is wrong with each song and gives it a style that suits it, or gives them all the settings you have now. They are saved in one folder, and you can put an album together from them.</p>
+          <button type="button" className="btn btn-accent btn-lg" onClick={() => void st().addBatchFiles()}>Add songs</button>
+          <span className="note">or drop them in this window</span>
+        </div>
+      </Sheet>
+    );
+  }
 
   return (
-    <div className="scrim" onPointerDown={(e) => { if (e.target === e.currentTarget && !running) openBatch(false); }}>
-      <div className="dialog frame" role="dialog" aria-modal="true" tabIndex={-1} ref={sheetRef} aria-label="Batch master" style={{ width: 620 }}>
-        <span className="xh tl">+</span><span className="xh tr">+</span>
-        <span className="xh bl">+</span><span className="xh br">+</span>
-
-        <div>
-          <div className="display dtitle">Batch master</div>
-          <div className="spec dsub"><Phrases text={subtitle} /></div>
-        </div>
-
-        <div className="drow">
-          <button className="btn btn-sm btn-secondary" disabled={running} onClick={() => void addBatchFiles()}>ADD TRACKS</button>
-          <button className="btn btn-sm btn-ghost" disabled={running || items.length === 0} onClick={clearBatch}>CLEAR</button>
-          <span className="grow" style={{ flex: 1 }} />
-          {running && (
-            <span className="spec" role="status">{Math.round(overall * 100)}% OF THE RUN</span>
-          )}
-        </div>
-        <div className="drow fmtrow">
-          <FormatPicker disabled={running} compact />
-        </div>
-        <LevelsPicker disabled={running} />
-
-        <MetaFields disabled={running} />
-
-        {hasBridge && (
-          <div className="drow">
-            <span className="spec" style={{ width: 64 }}>OUTPUT</span>
-            <span className="spec-value path-tail" style={{ flex: 1 }} title={dir ?? undefined}>
-              <bdi>{dir ?? 'CHOOSE A FOLDER'}</bdi>
-            </span>
-            <button className="btn btn-sm btn-secondary" disabled={running} onClick={() => void chooseBatchDir()}>CHOOSE</button>
-          </div>
-        )}
-
-        <div className={`batchlist ${dragging ? 'dragover' : ''}`}>
-          {(items.length === 0 || dragging) && (
-            <div className="spec" style={{ padding: 'var(--space-4)', textAlign: 'center', color: dragging ? 'var(--text-accent)' : undefined }}>
-              {dragging ? 'DROP TO QUEUE · AUDIO FILES ONLY' : 'DROP TRACKS ANYWHERE ON THIS DIALOG · OR ADD TRACKS'}
-            </div>
-          )}
-          {items.map((it, idx) => (
-            <div key={it.id} className="batchrow">
-              <span className="border" style={{ display: 'inline-flex', flexDirection: 'column', gap: 1 }}>
-                <button className="breorder" disabled={running || idx === 0} aria-label={`Move ${it.name} up`}
-                  onClick={() => useStore.getState().moveBatchItem(it.id, -1)} title="Move up">▲</button>
-                <button className="breorder" disabled={running || idx === items.length - 1} aria-label={`Move ${it.name} down`}
-                  onClick={() => useStore.getState().moveBatchItem(it.id, 1)} title="Move down">▼</button>
-              </span>
-              <span className="spec" style={{ width: 22, flex: 'none' }}>{(idx + 1).toString().padStart(2, '0')}</span>
-              <span
-                role="img" aria-label={statusWord(it.status)}
-                className={`lamp ${
-                  it.status === 'done' ? 'run' : it.status === 'failed' ? 'fault' : it.status === 'working' ? 'signal' : ''
-                }`}
-              />
-              <span className="bname" title={it.name}>{it.name}</span>
-              <select
-                className="bselect"
-                // A preset that no longer exists reads as what it now is: the console.
-                value={findPreset({ userPresets }, it.presetId) ? it.presetId ?? '' : ''}
-                disabled={running}
-                title="Sound for this track: the current console, one of your presets, or a genre"
-                onChange={(e) => useStore.getState().setBatchItemPreset(it.id, e.target.value || null)}
-              >
-                <option value="">CONSOLE</option>
-                {userPresets.length > 0 && (
-                  <optgroup label="YOURS">
-                    {userPresets.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                  </optgroup>
-                )}
-                <optgroup label="GENRES">
-                  {PRESETS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                </optgroup>
-              </select>
-              {/* Where the track stands, in one fixed column: the fixes on offer
-                  while it waits, the step over its bar while it renders, then
-                  what came out (or why nothing did). */}
-              <div className="bstate">
-                {it.status === 'pending' && <HouseChip item={it} />}
-                {it.error ? (
-                  <span className="spec bphase fault">{it.error}</span>
-                ) : it.status === 'done' && it.outLufs !== undefined ? (
-                  <span className={`spec bresult ${it.phase.includes('SHORT') ? 'warn' : ''}`} title={it.outPath}>
-                    {lufsText(it.outLufs)}
-                  </span>
-                ) : it.status === 'pending' && it.scanned && it.fixes && it.fixes.length > 0 ? (
-                  <button
-                    className={`bfix ${it.fixesEnabled ? 'on' : ''}`} aria-pressed={it.fixesEnabled}
-                    disabled={running}
-                    title={`Diagnosed: ${it.fixes.map((f) => f.fixLabel).join(' · ')} · click to ${it.fixesEnabled ? 'skip' : 'apply'}`}
-                    onClick={() => toggleItemFixes(it.id)}
-                  >
-                    <span className={`lamp ${it.fixesEnabled ? 'warn' : ''}`} style={{ width: 6, height: 6 }} />
-                    FIX {it.fixes.length}
-                  </button>
-                ) : (
-                  <span className="spec bphase">{it.phase}</span>
-                )}
-                {it.status === 'working' && (
-                  <div className="meter-track">
-                    <div className="meter-fill accent" style={{ width: `${Math.round(it.pct * 100)}%` }} />
-                  </div>
-                )}
-              </div>
-              <button className="bremove" disabled={running || assembling} aria-label={`Remove ${it.name} from the queue`}
-                title="Take this track out of the queue" onClick={() => removeBatchItem(it.id)}>×</button>
-            </div>
-          ))}
-        </div>
-
-        <div className="drow" style={{ justifyContent: 'space-between' }}>
-          <span style={{ display: 'flex', gap: 10, alignItems: 'center', minWidth: 0 }}>
-            {/* Long counts wrap, rather than push MASTER ALL out of line. */}
-            <span className="spec" style={{ whiteSpace: 'normal', minWidth: 0 }}>
-              <Phrases text={`${items.length} ${items.length === 1 ? 'TRACK' : 'TRACKS'} · ${done} DONE${failed ? ` · ${failed} FAILED` : ''}`} />
-            </span>
-            <button className="btn btn-sm btn-secondary" disabled={running || items.length === 0}
-              onClick={() => { useStore.getState().openBatch(false); useStore.getState().openAlbum(true); }}
-              title="Assemble this queue into a CD image + CUE sheet">
-              ALBUM / CD…
+    <Sheet title="Several songs" className="batch" busy={running} onClose={() => st().openBatch(false)}
+      foot={(
+        <>
+          <button type="button" className="btn btn-secondary" disabled={running}
+            title="One long file for a CD, with the songs in order and the silence between them"
+            onClick={() => st().openAlbum(true)}>Put an album together</button>
+          <span className="grow" />
+          {running ? (
+            <>
+              <span className="num" role="status">{nth > 0 ? `Song ${nth} of ${items.length}, ` : ''}{Math.round(overall * 100)}%</span>
+              <button type="button" className="btn btn-secondary" onClick={() => st().cancelBatch()}>Stop after this song</button>
+            </>
+          ) : todo === 0 ? (
+            <>
+              <button type="button" className={`btn ${lastSaved ? 'btn-secondary' : 'btn-accent'}`} onClick={() => void start()}
+                title="With the settings as they are now">Master {items.length === 1 ? 'it' : 'them'} again</button>
+              {lastSaved && <button type="button" className="btn btn-accent" onClick={() => bridge.showInFolder(lastSaved)}>Show in folder</button>}
+            </>
+          ) : (
+            <button type="button" className="btn btn-accent" onClick={() => void start()}>
+              Master {items.length === 1 ? 'it' : todo === items.length ? `all ${todo}` : `the other ${todo === 1 ? 'one' : todo}`}{hasBridge && !dir ? '…' : ''}
             </button>
-          </span>
-          <div style={{ display: 'flex', gap: 8, flex: 'none' }}>
-            {!running && <button className="btn btn-secondary" onClick={() => openBatch(false)}>CLOSE</button>}
-            {running ? (
-              <button className="btn btn-secondary" onClick={cancelBatch}>STOP AFTER CURRENT</button>
-            ) : (
-              <button
-                className="btn btn-accent"
-                disabled={items.length === 0 || (hasBridge && !dir)}
-                onClick={() => void startBatch()}
-              >
-                MASTER ALL →
-              </button>
-            )}
+          )}
+        </>
+      )}>
+      <div className="batchcols">
+        <section className="batchsongs">
+          <ul ref={list} className={`batchlist ${held !== null ? 'dragging' : ''} ${dragging ? 'over' : ''}`} aria-label="The songs">
+            {items.map((it, i) => <SongRow key={it.id} it={it} no={i + 1} of={items.length} list={list} held={held === it.id} onHeld={setHeld} running={running} />)}
+          </ul>
+          <div className="drow">
+            <button type="button" className="btn btn-secondary" disabled={running} onClick={() => void st().addBatchFiles()}>Add songs</button>
+            <button type="button" className="btn btn-ghost" disabled={running} onClick={() => st().clearBatch()}>Remove all</button>
           </div>
+        </section>
+        <div className="batchset">
+          <section><h2>Sound</h2><StylePicker disabled={running} /></section>
+          <section><h2>Loudness</h2><LevelsPicker disabled={running} /></section>
+          <section><h2>Save them as</h2><FormatPicker disabled={running} compact /></section>
+          {hasBridge && (
+            <section>
+              <h2>Folder</h2>
+              <div className="folder">
+                <span className="path-tail" title={dir ?? undefined}><bdi>{dir ?? 'You choose it when you start'}</bdi></span>
+                <button type="button" className="btn btn-sm btn-secondary" disabled={running} onClick={() => void st().chooseBatchDir()}>{dir ? 'Change' : 'Choose'}</button>
+              </div>
+            </section>
+          )}
+          <details className="more">
+            <summary>Cover and details for all of them</summary>
+            <div className="details"><CoverPicker disabled={running} /><div className="fields"><MetaFields disabled={running} /></div></div>
+          </details>
         </div>
       </div>
+    </Sheet>
+  );
+}
+
+/** The one choice about the sound: each song its own, or one for them all. */
+function StylePicker({ disabled }: { disabled: boolean }) {
+  const own = useStore((s) => s.batchSuits);
+  const now = useStore(nowText);
+  return (
+    <div className="levels">
+      <Seg label="Which style the songs get" value={own ? 'own' : 'same'} disabled={disabled} onPick={(m) => st().setBatchSuits(m === 'own')}
+        options={[{ id: 'own', label: 'What suits each song' }, { id: 'same', label: 'The same for all' }]} />
+      <p className="note">{own ? 'J-Master listens to every song and picks a style for it.' : `All of them get what is set now: ${now}.`} You can pick another one in the list.</p>
+    </div>
+  );
+}
+
+function SongRow({ it, no, of, list, held, onHeld, running }: {
+  it: BatchItem; no: number; of: number; list: React.RefObject<HTMLUListElement | null>; held: boolean; onHeld: (id: number | null) => void; running: boolean;
+}) {
+  const userPresets = useStore((s) => s.userPresets);
+  const assembling = useStore((s) => s.albumAssembling !== null);
+  // What it gets while no style is picked for it: the one that suits it, or the settings as they stand.
+  const suited = useStore((s) => itemStyle(s, { ...it, presetId: null })?.preset.name ?? null);
+  const awaits = useStore((s) => s.batchSuits && !it.scanned);
+  const now = useStore(nowText);
+  return (
+    <li data-row={it.id} className={`batchrow ${held ? 'held' : ''}`}>
+      <Grip id={it.id} no={no} of={of} name={it.name} list={list} locked={running} onHeld={onHeld} />
+      <span className="bname cut" title={it.name}>{it.name}</span>
+      <select
+        // A style that no longer exists reads as what the song now gets: the settings as they stand.
+        value={findPreset({ userPresets }, it.presetId) ? it.presetId ?? '' : ''}
+        disabled={running} aria-label={`Style for ${it.name}`} title={suited && !it.presetId ? it.suits?.why : 'The style this song gets'}
+        onChange={(e) => st().setBatchItemPreset(it.id, e.target.value || null)}>
+        <option value="">{suited ? `${suited}, suits it` : awaits ? 'What suits it' : `As now: ${now}`}</option>
+        {userPresets.length > 0 && (
+          <optgroup label="Your own">{userPresets.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>
+        )}
+        <optgroup label="Styles">{PRESETS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>
+      </select>
+      <SongState it={it} running={running} />
+      <button type="button" className="tool square" disabled={running || assembling} aria-label={`Remove ${it.name}`} title="Remove it from the list"
+        onClick={() => st().removeBatchItem(it.id)}><Icon name="close" size={16} /></button>
+    </li>
+  );
+}
+
+/**
+ * Where a song stands, in one fixed column: the fixes on offer while it
+ * waits, how far it is while it is mastered, then what came out (or why
+ * nothing did).
+ */
+function SongState({ it, running }: { it: BatchItem; running: boolean }) {
+  if (it.error) return <div className="bstate"><span className="fault" title={it.error}>{it.error}</span></div>;
+  if (it.status === 'done') {
+    return (
+      <div className="bstate" title={it.short ? 'Its peaks reached the limit before it was as loud as asked' : it.outPath}>
+        <span className="lamp run" /><span className="sr">Mastered, </span><span className={it.short ? 'num warn' : 'num'}>{it.outLufs === undefined ? '' : lufsText(it.outLufs)}</span>
+      </div>
+    );
+  }
+  if (it.status === 'working') {
+    return (
+      <div className="bstate working">
+        <span>{it.phase}</span>
+        <div className="progress-track"><div className="progress-fill" style={{ width: `${Math.round(it.pct * 100)}%` }} /></div>
+      </div>
+    );
+  }
+  const fixes = it.scanned ? it.fixes ?? [] : [];
+  return (
+    <div className="bstate">
+      <HouseChip item={it} />
+      {fixes.length > 0 ? (
+        <button type="button" role="switch" aria-checked={!!it.fixesEnabled} className="tick" disabled={running}
+          title={`${it.fixesEnabled ? 'These are put right' : 'These stay as they are'}: ${fixes.map((f) => f.label.toLowerCase()).join(', ')}`}
+          onClick={() => st().toggleItemFixes(it.id)}>
+          <span className="tickbox square">{it.fixesEnabled && <Icon name="check" size={16} />}</span>{fixes.length} {fixes.length === 1 ? 'fix' : 'fixes'}
+        </button>
+      ) : <span className="note">{it.phase || (it.scanned ? 'No problems' : 'Waiting')}</span>}
     </div>
   );
 }

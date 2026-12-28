@@ -1,25 +1,25 @@
-// The metering rack, top of the master rail. Loudness first and largest
-// (short-term as the figure, momentary as the bar, integrated beside them,
-// with the peak-to-loudness ratios and the running range), true peak per side with a
-// latched maximum and an over count, gain reduction stage by stage, stereo
-// correlation across the band and below 150 Hz, and an analyser well with
-// three views: spectrum, vectorscope, loudness against track position.
+// The meters: a column of its own at the right, for whoever wants the
+// numbers. Loudness first and largest (short-term as the figure, momentary
+// as the bar, integrated beside them), true peak per side with a latched
+// maximum and an over count, what each stage turns down, stereo correlation
+// across the band and below 150 Hz, and an analyser well with three views:
+// spectrum, vectorscope, loudness against song position.
 //
 // Meter frames arrive about 47 times a second. None of them goes through
 // React: the bars and figures are written straight to the DOM by `paint`,
 // and the canvases read the engine and the store inside their own draw
-// loops. React renders the rack itself and what changes rarely (the view,
-// the target, the monitor matrix).
-import { useEffect, useState, type KeyboardEvent } from 'react';
-import { useStore, masterLufs, normPreviewGainDb } from '../state/store';
+// loops. React renders the column itself and what changes rarely (the view,
+// the target).
+import { useEffect, useState } from 'react';
+import { useStore } from '../state/store';
 import { engine, type MeterFrame } from '../audio/engine';
-import { PLATFORMS } from '../audio/dsp/params';
 import { OVER_MARGIN_DB, levelText } from '../lib/meter-math';
+import { Tick } from './Choice';
+import { Icon } from './Icon';
 import { book } from './meters/book';
 import { Spectrum } from './meters/Spectrum';
 import { Scope } from './meters/Scope';
 import { LoudnessHistory } from './meters/LoudnessHistory';
-import '../styles/meters.css';
 
 // ── scales ────────────────────────────────────────────────────────────
 const LUFS_MIN = -36;
@@ -35,35 +35,23 @@ const gr01 = (v: number): number => Math.sqrt(clamp01(v / GR_MAX));
 /** Where 3 dB and 6 dB sit on that scale, for the notches. */
 const GR_NOTCHES = [gr01(3) * 100, gr01(6) * 100];
 
-const grText = (v: number): string => (v < 0.05 ? '0.0' : `-${v.toFixed(1)}`);
-const ratioText = (v: number): string => (Number.isFinite(v) ? v.toFixed(1) : '--.-');
-
-// Distinct normalization behaviours: -14 turn-down (Spotify, YouTube) and
-// Apple's -16.
-const NORM_PLATFORMS = [
-  { id: null, label: 'OFF', short: 'OFF', name: '' },
-  { id: 'spotify', label: 'SPOTIFY', short: 'SPOT', name: 'Spotify' },
-  { id: 'apple', label: 'APPLE', short: 'APPLE', name: 'Apple Music' },
-  { id: 'youtube', label: 'YOUTUBE', short: 'YT', name: 'YouTube' },
-] as const;
-
-const MONITOR_MODES = [
-  { id: 'stereo', label: 'ST' },
-  { id: 'mono', label: 'MONO' },
-  { id: 'side', label: 'SIDE' },
-  { id: 'left', label: 'L' },
-  { id: 'right', label: 'R' },
-] as const;
+const grText = (v: number): string => (v < 0.05 ? '0' : `−${v.toFixed(1)}`);
+const ratioText = (v: number): string => (Number.isFinite(v) ? v.toFixed(1) : '–');
+/** A level as a figure, with a minus that is one; a dash while there is nothing to say. */
+const figure = (v: number, floor?: number): string => {
+  const text = levelText(v, floor);
+  return /\d/.test(text) ? text.replace('-', '−') : '–';
+};
 
 const VIEWS = [
-  { id: 'spectrum', label: 'SPECTRUM', title: 'Live spectrum: the master against the loudness-matched source' },
-  { id: 'scope', label: 'SCOPE', title: 'Vectorscope: mono is a vertical line, width spreads it sideways, phase trouble leans horizontal' },
-  { id: 'loudness', label: 'LOUDNESS', title: 'The loudness of what you have played, where in the track you heard it, against the target' },
+  { id: 'spectrum', label: 'Spectrum', title: 'How loud each note is: the master as bars, the song as it came as a line' },
+  { id: 'scope', label: 'Stereo', title: 'How wide it is. A line straight up is mono, wide sound spreads out, and a line lying down fades away in mono' },
+  { id: 'loudness', label: 'Loudness', title: 'How loud what you played was, along the song' },
 ] as const;
 
 // ── the glass: what paint writes to ───────────────────────────────────
 /**
- * The rack's live elements by name, and the last thing written to each, so
+ * The column's live elements by name, and the last thing written to each, so
  * a frame that changes nothing costs nothing.
  */
 class Glass {
@@ -158,7 +146,7 @@ function paint(g: Glass, m: MeterFrame | null, figures: boolean): void {
   g.state('corrlow', corrLow < 0 ? 'neg' : 'pos');
 
   if (!figures) return;
-  g.text('m-val', m ? levelText(m.momentary) : '--.-');
+  g.text('m-val', m ? figure(m.momentary) : '–');
   // Before anything has played, the big figure is where the export lands,
   // and until that is known, where the source stands (in grey, as it is
   // everywhere).
@@ -166,18 +154,17 @@ function paint(g: Glass, m: MeterFrame | null, figures: boolean): void {
   const { masterEstimate: est, source } = useStore.getState();
   const lands = !heard && !!est?.measured;
   const from = !heard && !lands && source && Number.isFinite(source.lufs) && source.lufs > -69 ? source.lufs : null;
-  g.text('s-val', heard ? levelText(m!.shortTerm) : lands ? est!.lufs.toFixed(1) : from !== null ? from.toFixed(1) : '--.-');
-  g.text('s-name', lands ? 'EXPORT LANDS' : from !== null ? 'SOURCE' : 'SHORT-TERM');
+  g.text('s-val', heard ? figure(m!.shortTerm) : lands ? figure(est!.lufs) : from !== null ? figure(from) : '–');
+  g.text('s-name', lands ? 'The master will be' : from !== null ? 'The song as it came' : 'Right now');
   g.state('hero', heard ? 'heard' : lands ? 'lands' : from !== null ? 'source' : 'rest');
-  g.text('i-val', m ? levelText(m.integrated) : '--.-');
+  g.text('i-val', m ? figure(m.integrated) : '–');
   g.text('psr-val', ratioText(book.psr));
   g.text('plr-val', ratioText(book.plr));
   g.text('lra-val', ratioText(book.lra));
 
-  g.text('tp-val', levelText(Math.max(book.holdL.value, book.holdR.value), -99));
   const overs = book.overs.count;
-  g.text('tp-max', levelText(book.tpMax, -99));
-  g.text('tp-overs', `${overs} OVER`);
+  g.text('tp-max', figure(book.tpMax, -99));
+  g.text('tp-overs', overs > 0 ? `${overs} over the limit` : '');
   g.state('tp-latch', overs > 0 ? 'over' : live ? 'run' : 'rest');
 
   g.text('grs-val', grText(book.holdSmooth.value));
@@ -185,10 +172,10 @@ function paint(g: Glass, m: MeterFrame | null, figures: boolean): void {
   g.text('grk-val', grText(book.holdClip.value));
   g.text('grl-val', grText(book.holdLimit.value));
 
-  g.text('corr-val', m ? corr.toFixed(2) : '-.--');
-  g.text('corrlow-val', m ? corrLow.toFixed(2) : '-.--');
+  g.text('corr-val', m ? corr.toFixed(2).replace('-', '−') : '–');
+  g.text('corrlow-val', m ? corrLow.toFixed(2).replace('-', '−') : '–');
   g.state('corr-note', book.lowPhaseWarn ? 'warn' : 'rest');
-  g.text('corr-note', book.lowPhaseWarn ? 'LOW END OUT OF PHASE · CANCELS IN MONO' : '');
+  g.text('corr-note', book.lowPhaseWarn ? 'The bass fades away in mono.' : '');
 }
 
 // ── rows ──────────────────────────────────────────────────────────────
@@ -214,9 +201,9 @@ function Row({ g, k, label, title, mark, hold, neutral, notches }: {
   );
 }
 
-function CorrRow({ g, k, label, title, thin }: { g: Glass; k: string; label: string; title: string; thin?: boolean }) {
+function CorrRow({ g, k, label, title }: { g: Glass; k: string; label: string; title: string }) {
   return (
-    <div className={`mx-row${thin ? ' thin' : ''}`} title={title}>
+    <div className="mx-row" title={title}>
       <span className="mx-label">{label}</span>
       <div className="mx-track">
         <i className="mx-mark" style={{ left: '50%' }} />
@@ -228,44 +215,7 @@ function CorrRow({ g, k, label, title, thin }: { g: Glass; k: string; label: str
 }
 
 function Stat({ g, k, label, title }: { g: Glass; k: string; label: string; title: string }) {
-  return (
-    <div className="mx-stat" title={title}>
-      <span className="k">{label}</span>
-      <span className="v" ref={g.bind(`${k}-val`)} />
-    </div>
-  );
-}
-
-/** Where the export will land, in words (the flag on the graph says the same). */
-function Landing() {
-  const est = useStore((s) => s.masterEstimate);
-  const pending = useStore((s) => s.previewPending);
-  const target = useStore((s) => s.targetLufs);
-  if (!est) {
-    return (
-      <div className="mx-landing">
-        {pending ? 'WORKING OUT WHERE THE EXPORT LANDS…' : 'THE EXPORT IS MEASURED AS IT RENDERS'}
-      </div>
-    );
-  }
-  if (!est.measured) {
-    return <div className="mx-landing warn">TOO QUIET TO MEASURE · THE EXPORT LEAVES AT UNITY GAIN</div>;
-  }
-  if (!est.reached) {
-    return (
-      <div className="mx-landing warn">
-        {target.toFixed(1)} LUFS IS OUT OF REACH UNDER THIS CEILING · THE EXPORT LANDS AT {est.lufs.toFixed(1)}
-      </div>
-    );
-  }
-  return (
-    <div className="mx-landing">
-      {/* Each reading holds together; a wrap falls after a separator, never before one. */}
-      <span className="nw">EXPORT LANDS AT <b>{est.lufs.toFixed(1)} LUFS</b> ·</span>{' '}
-      <span className="nw">{est.truePeakDb.toFixed(1)} dBTP ·</span>{' '}
-      <span className="nw">LRA {est.lra.toFixed(1)} LU</span>
-    </div>
-  );
+  return <div title={title}><dt>{label}</dt><dd ref={g.bind(`${k}-val`)} /></div>;
 }
 
 export function MetersPanel() {
@@ -273,26 +223,13 @@ export function MetersPanel() {
   const targetLufs = useStore((s) => s.targetLufs);
   const ceilingDb = useStore((s) => s.ceilingDb);
   const clipMode = useStore((s) => s.clipMode);
-  const monitor = useStore((s) => s.monitor);
-  const setMonitor = useStore((s) => s.setMonitor);
-  const normPreview = useStore((s) => s.normPreview);
-  const setNormPreview = useStore((s) => s.setNormPreview);
-  const normGainDb = useStore(normPreviewGainDb);
-  const landsAt = useStore(masterLufs);
-  const meterView = useStore((s) => s.meterView);
-  const setMeterView = useStore((s) => s.setMeterView);
+  const view = useStore((s) => s.meterView);
   const spectrumSlope = useStore((s) => s.spectrumSlope);
-  const setSpectrumSlope = useStore((s) => s.setSpectrumSlope);
-  // The target the export can't reach is said here too, whatever view is up.
-  const short = useStore((s) => (s.masterEstimate && s.masterEstimate.measured && !s.masterEstimate.reached
-    ? s.masterEstimate.lufs : null));
   const estimate = useStore((s) => s.masterEstimate);
-  const limiterDelta = useStore((s) => s.limiterDelta);
-  const setLimiterDelta = useStore((s) => s.setLimiterDelta);
-  const bypass = useStore((s) => s.bypass);
+  const { setMeterView, setSpectrumSlope, setMetersOpen } = useStore.getState();
   const [g] = useState(() => new Glass());
 
-  // A new track: nothing measured on the last one belongs to it.
+  // A new song: nothing measured on the last one belongs to it.
   useEffect(() => {
     if (bookSource !== source) {
       bookSource = source;
@@ -328,214 +265,112 @@ export function MetersPanel() {
     return () => { off(); };
   }, [g]);
 
-  // A ceiling moved while paused: the ticks past it change colour now, not at the next frame.
+  // A limit moved while paused: the ticks past it change colour now, not at the next frame.
   useEffect(() => { paint(g, useStore.getState().meters, true); }, [ceilingDb, clipMode, estimate, g]);
 
   const resetPeaks = () => {
     book.resetPeaks();
     paint(g, useStore.getState().meters, true);
   };
-
-  const onTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    const i = VIEWS.findIndex((v) => v.id === meterView);
-    let to = -1;
-    if (e.key === 'ArrowRight') to = (i + 1) % VIEWS.length;
-    else if (e.key === 'ArrowLeft') to = (i + VIEWS.length - 1) % VIEWS.length;
-    else if (e.key === 'Home') to = 0;
-    else if (e.key === 'End') to = VIEWS.length - 1;
-    if (to < 0) return;
-    // The arrows belong to the tabs here, not to the transport.
-    e.preventDefault();
-    e.stopPropagation();
-    setMeterView(VIEWS[to].id);
-    (e.currentTarget.children[to] as HTMLElement | undefined)?.focus();
-  };
-
-  const tabId = `mx-tab-${meterView}`;
+  const down = (what: string) => `How much ${what} turns the sound down right now, in dB. The marks are at 3 and 6 dB`;
 
   return (
-    <div className="panel panel-meters" role="group" aria-label="Meters">
-      <div className="meters-body mx">
-        <section className="mx-hero" aria-label="Loudness, LUFS" data-state="rest" ref={g.bind('hero')}>
-          <div className="mx-head">
-            <span className="mx-name">LOUDNESS · <span ref={g.bind('s-name')}>SHORT-TERM</span></span>
-            {short !== null ? (
-              <span className="mx-aside warn"
-                title="The target can't be had under this ceiling: the export lands short of it. Lower the target, raise the ceiling, or add density.">
-                LANDS {short.toFixed(1)} OF {targetLufs.toFixed(1)}
-              </span>
-            ) : (
-              <span className="mx-aside">TARGET {targetLufs.toFixed(1)}</span>
-            )}
-          </div>
-          <div className="mx-big">
-            <span className="mx-bigval" ref={g.bind('s-val')} title="Short-term loudness, LUFS: the last 3 s. Before anything has played: where the export lands." />
-            <dl className="mx-pair">
-              <div title="Momentary: the last 400 ms (the bar)"><dt>M</dt><dd ref={g.bind('m-val')} /></div>
-              <div title="Integrated: everything played since playback began"><dt>I</dt><dd ref={g.bind('i-val')} /></div>
-            </dl>
-          </div>
-          <div className="mx-fat" title="The bar is momentary loudness, the white tick short-term, the grey one integrated; the notch is the target">
-            <div className="mx-track">
-              <div className="mx-fill" ref={g.bind('m')} />
-              <div className="mx-hold i" data-state="off" ref={g.bind('i')} />
-              <div className="mx-hold s" data-state="off" ref={g.bind('s')} />
-              <i className="mx-target" style={{ left: `${lufs01(targetLufs) * 100}%` }} />
-            </div>
-            <div className="mx-ruler" aria-hidden="true">
-              {[-30, -24, -18, -12, -6].map((v) => <span key={v} style={{ left: `${lufs01(v) * 100}%` }}>{v}</span>)}
-            </div>
-          </div>
-          <div className="mx-stats">
-            <Stat g={g} k="psr" label="PSR"
-              title="Peak to short-term loudness, dB: how far the peaks of the last 3 s stand over their loudness. Lower is denser." />
-            <Stat g={g} k="plr" label="PLR"
-              title="Peak to loudness, dB: the loudest true peak over the integrated loudness of this pass" />
-            <Stat g={g} k="lra" label="LRA"
-              title="Loudness range, LU (EBU Tech 3342), of what has played so far: the spread between its quiet and loud passages" />
-          </div>
-        </section>
+    <aside className="meters" aria-label="Meters">
+      <header><h2>Meters</h2>
+        <button type="button" className="tool square" aria-label="Close the meters" title="Close the meters" onClick={() => setMetersOpen(false)}><Icon name="close" size={16} /></button>
+      </header>
 
-        <div className="mx-cols">
-          <div className="mx-bars">
-            <section className="mx-block" aria-label="True peak, dBTP">
-              <div className="mx-head">
-                <span className="mx-name">TRUE PEAK</span>
-                <button className="mx-latch" data-state="rest" ref={g.bind('tp-latch')} onClick={resetPeaks}
-                  title={`Loudest true peak since playback began, and how many times it went over the ${ceilingDb.toFixed(1)} dBTP ceiling · click to reset`}>
-                  <span className="lamp" aria-hidden="true" />
-                  <span>MAX <b ref={g.bind('tp-max')} /></span>
-                  <span className="mx-overs" ref={g.bind('tp-overs')} />
-                </button>
-              </div>
-              <div className="mx-row dual"
-                title="True peak of each side: left above, right below, each with a tick holding where it last reached. The figure is the higher of the two.">
-                <span className="mx-label">L·R</span>
-                <div className="mx-track">
-                  <div className="mx-fill top" ref={g.bind('tpl')} />
-                  <div className="mx-fill bottom" ref={g.bind('tpr')} />
-                  <i className="mx-mark" style={{ left: `${tp01(ceilingDb) * 100}%` }} />
-                  <div className="mx-hold top" data-state="off" ref={g.bind('tpl-hold')} />
-                  <div className="mx-hold bottom" data-state="off" ref={g.bind('tpr-hold')} />
-                </div>
-                <span className="mx-val" ref={g.bind('tp-val')} />
-              </div>
-            </section>
-
-            <section className="mx-block" aria-label="Gain reduction, dB">
-              <div className="mx-head">
-                <span className="mx-name">GAIN REDUCTION</span>
-                <button className="mx-chip" aria-pressed={limiterDelta} disabled={bypass}
-                  onClick={() => setLimiterDelta(!limiterDelta)}
-                  title="Hear only what the limiter is removing · never exported">
-                  <span className="lamp" aria-hidden="true" />LIM Δ
-                </button>
-              </div>
-              <Row g={g} k="grs" label="SMOOTH" hold neutral notches={GR_NOTCHES}
-                title="Gain reduction, dB: what SMOOTH is taking off the harsh band. Notches at 3 and 6 dB, full scale 12." />
-              <Row g={g} k="grc" label="COMP" hold neutral notches={GR_NOTCHES}
-                title="Gain reduction, dB: what the compressor (DENSITY) is taking off. Notches at 3 and 6 dB, full scale 12." />
-              {clipMode !== 'off' && (
-                <Row g={g} k="grk" label="CLIP" hold neutral notches={GR_NOTCHES}
-                  title="Gain reduction, dB: what the clipper is shaving off the peaks ahead of the limiter. Notches at 3 and 6 dB, full scale 12." />
-              )}
-              <Row g={g} k="grl" label="LIMIT" hold neutral notches={GR_NOTCHES}
-                title="Gain reduction, dB: what the limiter is taking off to hold the ceiling. Notches at 3 and 6 dB, full scale 12." />
-            </section>
-
-            <section className="mx-block tight" aria-label="Stereo correlation">
-              <CorrRow g={g} k="corr" label="Φ" title="Correlation across the band: +1 is mono, 0 is wide, below 0 the sides fight each other" />
-              <CorrRow g={g} k="corrlow" label="Φ LOW"
-                title="Correlation below 150 Hz: under 0, the bass cancels when the master is played in mono" />
-              {/* Only there when it has something to say (in words, not just a colour). */}
-              <div className="mx-note" data-state="rest" ref={g.bind('corr-note')} />
-            </section>
+      <section className="mx-hero" aria-label="Loudness in LUFS" data-state="rest" ref={g.bind('hero')}>
+        <div className="mx-name" ref={g.bind('s-name')} />
+        <div className="mx-big">
+          <span className="mx-bigval" ref={g.bind('s-val')} title="The loudness of the last 3 seconds · short-term" />
+          <span className="mx-unit">LUFS</span>
+        </div>
+        <div className="mx-fat" title={`The line is where the master should land: ${figure(targetLufs)} LUFS`}>
+          <div className="mx-track">
+            <div className="mx-fill" ref={g.bind('m')} />
+            <div className="mx-hold i" data-state="off" ref={g.bind('i')} />
+            <div className="mx-hold s" data-state="off" ref={g.bind('s')} />
+            <i className="mx-target" style={{ left: `${lufs01(targetLufs) * 100}%` }} />
           </div>
-
-          <div className="mx-view">
-            <div className="seg tabseg mx-tabs" role="tablist" aria-label="Analyser view" onKeyDown={onTabKey}>
-              {VIEWS.map((v) => (
-                <button
-                  key={v.id} role="tab" id={`mx-tab-${v.id}`}
-                  aria-selected={meterView === v.id} aria-controls={meterView === v.id ? `mx-panel-${v.id}` : undefined}
-                  tabIndex={meterView === v.id ? 0 : -1}
-                  className={meterView === v.id ? 'on' : ''}
-                  title={v.title}
-                  onClick={() => setMeterView(v.id)}
-                >{v.label}</button>
-              ))}
-            </div>
-            {meterView === 'spectrum' ? <Spectrum labelledBy={tabId} />
-              : meterView === 'scope' ? <Scope labelledBy={tabId} />
-              : <LoudnessHistory labelledBy={tabId} />}
-            {meterView === 'spectrum' ? (
-              <div className="mx-foot">
-                <span className="mx-keys">
-                  <span className="mx-key"><i className="bar" />OUT</span>
-                  <span className="mx-key"><i className="line" />SRC</span>
-                  <span className="mx-key"><i className="cap" />PEAK</span>
-                </span>
-                <button className="mx-chip" aria-pressed={spectrumSlope} onClick={() => setSpectrumSlope(!spectrumSlope)}
-                  title="Tilt the display 4.5 dB an octave around 1 kHz, so a balanced mix reads level">
-                  <span className="lamp" aria-hidden="true" />SLOPE
-                </button>
-              </div>
-            ) : meterView === 'scope' ? (
-              <div className="mx-foot">
-                <span className="mx-keys"><span className="mx-key">MID UP · SIDE ACROSS · AUTO GAIN</span></span>
-              </div>
-            ) : (
-              <>
-                <div className="mx-foot">
-                  <span className="mx-keys">
-                    <span className="mx-key" title="Short-term loudness (3 s) of what has played"><i className="cap" />S</span>
-                    <span className="mx-key" title="Momentary loudness (400 ms) of what has played"><i className="line" />M</span>
-                    <span className="mx-key" title="The source's own short-term curve, moved to the target's level: what the chain did to the dynamics"><i className="dim" />SOURCE SHAPE</span>
-                  </span>
-                </div>
-                <Landing />
-              </>
-            )}
+          <div className="mx-ruler" aria-hidden="true">
+            {[-30, -24, -18, -12, -6].map((v) => <span key={v} style={{ left: `${lufs01(v) * 100}%` }}>−{Math.abs(v)}</span>)}
           </div>
         </div>
+        <dl className="mx-more">
+          <div title="The loudness of this very moment, as the bar shows it · momentary, 400 ms"><dt>This moment</dt><dd ref={g.bind('m-val')} /></div>
+          <div title="The loudness of all you have played so far, the thin line on the bar · integrated"><dt>So far</dt><dd ref={g.bind('i-val')} /></div>
+        </dl>
+      </section>
 
-        <div className="mx-mon">
-          <div className="seg mon-seg" role="group" aria-label="Monitor matrix">
-            <span className="spec monlabel">MON</span>
-            {MONITOR_MODES.map((mode) => (
-              <button
-                key={mode.id}
-                className={monitor === mode.id ? (mode.id === 'stereo' ? 'on' : 'on away') : ''} aria-pressed={monitor === mode.id}
-                title={mode.id === 'stereo'
-                  ? 'Monitor the stereo master'
-                  : `Monitor ${mode.id === 'mono' ? 'the mono fold-down' : mode.id === 'side' ? 'the side signal only' : `the ${mode.id} channel only`} (never exported)`}
-                onClick={() => setMonitor(mode.id)}
-              >{mode.label}</button>
-            ))}
-          </div>
-          <div className="seg mon-seg" role="group" aria-label="Hear it as a streaming platform plays it">
-            {/* While it turns playback down, the label says by how much. */}
-            {normPreview && normGainDb < -0.05
-              ? <span className="spec monlabel turned" title="Playback is turned down by this much, as the platform would. Exports are untouched.">−{Math.abs(normGainDb).toFixed(1)} DB</span>
-              : <span className="spec monlabel" title="Loudness-normalization preview: the master as a platform plays it">NORM</span>}
-            {NORM_PLATFORMS.map((p) => {
-              const plat = p.id ? PLATFORMS.find((x) => x.id === p.id) : null;
-              const turn = plat ? Math.min(0, plat.targetLufs - landsAt) : 0;
-              return (
-                <button
-                  key={p.label}
-                  className={normPreview === p.id ? (p.id ? 'on away' : 'on') : ''} aria-pressed={normPreview === p.id}
-                  title={plat
-                    ? `Hear it as ${p.name} plays it: ${turn < 0 ? `turned down ${Math.abs(turn).toFixed(1)} dB to ${plat.targetLufs} LUFS` : 'plays as mastered'} · playback only, never exported`
-                    : 'Hear the master at its own level'}
-                  onClick={() => setNormPreview(p.id)}
-                  aria-label={p.id ? p.name : 'Off'}
-                ><span className="mx-long">{p.label}</span><span className="mx-short">{p.short}</span></button>
-              );
-            })}
+      <section aria-label="Peaks in dBTP">
+        <div className="mx-head"><h3>Peaks</h3>
+          <button type="button" className="mx-latch" data-state="rest" ref={g.bind('tp-latch')} onClick={resetPeaks}
+            title={`The highest peak since you pressed play. The limit is ${figure(ceilingDb)} dBTP · click to start again`}>
+            <span className="mx-overs" ref={g.bind('tp-overs')} /> highest <b ref={g.bind('tp-max')} />
+          </button>
+        </div>
+        <div className="mx-row dual" title="Left above, right below. The line is the peak limit">
+          <span className="mx-label">Left, right</span>
+          <div className="mx-track">
+            <div className="mx-fill top" ref={g.bind('tpl')} />
+            <div className="mx-fill bottom" ref={g.bind('tpr')} />
+            <i className="mx-mark" style={{ left: `${tp01(ceilingDb) * 100}%` }} />
+            <div className="mx-hold top" data-state="off" ref={g.bind('tpl-hold')} />
+            <div className="mx-hold bottom" data-state="off" ref={g.bind('tpr-hold')} />
           </div>
         </div>
-      </div>
-    </div>
+      </section>
+
+      <section aria-label="Turned down, in dB">
+        <h3>Turned down by</h3>
+        <Row g={g} k="grs" label="Smooth" hold neutral notches={GR_NOTCHES} title={down('Smooth')} />
+        <Row g={g} k="grc" label="Density" hold neutral notches={GR_NOTCHES} title={down('Density')} />
+        {clipMode !== 'off' && <Row g={g} k="grk" label="Clipping" hold neutral notches={GR_NOTCHES} title={down('clipping')} />}
+        <Row g={g} k="grl" label="Limiter" hold neutral notches={GR_NOTCHES} title={down('the limiter')} />
+      </section>
+
+      <section aria-label="Stereo">
+        <h3>Left and right together</h3>
+        <CorrRow g={g} k="corr" label="All of it" title="1 is mono, 0 is wide. Below 0 the two sides work against each other · correlation" />
+        <CorrRow g={g} k="corrlow" label="The bass" title="Below 0 the bass fades away in mono · correlation under 150 Hz" />
+        {/* Only there when it has something to say (in words, not just a colour). */}
+        <div className="note warn" data-state="rest" ref={g.bind('corr-note')} />
+      </section>
+
+      <section aria-label="How it moves">
+        <h3>How it moves</h3>
+        <dl className="mx-stats">
+          <Stat g={g} k="psr" label="Peaks over loudness, now" title="How far the peaks stand out in the last 3 seconds, in dB. Lower is denser · PSR" />
+          <Stat g={g} k="plr" label="Peaks over loudness, so far" title="How far the highest peak stands out of the whole, in dB · PLR" />
+          <Stat g={g} k="lra" label="From quiet to loud" title="How far the quiet and the loud parts you played are apart, in LU · LRA" />
+        </dl>
+      </section>
+
+      <section className="mx-view" aria-label="Picture">
+        <div className="tabs" role="tablist" aria-label="Picture"
+          onKeyDown={(e) => {
+            const by = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+            if (by === 0) return;
+            // The arrows belong to the tabs here, not to the song.
+            e.preventDefault();
+            e.stopPropagation();
+            const to = (VIEWS.findIndex((v) => v.id === view) + by + VIEWS.length) % VIEWS.length;
+            setMeterView(VIEWS[to].id);
+            (e.currentTarget.children[to] as HTMLElement | undefined)?.focus();
+          }}>
+          {VIEWS.map((v) => (
+            <button key={v.id} type="button" role="tab" id={`mx-tab-${v.id}`} className="tab" title={v.title}
+              aria-selected={view === v.id} aria-controls={view === v.id ? `mx-panel-${v.id}` : undefined} tabIndex={view === v.id ? 0 : -1}
+              onClick={() => setMeterView(v.id)}>{v.label}</button>
+          ))}
+        </div>
+        {view === 'spectrum' ? <Spectrum labelledBy="mx-tab-spectrum" />
+          : view === 'scope' ? <Scope labelledBy="mx-tab-scope" />
+          : <LoudnessHistory labelledBy="mx-tab-loudness" />}
+        {view === 'spectrum' && <Tick label="Tilted" on={spectrumSlope} onChange={setSpectrumSlope}
+          title="Draws the highs higher, the way the ear hears them, so a balanced song looks level · 4.5 dB an octave" />}
+      </section>
+    </aside>
   );
 }

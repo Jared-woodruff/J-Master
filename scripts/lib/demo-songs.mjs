@@ -1,7 +1,8 @@
 // The songs behind the README's pictures, all of them out of one demo track
-// (scripts/make-demo-song.mjs): with a singer and its stems for SIT IN, six
-// takes of it for TAKES, and, once ffmpeg has changed its pace, its level
-// and its tone, the songs of an album and the releases of a house sound.
+// (scripts/make-demo-song.mjs): with a singer and its stems, as it might
+// come out of a generator with a few things wrong, in six versions to
+// compare, and, once ffmpeg has changed its pace, its level and its tone, as
+// the songs of an album and as somebody's earlier releases.
 import { execFile } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -25,7 +26,22 @@ async function versions(from, dir, table) {
   }));
 }
 
-/** Six takes of one song, as they come out of a generator: two good ones, and what goes wrong. */
+/**
+ * The song with what a generator tends to leave in it: it starts late, runs
+ * on in silence, leans to the left and has nothing above 16 kHz. `drift`: it
+ * also gets faster on the way.
+ */
+export async function demoRaw(song, out, { drift = false } = {}) {
+  const pieces = drift
+    ? '[0:a]atrim=0:40,asetpts=N/SR/TB[a];[0:a]atrim=40:59,asetpts=N/SR/TB,atempo=1.02[b];[0:a]atrim=59,asetpts=N/SR/TB,atempo=1.04[c];[a][b][c]concat=n=3:v=0:a=1,'
+    : '[0:a]';
+  await run('ffmpeg', ['-y', '-v', 'error', '-i', song, '-filter_complex',
+    `${pieces}aresample=32000,aresample=44100,volume=3dB,pan=stereo|c0=c0|c1=0.8*c1,adelay=1400:all=1,apad=pad_dur=3`,
+    '-c:a', 'pcm_s16le', out]);
+  return out;
+}
+
+/** Six versions of one song, as they come out of a generator: two good ones, and what goes wrong. */
 export async function demoTakes(song, dir) {
   const rest = await versions(song, dir, {
     'Midnight Static': 'anull',
@@ -51,7 +67,7 @@ export const demoAlbum = (song, dir) => versions(song, dir, {
   'Last Train Home': 'atrim=58:78.8,asetpts=N/SR/TB,atempo=0.75,volume=-7dB,treble=g=-3:f=5000,afade=t=out:st=17:d=10',
 });
 
-/** Six releases that belong together: fuller below, clearer on top than the demo, and not quite alike. */
+/** Six releases of one artist: fuller below, clearer on top than the demo, and not quite alike. */
 export const demoReleases = (song, dir) => {
   const house = 'bass=g=3.5:f=110,equalizer=f=420:t=q:w=0.8:g=-2.5,treble=g=3:f=5000';
   const own = {

@@ -1,4 +1,4 @@
-// SIT IN behind the scenes: what the render worker does with stems and
+// The desk behind the scenes: what the render worker does with stems and
 // recordings, and the microphone's own part (audio/recorder.ts).
 import { before, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -159,7 +159,7 @@ test('a second microphone lets go of the first; one that opens too late is let g
   rec.close();
   give();
   assert.equal(await opening, null);
-  assert.equal(slow.stopped, true, 'nothing listens after OFF');
+  assert.equal(slow.stopped, true, 'nothing listens once it is off');
   assert.equal(rec.input, null);
 });
 

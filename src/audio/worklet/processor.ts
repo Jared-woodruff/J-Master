@@ -30,7 +30,7 @@ const smooth = (t: number) => t * t * (3 - 2 * t);
 /** Something in the mix, on its way to where its fader was put. */
 interface Moving extends Part { target: number; left: number }
 
-/** A recording under way (SIT IN). */
+/** A recording of your own under way. */
 interface Tape {
   /** Samples recorded so far. */
   n: number;
@@ -328,7 +328,7 @@ class JMasterProcessor extends AudioWorkletProcessor {
         // What is still in the chain's delay belongs to the old path.
         if (this.switchesChain(msg.params)) this.riseFromSilence();
         this.params = msg.params;
-        // What DE-SHIMMER takes is heard as REF hears the source: past the chain.
+        // The shimmer alone is heard as REF hears the source: past the chain.
         this.chain.setParams(this.params.shimmerSolo ? { ...this.params, bypass: true } : this.params);
         this.mixOrder = Object.keys(this.wanted()?.gains ?? {});
         // Behind the gate a switch is complete: nothing of it glides.

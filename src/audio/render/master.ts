@@ -1,4 +1,4 @@
-// The offline master, shared by the export and the OUT preview so the
+// The offline master, shared by the export and the preview of it so the
 // preview is the export: the chain at nominal staging, then the loudness
 // solve through the peak clipper (when it is in) and the final true-peak
 // limiter. Every stage is latency compensated, so the master lines up with
@@ -46,7 +46,7 @@ export interface MasterRender {
   /** Gain into the output stages, as rendered. */
   appliedGainDb: number;
   limiterMaxGrDb: number;
-  /** Deepest cut the clipper made (0 with CLIP off). */
+  /** Deepest cut the clipper made (0 with clipping off). */
   clipMaxGrDb: number;
   /** False when the source was too quiet (or short) to measure: unity gain. */
   measured: boolean;
@@ -75,7 +75,7 @@ export function renderMaster(
   const srcN = srcL.length;
 
   // ── the chain, up to its output gain ─────────────────────────────────
-  // Delta monitoring and REF are listening aids only: never rendered.
+  // Delta monitoring and Before are listening aids only: never rendered.
   // The output stages are left out here: the loudness solve below runs a
   // clipper and limiter of its own, once per pass.
   const chain = new MasterChain(fs, RENDER_BLOCK, { limiter: false, clipper: false });
@@ -100,13 +100,13 @@ export function renderMaster(
   R.set(srcR);
   for (let s = 0; s < srcN + lat; s += RENDER_BLOCK) {
     chain.processBlock(L, R, s, Math.min(RENDER_BLOCK, srcN + lat - s), s);
-    if (onProgress && s % (RENDER_BLOCK * 64) === 0) onProgress('PROCESSING CHAIN', (s / (srcN + lat)) * 0.5);
+    if (onProgress && s % (RENDER_BLOCK * 64) === 0) onProgress('Applying the settings', (s / (srcN + lat)) * 0.5);
   }
   let coreL: Float32Array = L.subarray(lat, lat + srcN);
   let coreR: Float32Array = R.subarray(lat, lat + srcN);
 
   if (outRate !== fs) {
-    onProgress?.(`CONVERTING TO ${(outRate / 1000).toFixed(1)} KHZ`, 0.52);
+    onProgress?.(`Converting to ${+(outRate / 1000).toFixed(1)} kHz`, 0.52);
     coreL = resample(coreL, fs, outRate);
     coreR = resample(coreR, fs, outRate);
   }
@@ -115,7 +115,7 @@ export function renderMaster(
   const keepStart = Math.min(n, Math.round(keepStartSec * outRate));
   const keepEnd = Math.max(keepStart, Math.min(n, Math.round(keepEndSec * outRate)));
 
-  onProgress?.('MEASURING LOUDNESS', 0.58);
+  onProgress?.('Measuring the loudness', 0.58);
   const coreLufs = measureIntegratedLufs(coreL, coreR, outRate);
   const measured = coreLufs > -70;
 
@@ -139,7 +139,7 @@ export function renderMaster(
     // Counted here, not inside the progress call: a render with nobody
     // listening must stop after as many passes as any other.
     passes++;
-    onProgress?.(`LIMITING (PASS ${passes})`, Math.min(0.88, 0.62 + passes * 0.04));
+    onProgress?.(`Working out the loudness, pass ${passes}`, Math.min(0.88, 0.62 + passes * 0.04));
     const g = dbToLin(gainDb);
     const limiter = new Limiter(outRate);
     limiter.setCeiling(params.ceilingDb);

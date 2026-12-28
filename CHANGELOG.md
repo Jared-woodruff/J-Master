@@ -1,5 +1,89 @@
 # Changelog
 
+## Unreleased
+A new interface, so that somebody who has never mastered a song can finish
+one. The song stays at the top of the window, four numbered steps lie under
+it, and everything says in plain words what it does. The sound is the same:
+masters come out byte for byte as 3.3.0 made them.
+
+### New
+- **Four steps under the song:** Clean up, Sound, Loudness, Export, and an
+  overview that shows how the song stands in each. The song, Before and
+  After, and everything for listening stay where they are in every step. One
+  orange button on each screen is always the way on.
+- **Master it for me** (it was AUTO) fixes what is wrong, picks a style and
+  sets the loudness, and then lists what it did, each with a tick. Take one
+  off and only that is undone; **Undo everything** takes back the lot. What
+  it would rather ask about first waits beside it.
+- **Problems in plain sentences,** each with a button that says what it will
+  do, and an Undo once it has. What would change the music itself stands
+  apart, for you to decide. A problem counts as fixed however you fixed it.
+- **The equaliser speaks:** Boomy, Thin, Muddy, Nasal, Harsh, Dull. Press the
+  word you hear and it is corrected, once more and it isn't. The six points
+  are on the curve to be dragged, over names instead of figures.
+- **One part of the song at a time.** Click a part and move the slider: that
+  is all it takes to make just the chorus louder. Recording your moves and
+  drawing on the line are still there.
+- **Where will the song be played?** Spotify, Apple Music, YouTube, TIDAL,
+  Amazon Music, Deezer, SoundCloud, a club or a CD: pick one, and every card
+  says what that place would do with the master. Once you have picked,
+  another style leaves the loudness alone.
+- **A style for each song of a list.** Several songs can give each one the
+  style that suits it, and has a loudness of its own to set.
+- **Start and end up close:** the first and the last seconds of the song,
+  large, to cut and to fade by hand.
+- **Search knows what you mean.** Ctrl+K takes "make the chorus louder", "too
+  muddy", "remove vocals" or "dark mode", and still finds everything under
+  its old name.
+
+### What is called what now
+
+| It was | It is |
+|---|---|
+| AUTO | Master it for me |
+| DIAG, the check sheet, AUTO-FIX ON LOAD | Problems, What was checked, Fix the problems of every new song right away |
+| REPAIR DRIFT | Steady the tempo |
+| DE-SHIMMER, AIR RESTORE | Remove shimmer, Rebuild the top end |
+| Presets, AMOUNT, + SAVE | Styles, How much of it, Save as your own |
+| A/B slots | Settings A and B (Try a second set) |
+| ADV EQ | Equaliser |
+| SIT IN, LANES | Vocals, drums, bass |
+| FULL, INSTRUMENTAL, ACAPELLA, REST | Everything, Without vocals, Vocals only, The rest |
+| REC, TIMING, NUDGE, RAW | Record, Check the timing, Timing, Leave it as it was recorded |
+| RIDE, its LEVEL and its REC | Part by part, its Volume and Record your moves |
+| MATCH, HOUSE SOUND | Match a song, Your own releases |
+| TARGET, CEILING, CLIP | Loudness, Peak limit, Clipping |
+| ALSO SAVE, REPORT | Save this as well, Save a report |
+| TAKES: HOOK, KEEP, KILL | Compare versions: Loudest part, Keep, Rule out |
+| MASTER IT, FIX IT, SEND IT BACK | Good to go, Needs fixes, Make it again |
+| BATCH, ALBUM, ASSEMBLE | Several songs, Put an album together, Make the CD image |
+| SOURCE, MASTER | Before, After |
+| MON, NORM, LIM Δ, CLICK | Listen |
+| OUT, SPLIT, SPEC, GRID, FOLLOW | View |
+| PEAK, MID, LOW | Loud, Medium, Quiet |
+| COMMANDS, KEYS | Search, Keyboard shortcuts |
+| PLATE, PAPER | Dark, Light |
+
+### Changed
+- Words are set as sentences and nothing on screen is smaller than 12 px.
+  Most of it was 10 or 11 px, in capitals.
+- A fix that moves a slider (Smooth for harsh highs, Width for a jumpy
+  stereo picture) stays when you pick another style, and no longer goes along
+  to the next song or into a list.
+- A master is called "Song - Master.wav". The usual quality isn't in the name
+  any more; any other still is, as in "Song - Master 44k16.wav".
+- Every step fits a laptop's window without scrolling, the smallest ones
+  included. Only a long list of problems may still run over there.
+
+### Under the hood
+- The path the sound takes is untouched: 20 masters compared, in four styles
+  and as WAV, FLAC, MP3 and Opus, all byte for byte the same as 3.3.0's.
+- Settings and projects from earlier versions open as before.
+- The code scanning alert on the repository is fixed. It was in a test, which
+  took the tags out of a page with a pattern that nested tags could get past.
+- 564 tests, up from 505. The README's pictures and films are all new, and
+  every step of its text follows the app.
+
 ## 3.3.0
 Six new tools for the parts of a generated song that a generator leaves to
 you: which take to keep, how it moves, who sings on it, what it sounds like

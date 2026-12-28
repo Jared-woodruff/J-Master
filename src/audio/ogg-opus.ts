@@ -185,7 +185,7 @@ export async function encodeOggOpus(
   tags?: OpusTagsInput,
   picture?: FlacPicture,
 ): Promise<ArrayBuffer> {
-  if (!opusSupported()) throw new Error('WebCodecs AudioEncoder unavailable');
+  if (!opusSupported()) throw new Error('Opus files can’t be made on this computer');
   const n = L.length;
   const packets: Packet[] = [];
   let preskip = PRESKIP_DEFAULT;
@@ -211,7 +211,7 @@ export async function encodeOggOpus(
     },
     // An encoder that fails closes itself, and never says 'dequeue' again:
     // whoever is waiting for that is let go here.
-    error: (e: unknown) => { encodeError = e ?? new Error('the opus encoder stopped'); release?.(); },
+    error: (e: unknown) => { encodeError = e ?? new Error('the Opus encoder stopped'); release?.(); },
   });
   encoder.configure({
     codec: 'opus',
@@ -256,7 +256,7 @@ export async function encodeOggOpus(
   await encoder.flush();
   if (encodeError) throw encodeError;
   encoder.close();
-  if (packets.length === 0) throw new Error('opus encoder produced no packets');
+  if (packets.length === 0) throw new Error('the Opus encoder gave nothing back');
   // The frame of silence fed last (and the encoder's own flush) can leave
   // packets that lie wholly past the track's end. Kept, they made the last
   // page's granule run BACKWARDS from the page before it whenever the end

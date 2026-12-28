@@ -25,7 +25,7 @@ const SILENT_DB = -110;
 
 const GRID_HZ: [number, string, boolean][] = [
   [50, '50', false], [100, '100', true], [200, '200', false], [500, '500', false],
-  [1000, '1K', true], [2000, '2K', false], [5000, '5K', false], [10000, '10K', true],
+  [1000, '1k', true], [2000, '2k', false], [5000, '5k', false], [10000, '10k', true],
 ];
 const GRID_DB = [-20, -40, -60, -80];
 
@@ -158,7 +158,7 @@ function makeDraw(hover: { x: number | null }): DrawFn {
       ctx.globalAlpha = 1;
     }
 
-    // OUT: solid bars.
+    // After: solid bars.
     ctx.fillStyle = pal.signal;
     ctx.globalAlpha = 0.92;
     for (let b = 0; b < n; b++) {
@@ -167,7 +167,7 @@ function makeDraw(hover: { x: number | null }): DrawFn {
     }
     ctx.globalAlpha = 1;
 
-    // SRC: a line over the bars, so a cut and a boost both show.
+    // Before: a line over the bars, so a cut and a boost both show.
     ctx.strokeStyle = pal.src;
     ctx.lineWidth = 1.2;
     ctx.lineJoin = 'round';
@@ -201,7 +201,7 @@ function makeDraw(hover: { x: number | null }): DrawFn {
       const left = align === 'right' ? tx - tw : tx;
       ctx.globalAlpha = 0.78;
       ctx.fillStyle = pal.well;
-      ctx.fillRect(left - 2, ty - 9, tw + 4, 12);
+      ctx.fillRect(left - 2, ty - 11, tw + 4, 14);
       ctx.globalAlpha = 1;
       ctx.fillStyle = pal.spec;
       ctx.fillText(text, tx, ty);
@@ -212,10 +212,13 @@ function makeDraw(hover: { x: number | null }): DrawFn {
     }
     for (const db of GRID_DB) {
       const gy = Math.round(y(db));
-      if (gy > 14 && gy < h - 18) plate(String(db), w - 3, gy - 2, 'right');
+      if (gy > 14 && gy < h - 18) plate(String(db).replace('-', '−'), w - 3, gy - 2, 'right');
     }
     ctx.textAlign = 'left';
-    if (idle && hover.x === null) plate('SOURCE · AVERAGE', w / 2 - ctx.measureText('SOURCE · AVERAGE').width / 2, 13, 'left');
+    if (idle && hover.x === null) {
+      const said = 'The song as it came';
+      plate(said, w / 2 - ctx.measureText(said).width / 2, 14, 'left');
+    }
 
     // The pointer: a hairline, and what it is pointing at.
     if (hover.x !== null && hover.x >= 0 && hover.x <= w) {
@@ -228,9 +231,9 @@ function makeDraw(hover: { x: number | null }): DrawFn {
       const hz = xToHz(Math.max(0, Math.min(1, hover.x / w)));
       const out = shot.out[b];
       const src = shot.src[b];
-      const lines = [`${hzText(hz)} · ${noteName(hz)}`,
-        idle ? `SOURCE ${avg[b].toFixed(1)} DB` : out > SILENT_DB ? `OUT ${out.toFixed(1)} DB` : 'OUT --.-'];
-      if (out > SILENT_DB && src > SILENT_DB) lines.push(`${signed(out - src)} VS SRC`);
+      const db = (v: number): string => `${v.toFixed(1).replace('-', '−')} dB`;
+      const lines = [`${hzText(hz)}, ${noteName(hz)}`, idle ? db(avg[b]) : out > SILENT_DB ? db(out) : 'silent'];
+      if (out > SILENT_DB && src > SILENT_DB) lines.push(`${signed(out - src)} dB to before`);
       drawChip(ctx, lines, hover.x, w, pal.well, pal.text);
       if (out > SILENT_DB) {
         const top = y(out + tiltAt(b));
@@ -257,7 +260,7 @@ export function Spectrum({ labelledBy }: { labelledBy: string }) {
       onPointerLeave={() => { hover.x = null; loop.poke(); }}
     >
       <canvas ref={canvasRef} role="img"
-        aria-label="Spectrum of the master as bars with the loudness-matched source as a line, 20 hertz to 20 kilohertz" />
+        aria-label="How loud each note is, from 20 hertz to 20 kilohertz: the master as bars, the song as it came as a line" />
     </div>
   );
 }

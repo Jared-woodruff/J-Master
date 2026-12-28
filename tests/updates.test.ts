@@ -45,7 +45,7 @@ test('a newer release with a signed list is offered, and said', async () => {
   assert.deepEqual(us().file, FILE);
   assert.equal(us().lastCheck, Date.now());
   assert.equal(us().checking, false);
-  assert.deepEqual(b.toasts(), ['[info] J-MASTER 3.2.0 IS OUT · SIGNED BY JAMWARE RECORDS']);
+  assert.deepEqual(b.toasts(), ['[info] J-Master 3.2.0 is out. You can get it under About.']);
 });
 
 test('a check that fails keeps an update already found, and the download made of it', async () => {
@@ -54,7 +54,7 @@ test('a check that fails keeps an update already found, and the download made of
   await us().check(false);
   assert.equal(us().phase, 'available', 'still offered');
   assert.equal(us().latest, '3.2.0');
-  assert.equal(us().problem, 'GITHUB DID NOT ANSWER');
+  assert.equal(us().problem, 'GitHub didn’t answer');
   assert.equal(us().lastCheck, 5, 'out of reach: the next hour tries again');
   assert.deepEqual(b.toasts(), [], 'an automatic check out of reach says nothing');
 
@@ -64,17 +64,17 @@ test('a check that fails keeps an update already found, and the download made of
   assert.equal(us().phase, 'ready', 'the verified download stays ready');
   assert.equal(us().readyName, FILE.name);
   assert.equal(us().lastCheck, Date.now());
-  assert.deepEqual(b.toasts(), ['[fault] UPDATE CHECK · THE RELEASE LIST IS NOT SIGNED BY JAMWARE RECORDS · IGNORED']);
+  assert.deepEqual(b.toasts(), ['[fault] Can’t check for updates. The release list is not signed by Jamware Records, so it was ignored.']);
 });
 
 test('with nothing found, a failed check says why, and only a real answer counts as checked', async () => {
   const cases: [string, string, boolean, string | null][] = [
     // reason, words, counts as a check, toast on an automatic check
-    ['offline', 'GITHUB DID NOT ANSWER', false, null],
-    ['unreadable', 'GITHUB SENT SOMETHING THAT IS NOT A RELEASE LIST', false, null],
-    ['missing', 'THE LATEST RELEASE HAS NO SIGNED FILE LIST', true, null],
-    ['unsigned', 'THE RELEASE LIST IS NOT SIGNED BY JAMWARE RECORDS · IGNORED', true, 'fault'],
-    ['invalid', 'THE RELEASE LIST IS SIGNED BUT DAMAGED · IGNORED', true, 'fault'],
+    ['offline', 'GitHub didn’t answer', false, null],
+    ['unreadable', 'What GitHub sent is not a release list', false, null],
+    ['missing', 'The latest release has no signed file list', true, null],
+    ['unsigned', 'The release list is not signed by Jamware Records, so it was ignored', true, 'fault'],
+    ['invalid', 'The release list is signed but damaged, so it was ignored', true, 'fault'],
   ];
   for (const [reason, words, counts, autoToast] of cases) {
     reset({ lastCheck: 5 });
@@ -83,7 +83,7 @@ test('with nothing found, a failed check says why, and only a real answer counts
     assert.equal(us().phase, 'failed', reason);
     assert.equal(us().problem, words, reason);
     assert.equal(us().lastCheck, counts ? Date.now() : 5, reason);
-    assert.deepEqual(b.toasts(), autoToast ? [`[${autoToast}] UPDATE CHECK · ${words}`] : [], reason);
+    assert.deepEqual(b.toasts(), autoToast ? [`[${autoToast}] Can’t check for updates. ${words}.`] : [], reason);
 
     reset();
     answers(failed(reason));
@@ -111,7 +111,7 @@ test('the same version found again keeps its verified download; a newer one repl
   assert.equal(us().latest, '3.2.1');
   assert.equal(us().readyName, null);
   assert.equal(us().received, 0);
-  assert.deepEqual(b.toasts(), ['[info] J-MASTER 3.2.1 IS OUT · SIGNED BY JAMWARE RECORDS']);
+  assert.deepEqual(b.toasts(), ['[info] J-Master 3.2.1 is out. You can get it under About.']);
 });
 
 test('up to date clears an earlier offer', async () => {
@@ -122,7 +122,7 @@ test('up to date clears an earlier offer', async () => {
   assert.equal(us().latest, '3.1.0');
   assert.equal(us().file, null);
   assert.equal(us().readyName, null);
-  assert.deepEqual(b.toasts(), ['[run] J-MASTER IS UP TO DATE · 3.1.0']);
+  assert.deepEqual(b.toasts(), ['[run] J-Master is up to date. 3.1.0 is the latest version.']);
   answers({ status: 'current', latest: '3.1.0' });
   await us().check(false);
   assert.equal(b.toasts().length, 1, 'an automatic check that finds nothing says nothing');
@@ -165,15 +165,15 @@ test('a download reports progress, lands verified, or goes back to the offer and
   await us().download();
   assert.equal(us().phase, 'available');
   assert.equal(us().received, 0);
-  assert.equal(us().problem, 'THE DOWNLOAD DID NOT MATCH THE SIGNED RELEASE · DELETED');
+  assert.equal(us().problem, 'The download did not match the signed release, so it was deleted');
   assert.equal(unsubscribed, 1);
-  assert.deepEqual(b.toasts(), ['[fault] THE DOWNLOAD DID NOT MATCH THE SIGNED RELEASE · DELETED']);
+  assert.deepEqual(b.toasts(), ['[fault] The download did not match the signed release, so it was deleted.']);
 
   b.useStore.setState({ toasts: [] });
   b.bridge.downloadUpdate = async () => ({ status: 'failed', reason: 'cancelled', detail: '' });
   await us().download();
   assert.equal(us().problem, null, 'a cancel is not a problem');
-  assert.deepEqual(b.toasts(), ['[info] DOWNLOAD CANCELLED']);
+  assert.deepEqual(b.toasts(), ['[info] The download was cancelled.']);
 
   b.useStore.setState({ toasts: [] });
   b.bridge.downloadUpdate = async () => ({ status: 'ready', name: 'J-Master-Setup-3.2.0-x64 (2).exe', kind: 'setup' });
@@ -181,7 +181,7 @@ test('a download reports progress, lands verified, or goes back to the offer and
   assert.equal(us().phase, 'ready');
   assert.equal(us().readyName, 'J-Master-Setup-3.2.0-x64 (2).exe');
   assert.equal(us().readyKind, 'setup');
-  assert.deepEqual(b.toasts(), ['[run] VERIFIED · J-MASTER-SETUP-3.2.0-X64 (2).EXE MATCHES THE SIGNED RELEASE']);
+  assert.deepEqual(b.toasts(), ['[run] J-Master-Setup-3.2.0-x64 (2).exe is in your Downloads folder. It matches the signed release.']);
   assert.equal(unsubscribed, 3);
 });
 
@@ -190,14 +190,14 @@ test('install waits for a render, and a file changed since its check is not run'
   b.bridge.installUpdate = async () => 'busy';
   await us().install();
   assert.equal(us().phase, 'ready');
-  assert.deepEqual(b.toasts(), ['[warn] FINISH OR STOP THE RENDER FIRST, THEN INSTALL']);
+  assert.deepEqual(b.toasts(), ['[warn] Something is still running. Let it finish or stop it, then install.']);
 
   b.useStore.setState({ toasts: [] });
   b.bridge.installUpdate = async () => 'mismatch';
   await us().install();
   assert.equal(us().phase, 'available', 'offered again, to download afresh');
   assert.equal(us().readyName, null);
-  assert.deepEqual(b.toasts(), ['[fault] THE DOWNLOADED FILE CHANGED SINCE IT WAS CHECKED · NOT RUN']);
+  assert.deepEqual(b.toasts(), ['[fault] The downloaded file has changed since it was checked, so it wasn’t run. Download it again.']);
 
   let runs = 0;
   b.bridge.installUpdate = async () => { runs++; return 'started'; };

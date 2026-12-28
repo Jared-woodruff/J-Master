@@ -1,243 +1,213 @@
-// Captures the README screenshots from the built app, playing the demo
-// track (scripts/make-demo-song.mjs), with the same driver as the GIFs
+// Takes the README's screenshots from the built app, playing songs made by
+// scripts/make-demo-song.mjs, with the same driver as the GIFs
 // (scripts/lib/drive-app.mjs): production build, throwaway profile, muted.
 //
-// Prereq: `npm run build`.
+// Prereq: `npm run build`, and ffmpeg on PATH (it makes more songs out of
+// the demo). The report also needs Microsoft Edge, which draws the page.
 // Usage:  node scripts/capture-screens.mjs [shot ...]
-//         shots: 01-console 02-spectrogram 03-adv-eq 05-paper 07-palette
-//         08-trim-loop 09-export 10-report 06-drop 04-diagnosis (each of
-//         these scenes sets up the next: asking for one runs them all, the
-//         others unsaved), 11-takes 12-house-sound 13-album (each by itself).
-//         Default: all. 10-report needs Microsoft Edge (it renders the saved
-//         page), 11 to 13 need ffmpeg (it makes more songs out of the demo).
+//         shots: overview light drop equaliser versions releases songs
+//         album report (default: all; each stands by itself)
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { demoAlbum, demoReleases, demoSong, demoTakes } from './lib/demo-songs.mjs';
-import { launchApp, settle, sleep, waitForAnalysis } from './lib/drive-app.mjs';
+import { demoAlbum, demoRaw, demoReleases, demoSong, demoTakes } from './lib/demo-songs.mjs';
+import { launchApp, masterReady, openSong, settle, sleep, until } from './lib/drive-app.mjs';
 
 const OUT = 'docs/screenshots';
 mkdirSync(OUT, { recursive: true });
 const work = mkdtempSync(join(tmpdir(), 'jmaster-screens-'));
 const wanted = new Set(process.argv.slice(2));
-const want = (...names) => wanted.size === 0 || names.some((n) => wanted.has(n));
 
-const app = await launchApp({ width: 1440, height: 900 });
-const shoot = async (name, { cursor = false, clip } = {}) => {
-  if (!want(name)) return;
-  if (!cursor) await app.hideCursor();
-  await sleep(450);
+// A laptop's window, so that the words can still be read in the README.
+const app = await launchApp({ width: 1280, height: 800, scale: 1.75 });
+
+const save = async (name, clip) => {
   writeFileSync(join(OUT, `${name}.png`), await app.screenshot(clip));
-  console.log(`captured ${name}`);
+  console.log(`took ${name}`);
 };
-const ctrl = async (key) => {
-  const ev = { key, code: `Key${key.toUpperCase()}`, windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0), modifiers: 2 };
-  await app.send('Input.dispatchKeyEvent', { type: 'keyDown', ...ev });
-  await app.send('Input.dispatchKeyEvent', { type: 'keyUp', ...ev });
+/** Takes the picture with nothing under the pointer. */
+const shoot = async (name, clip) => {
+  await app.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: app.height - 2 });
+  await app.hideCursor();
+  await sleep(500);
+  await save(name, clip);
 };
-const waitPreview = () => app.eval(`(async () => { const eng = window.__jmaster.engine;
-  for (let i = 0; i < 300; i++) { if (eng.processedPreview && !eng.previewPending) return; await new Promise(r => setTimeout(r, 100)); } })()`);
-/** Waits until something is so in the page (`st()` is the store). */
-const until = (test, what) => app.eval(`(async () => { const st = () => window.__jmaster.store.getState();
-  for (let i = 0; i < 900; i++) { if (${test}) return; await new Promise(r => setTimeout(r, 100)); }
-  throw new Error(${JSON.stringify(`never: ${what}`)}); })()`);
-/** A sheet by itself, with a little of the room around it. */
-const around = async (selector, m = 20) => {
-  const b = await app.box(selector);
-  return { x: b.left - m, y: b.top - m, width: b.width + 2 * m, height: b.height + 2 * m };
+/** A sheet by itself. */
+const sheet = async () => {
+  const b = await app.box('.dialog');
+  return { x: b.left, y: b.top, width: b.width, height: b.height };
+};
+/** Plays from there, long enough for the picture to come alive. */
+const playFrom = async (sec, ms = 2400) => {
+  await app.store(`(st().seekSec(${sec}), st().togglePlay(), 1)`);
+  await sleep(ms);
 };
 
-/** The console, scene by scene: each one starts from what the last one left. */
-async function theConsole() {
-  const song = await demoSong(join(work, 'midnight-static.wav'));
-  const dz = await app.box('.dropzone');
-  await app.dropFiles([song], dz.x, dz.y, { ms: 150 });
-  await waitForAnalysis(app);
+/** A folder of its own for each song: every picture shows the same name. */
+const NAME = 'Midnight Static.wav';
+const as = (folder) => { mkdirSync(join(work, folder)); return join(work, folder, NAME); };
+const sung = await demoSong(as('sung'), '--voice');
+const raw = await demoRaw(sung, as('raw'));
 
-  // The console, playing, with SPLIT compare: source above, master below.
-  await app.store(`(st().applyPreset('synthwave'), st().setProcessedView(true), st().setOutSplit(true), 1)`);
-  await waitPreview();
-  await settle(app);
-  await app.store(`(st().seekSec(55.2), st().togglePlay(), 1)`);
-  await sleep(2600);
-  await shoot('01-console');
+const SHOTS = {
+  /** What J-Master did, and the four steps. */
+  async overview() {
+    await openSong(app, raw);
+    await app.clickOn('Master it for me', '.ovhead', { ms: 100 });
+    await until(app, 'st().masterItReport && !st().masterItBusy', 'mastered');
+    await masterReady(app);
+    await settle(app, 500);
+    await playFrom(54.4);
+    await shoot('overview');
+  },
 
-  // Spectrogram, zoomed in around the first drop.
-  await app.store(`(st().togglePlay(), st().setOutSplit(false), st().setProcessedView(false), st().setWaveView('spec'), st().seekSec(17.2), 1)`);
-  await app.eval(`(async () => { for (let i = 0; i < 100 && !window.__jmaster.engine.spectrogram; i++) await new Promise(r => setTimeout(r, 100)); })()`);
-  const canvas = await app.box('.waveframe canvas');
-  await app.wheel(canvas.left + canvas.width * 0.22, canvas.y, -100, 3);
-  await settle(app);
-  await shoot('02-spectrogram');
-  // Back to the whole track for the scenes that follow.
-  await app.clickOn('FIT', '.wave-controls', { ms: 200 });
-  // Off the button, or its tooltip would sit in every shot after this one.
-  await app.move(app.width * 0.5, app.height - 8, 150);
+  /** The light theme, on the styles. */
+  async light() {
+    await openSong(app, sung);
+    await app.store(`(st().setTheme('paper'), st().go('style'), st().applyPreset('electronic'), 1)`);
+    await masterReady(app);
+    await settle(app, 500);
+    await playFrom(55.2);
+    await shoot('light');
+  },
 
-  // The advanced EQ drawer: a high-pass, a cut in the SIDE only, a bell and
-  // a shelf, with MID and SIDE drawn apart over the live spectrum.
-  await app.store(`(st().setWaveView('wave'), st().setProcessedView(true), st().setOutSplit(true), st().setAdvEqOpen(true),
-    st().setAdvBand(0, { type: 'highpass', freq: 32 }), st().setAdvBand(1, { gainDb: -3, freq: 220, ch: 'side' }),
-    st().setAdvBand(3, { gainDb: 3, freq: 3200, q: 1.4 }), st().setAdvBand(5, { gainDb: 2 }),
-    st().seekSec(20), st().togglePlay(), 1)`);
-  await app.eval(`document.querySelectorAll('.eqband')[1]?.click()`);
-  await waitPreview();
-  await sleep(2400);
-  await shoot('03-adv-eq');
+  /** Four songs held over the one that is open. */
+  async drop() {
+    await openSong(app, sung);
+    await app.store(`(st().applyPreset('electronic'), 1)`);
+    await masterReady(app);
+    await settle(app, 500);
+    const files = ['02 Neon Arcade', '03 Last Train Home', '04 Afterglow', '05 Glass Roof']
+      .map((n) => { const p = join(work, `${n}.wav`); copyFileSync(sung, p); return p; });
+    const x = app.width * 0.56, y = app.height * 0.66;
+    const cancel = await app.hoverFiles(files, x, y);
+    await app.eval(`(window.__demo.ghost('<span class="ic">WAV</span>4 songs<span class="badge">+</span>'), window.__demo.place(${x}, ${y}))`);
+    await sleep(500);
+    await save('drop');
+    await cancel();
+    await app.hideCursor();
+  },
 
-  // PAPER, the light theme.
-  await app.store(`(st().togglePlay(), st().setAdvEqOpen(false), st().setTheme('paper'), 1)`);
-  await waitPreview();
-  await app.store(`(st().seekSec(56), st().togglePlay(), 1)`);
-  await sleep(2400);
-  await shoot('05-paper');
+  /** Two words pressed, and what they did. */
+  async equaliser() {
+    await openSong(app, sung);
+    await app.store(`(st().go('eq'), 1)`);
+    await app.clickOn('Boomy', '.eqwords', { ms: 100 });
+    await app.clickOn('Dull', '.eqwords', { ms: 100 });
+    await masterReady(app);
+    await settle(app, 500);
+    await playFrom(20);
+    await shoot('equaliser');
+  },
 
-  await app.store(`(st().togglePlay(), st().setTheme('plate'), st().resetAdvEq(), 1)`);
-  await settle(app, 800);
+  /** Six versions of a song: one kept, one ruled out, one that stops dead playing. */
+  async versions() {
+    const files = await demoTakes(sung, join(work, 'takes'));
+    await app.store(`(st().openTakes(true), 1)`);
+    await sleep(300);
+    const box = await app.box('.dialog');
+    await app.dropFiles(files, box.x, box.y, { ms: 150 });
+    // (Which letter a version has is up to chance: that is the point of it.)
+    const rows = () => app.eval(`[...document.querySelectorAll('.take')].map((r) => [r.querySelector('.tk-letter').textContent.trim(), r.querySelector('.tk-found').textContent])`);
+    for (let i = 0; ; i++) {
+      const now = await rows();
+      if (now.length === files.length && now.every(([, says]) => !/Checking|Opening|Waiting/.test(says))) break;
+      if (i > 600) throw new Error('never: the versions');
+      await sleep(100);
+    }
+    await settle(app, 500);
+    const letterOf = async (what) => {
+      const row = (await rows()).find(([, says]) => says.includes(what));
+      if (!row) throw new Error(`no version says ${what}: ${JSON.stringify(await rows())}`);
+      return row[0];
+    };
+    const press = async (letter) => { await app.key(letter.toLowerCase(), `Key${letter}`); await sleep(150); };
+    await press(await letterOf('Nothing wrong')); await press('K');
+    await press(await letterOf('Clipped all the way')); await press('X');
+    await press(await letterOf('Stops dead'));
+    await app.key(' ', 'Space');
+    await sleep(4200);
+    await shoot('versions', await sheet());
+  },
 
-  // The command palette, part-way through a search.
-  await ctrl('k');
-  await sleep(300);
-  await app.type('loud', 30);
-  await sleep(300);
-  await shoot('07-palette');
-  await app.key('Escape', 'Escape');
+  /** Six releases, what they have in common, and what would bring this song to them. */
+  async releases() {
+    const files = await demoReleases(sung, join(work, 'releases'));
+    await openSong(app, sung);
+    await app.store(`(st().go('match'), st().setMatchMode('house'), 1)`);
+    await sleep(300);
+    await app.dropFiles(files, app.width * 0.25, app.height * 0.8, { ms: 150 });
+    await until(app, `st().houseSound.songs.length === ${files.length} && !st().houseReading`, 'the releases');
+    await app.store(`(st().nameHouse('Neon Circuit'), 1)`);
+    await settle(app, 500);
+    await shoot('releases');
+  },
 
-  // Top and tail trimmed, fades from the trim points, a free loop, the
-  // master under the source, and the loudness history.
-  await app.store(`(st().setTrim('start', 3.2), st().setTrim('end', 74), st().setFade('in', 1.5), st().setFade('out', 5),
-    st().setLoopRange(17.45, 34.9), st().setProcessedView(true), st().setClipMode('soft'), st().setMeterView('loudness'), 1)`);
-  await waitPreview();
-  await settle(app);
-  await app.store(`(st().seekSec(19), st().togglePlay(), 1)`);
-  await sleep(6000);
-  await shoot('08-trim-loop');
-  await app.store(`(st().togglePlay(), st().clearLoop(), 1)`);
+  /** Eight songs, each with the style that suits it. */
+  async songs() {
+    await queue();
+    await app.store(`(st().setBatchSuits(true), 1)`);
+    await until(app, 'st().batchItems.every((i) => i.suits)', 'a style for each');
+    await settle(app, 500);
+    await shoot('songs', await sheet());
+  },
 
-  // EXPORT, set for a 16-bit 44.1 kHz delivery, before anything renders.
-  await app.store(`(st().setMeta('artist', 'Neon Circuit'), st().setMeta('album', 'Midnight Static EP'), st().setMeta('catalog', 'JW-014'),
-    st().setExportFormat('flac'), st().setExportBitDepth(16), st().setExportRate(44100), st().setExportDither('shaped'), st().openExport(true), 1)`);
-  await settle(app, 800);
-  await shoot('09-export');
-  await app.store(`(st().openExport(false), 1)`);
+  /** The same songs as an album: the differences kept, one flowing into the next, and an order for them. */
+  async album() {
+    await queue();
+    await app.store(`(st().openBatch(false), st().openAlbum(true), 1)`);
+    await settle(app, 500);
+    await app.clickOn('Keep the differences', '.dialog', { ms: 100 });
+    await app.clickOn('One flows into the next', '.dialog', { ms: 100 });
+    await app.clickOn('Suggest an order', '.dialog', { ms: 100 });
+    await sleep(300);
+    await shoot('album', await sheet());
+  },
 
-  // The report of that master: rendered in the app (nothing is saved by
-  // it), written here, and shot as the page a browser shows.
-  if (wanted.size === 0 || wanted.has('10-report')) {
+  /** The report: made in the app (nothing is saved by it), written here, and drawn as the page a browser shows. */
+  async report() {
+    const edge = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe'].find(existsSync);
+    if (!edge) { console.log('skipped report (it needs Microsoft Edge)'); return; }
+    await openSong(app, raw);
+    await app.clickOn('Master it for me', '.ovhead', { ms: 100 });
+    await until(app, 'st().masterItReport && !st().masterItBusy', 'mastered');
+    await app.store(`(st().applyPlatform('spotify'), st().setMeta('artist', 'Neon Circuit'), st().setMeta('album', 'Midnight Static EP'), st().setMeta('catalog', 'JW-014'), 1)`);
+    await masterReady(app);
     const html = await app.eval(`(async () => {
       const { engine, chainParams, report } = window.__jmaster;
       const src = engine.currentAudio();
       const r = await engine.renderBuffers(src.l, src.r, chainParams(), src.lufs, src.durationSec,
         { format: 'flac', bitDepth: 16, mp3Kbps: 320, sampleRate: 44100, dither: 'shaped' });
-      return report(r, 'midnight-static - Master 44k16.flac', 'Midnight Static');
+      return report(r, 'Midnight Static - Master 44k16.flac', 'Midnight Static');
     })()`);
-    const edge = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe'].find(existsSync);
-    if (html && edge) {
-      const page = join(work, 'report.html');
-      writeFileSync(page, html);
-      execFileSync(edge, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1.5',
-        '--window-size=1000,1560', `--screenshot=${resolve(OUT, '10-report.png')}`, pathToFileURL(page).href], { stdio: 'ignore' });
-      console.log('captured 10-report');
-    } else {
-      console.log('skipped 10-report (needs Microsoft Edge)');
-    }
-  }
-  await app.store(`(st().clearTrim(), st().setFade('in', 0), st().setFade('out', 0), st().setClipMode('off'),
-    st().setMeterView('spectrum'), st().setExportFormat('wav'), st().setExportBitDepth(24), st().setExportRate(48000), 1)`);
-  await settle(app, 800);
+    const page = join(work, 'report.html');
+    writeFileSync(page, html);
+    execFileSync(edge, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1.5',
+      '--window-size=1000,1560', `--screenshot=${resolve(OUT, 'report.png')}`, pathToFileURL(page).href], { stdio: 'ignore' });
+    console.log('took report');
+  },
+};
 
-  // Four tracks dragged over the loaded console: they will queue in BATCH.
-  const names = ['01 midnight-static', '02 neon-arcade', '03 last-train-home', '04 afterglow'];
-  const files = names.map((n) => { const p = join(work, `${n}.wav`); copyFileSync(song, p); return p; });
-  const x = app.width * 0.56, y = app.height * 0.58;
-  const cancel = await app.hoverFiles(files, x, y);
-  await app.eval(`(window.__demo.ghost('<span class="ic">WAV</span>4 files<span class="badge">+ COPY</span>'), window.__demo.place(${x}, ${y}))`);
-  await shoot('06-drop', { cursor: true });
-  await cancel();
-
-  // The diagnosis sheet, on an extended take whose tempo runs away.
-  const extended = await demoSong(join(work, 'midnight-static (extended).wav'), '--drift');
-  const wave = await app.box('.waveframe');
-  await app.dropFiles([extended], wave.x, wave.y, { ms: 150 });
-  await app.eval(`(async () => { const st = () => window.__jmaster.store.getState();
-    for (let i = 0; i < 200; i++) { if (st().source?.name.includes('extended') && st().tempo) return; await new Promise(r => setTimeout(r, 100)); } })()`);
-  await app.store(`(st().openDiag(true), 1)`);
-  await settle(app, 800);
-  await shoot('04-diagnosis');
-  await app.store(`(st().openDiag(false), 1)`);
-}
-
-/** TAKES: six versions of one song judged, one kept, one killed, and the one that stops dead playing. */
-async function takes(sung) {
-  const files = await demoTakes(sung, join(work, 'takes'));
-  await app.store(`(st().openTakes(true), 1)`);
-  await sleep(300);
-  const box = await app.box('.dialog.takes');
-  await app.dropFiles(files, box.x, box.y, { ms: 150 });
-  await until(`document.querySelectorAll('.take').length === ${files.length} && !document.querySelector('.take .stamp.wait')`, 'the takes');
-  await settle(app, 600);
-  // (Which letter a take has is up to chance: that is the point of it.)
-  const letterOf = async (what) => {
-    const rows = await app.eval(`[...document.querySelectorAll('.take')].map((r) => [r.textContent, r.querySelector('.tk-letter').textContent])`);
-    const row = rows.find(([says]) => says.includes(what));
-    if (!row) throw new Error(`no take says ${what}`);
-    return row[1];
-  };
-  const press = async (letter) => { await app.key(letter.toLowerCase(), `Key${letter}`); await sleep(120); };
-  await press(await letterOf('ALL 12 CHECKS')); await press('K');
-  await press(await letterOf('FLAT TOPS')); await press('X');
-  await press(await letterOf('STOPS DEAD'));
-  await app.key(' ', 'Space');
-  await sleep(4200);
-  await shoot('11-takes', { clip: await around('.dialog.takes') });
-  await app.key(' ', 'Space');
-  await app.store(`(st().openTakes(false), 1)`);
-}
-
-/** HOUSE SOUND: six releases, how far they differ, and what would bring this song to them. */
-async function house(sung) {
-  const files = await demoReleases(sung, join(work, 'house'));
-  const at = await app.box((await app.eval(`!!document.querySelector('.dropzone')`)) ? '.dropzone' : '.waveframe');
-  await app.dropFiles([sung], at.x, at.y, { ms: 150 });
-  await until(`st().source?.name === ${JSON.stringify(basename(sung))} && st().tempo`, 'the song');
-  await app.store(`(st().openDiag(false), st().openMatch(true), st().setMatchMode('house'), 1)`);
-  await sleep(300);
-  const box = await app.box('.dialog');
-  await app.dropFiles(files, box.x, box.y, { ms: 150 });
-  await until(`st().houseSound.songs.length === ${files.length} && !st().houseReading`, 'the releases');
-  await app.store(`(st().nameHouse('Neon Circuit'), 1)`);
-  await settle(app, 600);
-  await shoot('12-house-sound', { clip: await around('.dialog') });
-  await app.store(`(st().openMatch(false), 1)`);
-}
-
-/** ALBUM: eight songs at the record's own levels, crossfaded, and the order it would put them in. */
-async function album(sung) {
+/** Eight songs in the list, listened to. */
+async function queue() {
   const files = await demoAlbum(sung, join(work, 'album'));
   await app.store(`(st().openBatch(true), st().setMeta('album', 'Midnight Static'), st().setMeta('artist', 'Neon Circuit'),
     window.__jmaster.store.setState({ batchDir: 'D:\\\\Masters\\\\Midnight Static' }), 1)`);
   await sleep(300);
   const box = await app.box('.dialog');
   await app.dropFiles(files, box.x, box.y, { ms: 150 });
-  await until(`st().batchItems.length === ${files.length} && st().batchItems.every((i) => i.scanned)`, 'the album');
-  await app.store(`(st().openBatch(false), st().openAlbum(true), 1)`);
-  await settle(app, 600);
-  await app.clickOn('KEEP THE RECORD’S LEVELS', '.dialog', { ms: 150 });
-  await app.clickOn('CROSSFADE', '.dialog', { ms: 150 });
-  await app.clickOn('SUGGEST AN ORDER', '.dialog', { ms: 150 });
-  await shoot('13-album', { clip: await around('.dialog') });
-  await app.store(`(st().openAlbum(false), 1)`);
+  await until(app, `st().batchItems.length === ${files.length} && st().batchItems.every((i) => i.scanned)`, 'the songs');
 }
 
 try {
-  if (want('01-console', '02-spectrogram', '03-adv-eq', '04-diagnosis', '05-paper', '06-drop', '07-palette', '08-trim-loop', '09-export', '10-report')) await theConsole();
-  if (want('11-takes', '12-house-sound', '13-album')) {
-    const sung = await demoSong(join(work, 'Midnight Static.wav'), '--voice');
-    if (want('11-takes')) await takes(sung);
-    if (want('12-house-sound')) await house(sung);
-    if (want('13-album')) await album(sung);
+  const unknown = [...wanted].filter((n) => !SHOTS[n]);
+  if (unknown.length) throw new Error(`no such shot: ${unknown.join(', ')}`);
+  for (const [name, take] of Object.entries(SHOTS)) {
+    if (wanted.size > 0 && !wanted.has(name)) continue;
+    await app.fresh();
+    await take();
   }
   if (app.problems.length) console.log('page problems:\n  ' + app.problems.join('\n  '));
 } finally {
