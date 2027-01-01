@@ -2,9 +2,11 @@
   <img src="docs/assets/banner-hero.svg" alt="J-Master: mastering console for the AI music era" width="880"/>
 </p>
 
+<h1 align="center">J-Master: free AI music mastering for Windows</h1>
+
 <p align="center">
-  <b>Turn a raw AI-generated track, or any mix, into a release-ready master.</b><br/>
-  Open a song, press one button, save it. Everything it did has a tick you can take off again.
+  <b>Turn a raw song from Suno, Udio or your own DAW into a release-ready master.</b><br/>
+  Open it, press one button, save it. Everything J-Master did has a tick you can take off again.
 </p>
 
 <p align="center">
@@ -23,6 +25,8 @@
   <br/><sub>Drop a song in, press <b>Master it for me</b>, and switch between <b>Before</b> and <b>After</b> to hear what it did.</sub>
 </p>
 
+## Master a song with one button, or in four steps
+
 **Mastering** is the last step before a song goes out. It fixes what is wrong,
 shapes the sound, and makes the song loud enough to stand beside others on
 Spotify, Apple Music or YouTube. **J-Master** does that on your Windows PC,
@@ -36,7 +40,7 @@ with one button, or in four steps you can follow:
 The song itself stays at the top of the window in every step, with a switch
 between Before and After, and what you hear is exactly what gets saved.
 
-J-Master was built for the output of AI music generators (SUNO, Udio,
+J-Master was built for the output of AI music generators (Suno, Udio,
 Riffusion, or local models like MusicGen and Stable Audio), whose songs tend
 to have problems of their own: a metallic shimmer, a top end that stops
 short, silence at the ends, a tempo that drifts. It masters any song from any
@@ -75,21 +79,24 @@ Built by **[JMW Software](https://www.jmwsoftware.com.au)** for
 </table>
 
 <p align="center">
-  <a href="#open">Open a song</a> ·
-  <a href="#clean-up">Clean up</a> ·
+  <a href="#open">Open&nbsp;a&nbsp;song</a> ·
+  <a href="#clean-up">Clean&nbsp;up</a> ·
   <a href="#sound">Sound</a> ·
-  <a href="#yours">Make it yours</a> ·
+  <a href="#yours">Make&nbsp;it&nbsp;yours</a> ·
   <a href="#loudness">Loudness</a> ·
   <a href="#export">Export</a> ·
-  <a href="#listen">Hear it</a> ·
-  <a href="#engine">Under the hood</a> ·
+  <a href="#listen">Hear&nbsp;it</a> ·
+  <a href="#questions">Questions</a> ·
+  <a href="#engine">Under&nbsp;the&nbsp;hood</a> ·
   <a href="#proof">Proof</a> ·
-  <a href="#get">Get it</a> ·
+  <a href="#get">Get&nbsp;it</a> ·
   <a href="#license">License</a>
 </p>
 
 <a id="open"></a>
 <img src="docs/assets/banner-open.svg" alt="00 Open a song: drop it anywhere, Master it for me, compare versions" width="880"/>
+
+## Open a song from Suno, Udio or your DAW
 
 Press **Open a song**, or drop one anywhere on the window. WAV, AIFF, FLAC,
 MP3, Ogg (Vorbis and Opus) and M4A all open, at any sample rate: a file is
@@ -105,13 +112,17 @@ boom, mud or harshness" or "Make just the chorus louder", and each opens the
 right place. The steps' numbers are their keys as well: <kbd>1</kbd> to
 <kbd>4</kbd>, and <kbd>0</kbd> for the overview.
 
-**Master it for me** does the first three at once. It fixes the problems it
-found, picks a style from the song's tempo and sound, goes easier on a song
+### One button: Master it for me
+
+**Master it for me** does the first three steps at once. It fixes the problems
+it found, picks a style from the song's tempo and sound, goes easier on a song
 that is dense already, and sets the loudness. What it did then stands there as
 a row of ticks: *Song centred*, *Silence cut*, *Electronic style*, *5.5 dB
 louder*. Untick what you don't want, or press **Undo everything**. What it
 would rather ask you about first, such as a tempo that drifts, waits as **One
 thing to decide**.
+
+### Drop the stems, the cover or a whole folder
 
 **Drop something on an open song** and the window says what will happen before
 you let go:
@@ -136,10 +147,11 @@ The last six songs open again with one click from the start screen, a
 and recordings included; the audio stays where it is on your disk), and a
 song dropped on the app's shortcut opens in it.
 
-**Six versions of the same song, and one to keep?** **Compare versions**
-(<kbd>T</kbd>) plays up to six of them, equally loud and at the same spot,
-under letters instead of names. The louder file, or the one you made last,
-has no head start.
+### Compare versions of the same song
+
+Six versions, and one to keep? **Compare versions** (<kbd>T</kbd>) plays up to
+six of them, equally loud and at the same spot, under letters instead of
+names. The louder file, or the one you made last, has no head start.
 
 - Switch with a key while they play: at the **Same time** of the song, round
   and round each one's **Loudest part**, or over its **Ending**.
@@ -158,6 +170,8 @@ has no head start.
 
 <a id="clean-up"></a>
 <img src="docs/assets/banner-clean-up.svg" alt="01 Fix what is wrong: twelve checks, fix all, start and end, steady the tempo" width="880"/>
+
+## Fix AI music artifacts: shimmer, harsh highs, silence, tempo drift
 
 <p align="center">
   <img src="docs/media/fix.gif" alt="Fix both centres the song and cuts the silence; Steady the tempo stretches a drifting song onto a steady 110 BPM" width="880"/>
@@ -195,6 +209,8 @@ came out duller, harsher or quieter than the others.
 These fixes belong to the song they were made for. They stay when you pick
 another style, and they never travel to the next song.
 
+### Cut and fade the start and the end
+
 **Start and end** shows the first and the last seconds of the song up close.
 Drag the white line to cut and the square to fade, type a time, or press
 <kbd>[</kbd> and <kbd>]</kbd> at the moment you want while the song plays.
@@ -205,6 +221,8 @@ Drag the white line to cut and the square to fade, type a time, or press
 
 <a id="sound"></a>
 <img src="docs/assets/banner-sound.svg" alt="02 Pick a style: 30 styles, 9 sliders with words on them, equaliser" width="880"/>
+
+## Shape the sound: 30 mastering styles, 9 sliders, an equaliser
 
 <p align="center">
   <img src="docs/media/styles.gif" alt="Synthwave is picked, turned down to 80 percent, made a little warmer with the Tone slider and saved as a style of your own" width="880"/>
@@ -237,12 +255,14 @@ song:
 - Drag a slider, use the arrow keys, or click its number and type. Point at
   anything to read what it does. Everything can be undone.
 
-**Equaliser.** *Does it sound like one of these?* **Boomy**, **Thin**,
-**Muddy**, **Nasal**, **Harsh**, **Dull**: press the word to correct it, and
-once more to take that back. Under the words are six squares to drag over the
-song's own spectrum, up for more of a range and down for less. **Set a square
-in figures** opens the rest: shelves, bells and cuts, on everything, on the
-centre alone or on the sides alone.
+### Equaliser
+
+*Does it sound like one of these?* **Boomy**, **Thin**, **Muddy**, **Nasal**,
+**Harsh**, **Dull**: press the word to correct it, and once more to take that
+back. Under the words are six squares to drag over the song's own spectrum, up
+for more of a range and down for less. **Set a square in figures** opens the
+rest: shelves, bells and cuts, on everything, on the centre alone or on the
+sides alone.
 
 <p align="center">
   <img src="docs/screenshots/equaliser.png" alt="The equaliser with Boomy and Dull pressed: less bass, more air, drawn over the song's spectrum" width="880"/>
@@ -251,8 +271,12 @@ centre alone or on the sides alone.
 <a id="yours"></a>
 <img src="docs/assets/banner-yours.svg" alt="02 Make it yours: stems, sing over it, part by part, match a song" width="880"/>
 
+## Make it your own: stems, vocals, single parts, a reference track
+
 A generated song is finished before you have touched it. These three tabs of
 the Sound step are where you do.
+
+### Change one part of a song
 
 <p align="center">
   <img src="docs/media/part-by-part.gif" alt="Part by part: the last loud part is clicked and its volume turned up, then the same part is made wider" width="880"/>
@@ -276,6 +300,8 @@ from part to part, in the preview and in the master alike.
 - Volume works ahead of the limiter, so at a very loud setting the limiter
   evens part of it out again.
 
+### Mix the stems and record your own vocals
+
 <p align="center">
   <img src="docs/media/stems.gif" alt="Four stems are dropped on the song, Without vocals is pressed, a bar is counted in, and a new voice is recorded over the song" width="880"/>
   <br/><sub>The song's stems land on a volume each, <b>Without vocals</b> takes the singer out, and after four clicks somebody else sings it.</sub>
@@ -283,7 +309,7 @@ from part to part, in the preview and in the master alike.
 
 **Vocals, drums, bass** (<kbd>S</kbd>) works on any song: without stems, the
 vocals, the drums, the bass and the highs can each go up or down by 3 dB. With
-the stems, which most generators let you download, there is far more room.
+the stems, which many generators let you download, there is far more room.
 
 - **With every volume at 0 you hear the file itself**, not a rebuild of it.
   Each stem is found in the song to a fraction of a sample, at the level it
@@ -308,6 +334,8 @@ Wear headphones, or the microphone hears the song too. J-Master doesn't play
 your own microphone back while you record, so use your interface's direct
 monitoring to hear yourself.
 
+### Match a reference track
+
 **Match a song** measures a song you like against yours, in tone, loudness
 and width, shows what would change, and brings yours closer when you say so,
 by 6 dB at most. The other side of it is **Your own releases**: show it up to
@@ -323,6 +351,8 @@ kept, on your computer.
 
 <a id="loudness"></a>
 <img src="docs/assets/banner-loudness.svg" alt="03 Say where it plays: Spotify, Apple Music, YouTube, club, CD" width="880"/>
+
+## Set the loudness (LUFS) for Spotify, Apple Music and YouTube
 
 <p align="center">
   <img src="docs/media/loudness.gif" alt="Apple Music, a club and Spotify are picked in turn: the loudness goes there, and every card says what that place would do with the master" width="880"/>
@@ -348,6 +378,8 @@ figure in LUFS.
 
 <a id="export"></a>
 <img src="docs/assets/banner-export.svg" alt="04 Save the master: WAV, FLAC, MP3, Opus, cover, several songs, albums" width="880"/>
+
+## Export WAV, FLAC, MP3, Opus and video
 
 <p align="center">
   <img src="docs/media/export.gif" alt="Export: FLAC, with an MP3 and an Opus file besides, a cover dropped on it and the artist typed in" width="880"/>
@@ -384,6 +416,9 @@ figure in LUFS.
 </p>
 
 <a id="video"></a>
+
+### Make a video for YouTube, Shorts, Reels and TikTok
+
 **Video** makes the song something to post. Choose where it goes: wide for
 YouTube, tall for Shorts, Reels and TikTok, or square. Then how it looks: the
 cover, a record that turns, or the waveform, moving with the music and in the
@@ -398,6 +433,9 @@ all of it on your computer.
 </p>
 
 <a id="songs"></a>
+
+### Master several songs at once
+
 **Several songs** (<kbd>B</kbd>) masters a whole list in one go. Each song
 gets the style that suits it, or all of them the settings you have now, and
 any of them can be given another one in the list. Each gets the fixes its own
@@ -408,6 +446,8 @@ themselves in.
 <p align="center">
   <img src="docs/screenshots/songs.png" alt="Several songs: eight songs, each with the style that suits it and the fixes it needs, and the loudness, format and folder for all of them" width="880"/>
 </p>
+
+### Make an album, with crossfades and a CD image
 
 **Put an album together** turns the list into a record:
 
@@ -435,6 +475,8 @@ themselves in.
 
 <a id="listen"></a>
 <img src="docs/assets/banner-listen.svg" alt="05 Hear it honestly: before and after, loop, mono, as on Spotify, meters" width="880"/>
+
+## Compare before and after, equally loud
 
 <p align="center">
   <img src="docs/media/listen.gif" alt="Before and After are switched while the song plays, a part is looped, the song is heard in mono, and the meters open" width="880"/>
@@ -464,6 +506,8 @@ for judging it:
   bass by itself, which mono can cancel), and a spectrum, a stereo picture or
   the loudness of the whole song to look at.
 
+### Search in plain words
+
 **Search** (<kbd>Ctrl</kbd>+<kbd>K</kbd>) asks *What do you want to do?* and
 takes plain words: "make the chorus louder", "too muddy", "remove vocals",
 "dark mode". Everything the app can do is in it, with its key beside it, and
@@ -473,8 +517,64 @@ so are the names from earlier versions.
   <img src="docs/media/search.gif" alt="Search: &ldquo;make the chorus louder&rdquo; opens Part by part, and &ldquo;too muddy&rdquo; opens the equaliser" width="880"/>
 </p>
 
+<a id="questions"></a>
+
+## Questions and answers
+
+### How do I master a Suno song?
+
+Download it from Suno, as a WAV if your plan has that (an MP3 works too), and
+drop it on J-Master. Press **Master it for me**, switch between **Before** and
+**After** to hear what it did, and press **Export**. If the song goes to one
+place only, pick that place on the **Loudness** step first. Songs you have from
+Udio or any other generator work the same way.
+
+### Why does my AI song sound metallic, harsh or muffled?
+
+Generators leave a fast flicker on voices and cymbals, and most of them stop
+short of 20 kHz. **Clean up** finds both: **Remove shimmer** evens the flicker
+out, and **Rebuild the top end** grows back what is missing. For a song that is
+harsh, muddy or dull there is a word to press in the equaliser.
+
+### How loud should a song be for Spotify, Apple Music or YouTube?
+
+Spotify and YouTube play songs at about −14 LUFS, and Apple Music at about −16.
+A louder master is turned down there, so it doesn't play any louder. Pick the
+place, and J-Master brings the master to its figure and keeps the true peaks
+under the limit that goes with it.
+
+### Is it AI mastering?
+
+No, it is mastering for AI music. J-Master measures the song and uses the tools
+of a mastering studio: an equaliser, compression, saturation, stereo width and a
+limiter. The same song with the same settings comes out the same every time.
+
+### Does it work on songs that weren't made with AI?
+
+Yes. It opens WAV, AIFF, FLAC, MP3, Ogg and M4A files from any source, your own
+studio mixes included.
+
+### Can it take the vocals out of a song?
+
+With the song's stems, yes: **Without vocals** is one click, and you can record
+your own voice in that place. Without stems, the vocals can go up or down by
+3 dB. J-Master doesn't split a song into stems itself.
+
+### Is it free, and does it upload my music?
+
+It is free and open source, with no account, no trial and no limit on how many
+songs you master. Nothing is uploaded: all the work is done on your PC, without
+an internet connection. The one thing J-Master can ask the internet by itself is
+whether there is a new version, and only once you turn that on.
+
+### Does it run on a Mac or on Linux?
+
+No. J-Master is for Windows 10 and 11, on x64 and ARM64 PCs.
+
 <a id="engine"></a>
 <img src="docs/assets/banner-architecture.svg" alt="06 Under the hood: one DSP core, preview equals export, BS.1770-4 metering" width="880"/>
+
+## How the mastering engine works
 
 The core guarantee is **WYSIWYG audio**: the real-time preview worklet and
 the offline export renderer run the *same* TypeScript DSP code, bit for bit
@@ -513,6 +613,8 @@ this repo: no WASM blobs, no native modules. Deeper details live in
 
 <a id="proof"></a>
 <img src="docs/assets/banner-verification.svg" alt="07 Measured, not claimed: every number below came from the running app" width="880"/>
+
+## Measured results
 
 Every claim here is measured, most of them on every commit: `npm test`
 runs 666 tests on the real DSP, export path, worklet, codecs, analysis,
@@ -554,10 +656,15 @@ state and update check, and the rest come from a scriptable hook
 <a id="get"></a>
 <img src="docs/assets/banner-start.svg" alt="08 Get it: Windows installer and portable, or build from source" width="880"/>
 
+## Download J-Master for Windows
+
 **Download** the installer or the portable build, for x64 or ARM64, from the
 [latest release](https://github.com/Jared-woodruff/J-Master/releases/latest).
 
 <a id="verify"></a>
+
+### Check your download
+
 **Releases are signed** by Jamware Records: the installers and portable
 apps you download, and J-Master inside them with its libraries and its
 uninstaller. The certificate comes from JMW Software's own certificate
@@ -591,7 +698,9 @@ the signature but can't check it. Anywhere, you can compare a file's
 SHA-256 (`Get-FileHash`) with the one GitHub shows beside it on the
 release page.
 
-**Updates.** J-Master can check for new versions by itself, but only once
+### Updates
+
+J-Master can check for new versions by itself, but only once
 you turn it on: open **Help**, then **About, updates, report a problem**, and
 tick **Check every day**. A check is one request to GitHub for the latest
 release's file list, and sends nothing about you or your music. A new version
@@ -602,7 +711,9 @@ the check off, nothing leaves your machine. **Report a problem**, in the same
 window, opens a GitHub issue with your J-Master and Windows versions filled
 in.
 
-**Build from source** with Node 24.8 or newer:
+### Build from source
+
+With Node 24.8 or newer:
 
 ```bash
 npm install
@@ -695,7 +806,7 @@ node scripts/make-banners.mjs      # animated banners; type set as vector paths
 npm run build
 node scripts/capture-screens.mjs   # pictures (needs ffmpeg on PATH; the report needs Microsoft Edge)
 node scripts/capture-media.mjs     # films, as GIFs (needs ffmpeg on PATH)
-node scripts/make-social-preview.mjs  # the repository's social preview card (needs Edge)
+node scripts/make-social-preview.mjs  # the repository's social preview card (needs ffmpeg and Edge)
 ```
 
 The scripts open the app without taking the keyboard focus, so you can keep
@@ -717,6 +828,8 @@ stops for anyone with reduced motion turned on.
 <a id="license"></a>
 <img src="docs/assets/banner-license.svg" alt="09 License: GPL-3.0, JMW Software and Jamware Records" width="880"/>
 
+## License
+
 **GPL-3.0:** see [LICENSE](LICENSE).
 
 Copyright © 2026 **JMW Software** and **Jamware Records**. J-Master is
@@ -729,10 +842,11 @@ Third-party notice: MP3 encoding uses
 [@breezystack/lamejs](https://www.npmjs.com/package/@breezystack/lamejs)
 (LGPL-3.0). All other DSP, the sample-rate converter, the FLAC encoder, the
 Ogg Opus muxer and the AIFF reader are original to this repository. The marks
-of the services on the Loudness step come from
-[Simple Icons](https://simpleicons.org) (CC0) and belong to their owners. UI
-set in the Jamware Records design language (Archivo and IBM Plex Mono, bundled
-under the Open Font License).
+of the services on the Loudness step come from [Simple
+Icons](https://simpleicons.org) (CC0) and belong to their owners; J-Master
+isn't made by or connected with any of them, nor with Suno, Udio or another
+generator. UI set in the Jamware Records design language (Archivo and IBM Plex
+Mono, bundled under the Open Font License).
 
 <p align="center">
   <sub>JMW SOFTWARE · JAMWARE RECORDS · MUSIC, MANUFACTURED.</sub>
