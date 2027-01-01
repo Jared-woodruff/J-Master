@@ -57,9 +57,9 @@ Built by **[JMW Software](https://www.jmwsoftware.com.au)** for
     <td valign="top"><b>Your sound on it</b><br/><sub>Show it your best releases once, and every new song is brought to what they have in common.</sub></td>
   </tr>
   <tr>
-    <td valign="top"><b>Every format at once</b><br/><sub>WAV, FLAC, MP3 and Ogg Opus from a single render, with the cover, the song's details and a one-page report.</sub></td>
+    <td valign="top"><b>Every format at once</b><br/><sub>WAV, FLAC, MP3 and Ogg Opus from a single render, with the cover and the song's details. And a video of it for YouTube, Shorts, Reels and TikTok.</sub></td>
     <td valign="top"><b>Whole albums</b><br/><sub>A list of songs, each in the style that suits it. Then make a record of them: order, levels, crossfades, and a CD image for the pressing plant.</sub></td>
-    <td valign="top"><b>Local and open</b><br/><sub>No account, no upload, no cloud. GPL-3.0, with the DSP, sample-rate converter, FLAC encoder and Opus muxer written in this repo, and 564 tests on the real code.</sub></td>
+    <td valign="top"><b>Local and open</b><br/><sub>No account, no upload, no cloud. GPL-3.0, with the DSP, sample-rate converter, FLAC encoder, Opus muxer and MP4 writer written in this repo, and 663 tests on the real code.</sub></td>
   </tr>
 </table>
 
@@ -95,7 +95,8 @@ Press **Open a song**, or drop one anywhere on the window. WAV, AIFF, FLAC,
 MP3, Ogg (Vorbis and Opus) and M4A all open, at any sample rate: a file is
 decoded at its own rate and brought to the engine's 48 kHz by the app's own
 converter, not the browser's. A file that can't be read leaves the present
-song untouched.
+song untouched. The title, the artist, the album and the cover come along when
+the file has them.
 
 **The overview** shows the four steps as cards: what was found, how the song
 sounds, how loud it is and what you will get. The lines on them are things
@@ -120,6 +121,9 @@ you let go:
 - **The song's own stems**, loose or in the ZIP they came in, lie over the
   song, each with a volume of its own ([Vocals, drums, bass](#yours)).
 - **A picture** becomes the cover.
+- **All of that together**, a song with its stems and its cover, opens as one.
+  So does the folder they are in. A folder with a project in it opens the
+  project.
 - **On Match a song**, one song is the one to match, and several are added to
   your own releases.
 
@@ -366,7 +370,8 @@ figure in LUFS.
   over your limit.
 - **The cover and the details** (title, artist, album or single, year, genre,
   catalogue number) go into every file in the way that format wants them. A
-  picture is scaled to a 1000 px JPEG.
+  picture is scaled to a 1000 px JPEG. What the song's own file says is filled
+  in already; what you type goes before it, and stays for the next song.
 - **A 44.1 kHz master** is converted before the loudness is solved, so the
   loudness and the peak limit hold for the very samples that ship.
 - **Save a report** puts one page beside the master: what was measured, what
@@ -376,6 +381,20 @@ figure in LUFS.
 <p align="center">
   <img src="docs/screenshots/report.png" alt="The report: loudness and peaks as measured, the checks, the waveform and loudness of the file, before and after, the settings, and what each place will do with it" width="640"/>
   <br/><sub>The report: one page per master. No scripts, nothing loaded from anywhere.</sub>
+</p>
+
+<a id="video"></a>
+**Video** makes the song something to post. Choose where it goes: wide for
+YouTube, tall for Shorts, Reels and TikTok, or square. Then how it looks: the
+cover, a record that turns, or the waveform, moving with the music and in the
+colours of your cover. For a short one, press 15, 30 or 60 seconds: J-Master
+takes the first loud part that lasts, and you can move the loop on the song to
+any other. The picture on the tab is the video as it will be, and its sound is
+your master, to the sample. A song of three minutes takes up to a minute,
+all of it on your computer.
+
+<p align="center">
+  <img src="docs/media/video.gif" alt="The Video tab: the video plays as it will look, then it is made tall, gets a record that turns, and the 30 loudest seconds of the song" width="880"/>
 </p>
 
 <a id="songs"></a>
@@ -496,7 +515,7 @@ this repo: no WASM blobs, no native modules. Deeper details live in
 <img src="docs/assets/banner-verification.svg" alt="07 Measured, not claimed: every number below came from the running app" width="880"/>
 
 Every claim here is measured, most of them on every commit: `npm test`
-runs 628 tests on the real DSP, export path, worklet, codecs, analysis,
+runs 663 tests on the real DSP, export path, worklet, codecs, analysis,
 state and update check, and the rest come from a scriptable hook
 (`window.__jmaster`) that drives the real app.
 
@@ -587,7 +606,7 @@ in.
 
 ```bash
 npm install
-npm test           # 628 tests on the real DSP, codecs, analysis, state and update check
+npm test           # 663 tests on the real DSP, codecs, analysis, state and update check
 npm run dev        # renderer in a browser (http://localhost:5183)
 npm run dev:app    # full Electron app against the Vite dev server
 npm run dist       # Windows x64 installer + portable exe → release/

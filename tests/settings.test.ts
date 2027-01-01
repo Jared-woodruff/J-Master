@@ -2,6 +2,7 @@
 // disk reaches the chain unchecked, and a meter frame never costs a write.
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { yearOf } from '../src/state/console';
 import { boot, sleep, type Booted } from './lib/store-harness';
 
 // What 2.7 wrote (persist version 1), with a few values a hand edit or a
@@ -153,4 +154,49 @@ test('settings from before the master was shown open with both lanes; a choice s
   const chosen = merge({ masterView: false, outSplit: false }, st());
   assert.equal(chosen.masterView, false);
   assert.equal(chosen.outSplit, false);
+});
+
+test('the year moves on by itself, unless another one was typed', () => {
+  const now = new Date().getFullYear();
+  const auto = { year: '2028', yearTyped: false }, own = (year: string) => ({ year, yearTyped: true });
+  assert.deepEqual(yearOf('2027', false, 2028), auto);
+  assert.deepEqual(yearOf('2027', true, 2028), own('2027'));
+  assert.deepEqual(yearOf('', true, 2028), own(''), 'no year is a choice too');
+  assert.deepEqual(yearOf(undefined, undefined, 2028), auto);
+  // Settings from before anyone kept track: a year the app may have put there itself moves on, no other.
+  assert.deepEqual(yearOf('2026', undefined, 2028), auto);
+  for (const y of ['1998', '2025', '2030', '', 'MMXX']) assert.deepEqual(yearOf(y, undefined, 2028), own(y), y);
+
+  const merge = b.useStore.persist.getOptions().merge!;
+  const again = () => { b.flush(); return merge(JSON.parse(b.mem.get('jmaster-settings')!).state, st()); };
+  st().setMeta('year', String(now));
+  st().setMeta('artist', 'Someone else');
+  assert.equal(again().yearTyped, false, 'this year is what it would say anyway');
+  b.useStore.setState({ meta: { ...st().meta, year: String(now - 1) } });
+  assert.equal(again().meta.year, String(now), 'last year’s settings');
+  assert.equal(again().meta.artist, 'Someone else');
+  st().setMeta('year', '1998');
+  assert.equal(again().meta.year, '1998');
+  st().setMeta('year', String(now));
+});
+
+test('a project keeps the year it was saved with, and does not pass it on', async () => {
+  const now = new Date().getFullYear();
+  let saved = '';
+  b.bridge.saveProjectFile = async (_n: string, json: string) => { saved = json; return 'C:\\p.jmaster'; };
+  await st().saveProject();
+  delete b.bridge.saveProjectFile;
+  const file = JSON.parse(saved);
+  const openWith = (over: object) => st().loadFile(new TextEncoder().encode(JSON.stringify({ ...file, ...over })).buffer, 'p.jmaster', null);
+  const merge = b.useStore.persist.getOptions().merge!;
+  const next = () => { b.flush(); return merge(JSON.parse(b.mem.get('jmaster-settings')!).state, st()).meta.year; };
+  await openWith({ meta: { ...file.meta, year: String(now - 1) }, yearTyped: undefined });
+  assert.equal(st().meta.year, String(now - 1));
+  assert.equal(next(), String(now));
+  await st().loadFile(new ArrayBuffer(8), 'the next.wav', null);
+  assert.equal(st().meta.year, String(now), 'nor to the song opened after it');
+  await openWith({ meta: { ...file.meta, year: '1998' }, yearTyped: true });
+  assert.equal(next(), '1998');
+  await st().loadFile(new ArrayBuffer(8), 'the next.wav', null);
+  assert.equal(st().meta.year, '1998');
 });

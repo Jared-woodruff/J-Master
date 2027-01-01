@@ -9,6 +9,8 @@ import {
   engine, MeterFrame, SourceInfo, ExportStats, ExportProgress,
   type MasterEstimate, type RenderReport, AUTO_SOLVE_MAX_SEC } from '../audio/engine';
 import type { TempoInfo } from '../audio/engine';
+import { readTags, type SongTags } from '../audio/tags';
+import { coverFrom, coverOf, fileFieldsOf, fromFileOf, metaWith, typedCover, typedMeta, type CoverArt, type FromFile } from './from-file';
 import {
   EXPORT_RATES,
   type EncodeOptions, type ExportFormat, type ExportBitDepth, type ExportRate, type DitherKind, type TrackTags,
@@ -21,13 +23,14 @@ import {
   ConsoleSnapshot, ConsoleState, TrackCorrections, UserPreset, StemTrims, SliderFixes,
   NO_CORRECTIONS, NEUTRAL_MACROS, MACRO_RANGE, AMOUNT_RANGE,
   scaleMacros, findPreset, presetGenre, soundAtRest, soundStep, styledMacros, heldTo, fixesIn, ownSliders,
-  num, cleanAdvEq, cleanConsole, cleanCorrections, cleanSnapshot, cleanUserPreset, cleanMeta,
+  num, cleanAdvEq, cleanConsole, cleanCorrections, cleanSnapshot, cleanUserPreset, cleanMeta, yearOf,
 } from './console';
 import {
   DiagIssue, DiagCheck, DriftRepair, deriveDiagnosis, tempoCheck, partsCheck, rideIssue, fixApplied, silenceOut, silenceBack,
 } from './diagnosis';
 import { loudnessIn, ownTarget, styleChanged, styleIn } from './changes';
 import { FIRST_TABS, STEPS, stepOf, type Place, type StepId } from '../lib/places';
+import { VIDEO_LOOKS, VIDEO_SHAPES, type VideoLook, type VideoShape } from '../lib/video-picture';
 import {
   masterFileName, withFormatExt, companionFileName, folderOf, isPath, baseName, isNetworkPath, fileErrorText, asSentence,
   asciiFileName, latin1, ean13, ISRC_RE, buildCue, buildManifest, type CueTrack,
@@ -297,7 +300,7 @@ function inOrder(items: BatchItem[], ids: number[]): BatchItem[] | null {
 
 /** Something long is running that a new track or project would pull the ground from under: what, as a clause. */
 function busyWith(s: JMasterState): string | null {
-  if (s.exporting) return 'The export is still running';
+  if (s.exporting) return s.exporting.video ? 'The video is still being made' : 'The export is still running';
   if (s.batchRunning) return 'The list of songs is still being mastered';
   if (s.albumAssembling) return 'The CD image is still being made';
   if (s.deskRolling) return s.deskRolling.kind === 'take' ? 'The recording is still running' : 'The timing check is still running';
@@ -315,8 +318,11 @@ function heldBack(get: Getter): boolean {
   return !!why;
 }
 
+/** The same, for whoever renders from outside the store. */
+export const masterHeldBack = (): boolean => heldBack(useStore.getState);
+
 /** A master is about to go out without stems or recordings whose files are gone. It isn't held back, but it is said. */
-function sayLost(get: Getter, queued = false): void {
+export function sayLost(get: Getter, queued = false): void {
   const s = get();
   if (queued && !(s.trackPath && s.batchItems.some((it) => batchSources.get(it.id)?.path === s.trackPath))) return;
   const text = lostText(deskLost(s.deskStems, s.deskTakes, s.faders));
@@ -335,7 +341,7 @@ const newList = (s: JMasterState): Partial<JMasterState> => (s.batchItems.length
 
 /** Cover art from a project: a real image of a sane size, or nothing. */
 function cleanCover(raw: unknown): JMasterState['coverArt'] {
-  const c = raw as { mime?: unknown; name?: unknown; width?: unknown; height?: unknown; b64?: unknown } | null;
+  const c = raw as { mime?: unknown; name?: unknown; width?: unknown; height?: unknown; b64?: unknown; ofFile?: unknown } | null;
   if (!c || typeof c.b64 !== 'string' || typeof c.mime !== 'string' || !/^image\/(jpeg|png|webp)$/.test(c.mime)) return null;
   // 12 MB of base64 is 9 MB of image: far past anything the app itself embeds.
   if (c.b64.length > 12 * 1024 * 1024) return null;
@@ -346,6 +352,7 @@ function cleanCover(raw: unknown): JMasterState['coverArt'] {
       mime: c.mime, data,
       name: typeof c.name === 'string' ? c.name.slice(0, 200) : 'cover',
       width: num(c.width, 1, 20000, 0), height: num(c.height, 1, 20000, 0),
+      ...(c.ofFile === true ? { ofFile: true as const } : {}),
     };
   } catch {
     return null;
@@ -413,13 +420,17 @@ async function openProject(jsonText: string, token: number, set: Setter, get: Ge
     const fmt = proj.export?.format;
     const batchDir = typeof proj.batch?.dir === 'string' && !isNetworkPath(proj.batch.dir) ? proj.batch.dir : null;
     const base = captureConsole(get());
+    const meta = { ...get().meta, ...cleanMeta(proj.meta) };
     set({
       snapshots: {
         A: cleanSnapshot(proj.snapshots?.A, base),
         B: cleanSnapshot(proj.snapshots?.B, base),
       },
       activeSlot: proj.activeSlot === 'B' ? 'B' : 'A',
-      meta: { ...get().meta, ...cleanMeta(proj.meta) },
+      // Its own year, for as long as it is open; only one that was typed is kept for the next songs.
+      meta,
+      fromFile: { ...fromFileOf(meta, proj.fromFile), title: trackLoaded ? get().fromFile.title : undefined },
+      yearTyped: proj.yearTyped === true,
       // A damaged cover costs the cover, not the project.
       coverArt: cleanCover(proj.cover),
       exportFormat: fmt === 'flac' || fmt === 'mp3' || fmt === 'opus' ? fmt : 'wav',
@@ -778,11 +789,13 @@ interface FileSource { path?: string; file?: File }
 type FileAudio = Awaited<ReturnType<typeof engine.decodeOnly>>;
 
 /** A queued song's file, read and decoded. */
-async function fileAudio(src: FileSource, onDecode?: () => void): Promise<FileAudio> {
+async function fileAudio(src: FileSource, onDecode?: () => void): Promise<FileAudio & { tags: SongTags }> {
   const bridge = (window as any).jmaster;
   const bytes: ArrayBuffer = src.path ? await bridge.readFileByPath(src.path) : await src.file!.arrayBuffer();
   onDecode?.();
-  return engine.decodeOnly(bytes);
+  // (Before the decoder, which takes the bytes away.)
+  const tags = readTags(bytes);
+  return { ...await engine.decodeOnly(bytes), tags };
 }
 
 /**
@@ -790,7 +803,7 @@ async function fileAudio(src: FileSource, onDecode?: () => void): Promise<FileAu
  * repair plays in place of that file, the repair (with its own loudness);
  * otherwise the file.
  */
-async function itemAudio(s: JMasterState, src: FileSource, onDecode?: () => void): Promise<FileAudio & { lufs?: number }> {
+async function itemAudio(s: JMasterState, src: FileSource, onDecode?: () => void): Promise<FileAudio & { lufs?: number; tags?: SongTags }> {
   if (s.driftRepair && src.path && src.path === s.trackPath) {
     const cur = engine.currentAudio();
     if (cur) return cur;
@@ -859,6 +872,7 @@ interface ProjectFile {
   snapshots: { A: ConsoleSnapshot | null; B: ConsoleSnapshot | null };
   activeSlot: Slot;
   meta: JMasterState['meta'];
+  yearTyped?: boolean;
   export: {
     format: ExportFormat; bitDepth: ExportBitDepth; mp3Kbps: 192 | 256 | 320; opusKbps: 128 | 192 | 256;
     rate?: ExportRate; dither?: DitherKind;
@@ -867,7 +881,9 @@ interface ProjectFile {
   album?: { upc: string; gapSec: number; levels?: LevelMode; join?: JoinKind; fadeSec?: number };
   /** The user presets this console and queue refer to. */
   presets?: UserPreset[];
-  cover?: { mime: string; name: string; width: number; height: number; b64: string } | null;
+  cover?: { mime: string; name: string; width: number; height: number; b64: string; ofFile?: true } | null;
+  /** Which of the details came out of the song's file. */
+  fromFile?: string[];
   /** Vocals, drums, bass: the files of the stems and recordings laid over the track. How loud each is, the console says. */
   desk?: SavedDesk;
 }
@@ -1077,7 +1093,9 @@ export interface JMasterState extends TrackCorrections, DeskState {
   /** The command palette (Ctrl+K). */
   paletteOpen: boolean;
   /** Front-cover art embedded into export tags (session + project file). */
-  coverArt: { mime: string; data: Uint8Array; width: number; height: number; name: string } | null;
+  coverArt: CoverArt | null;
+  /** What the details took from the open song's own file. */
+  fromFile: FromFile;
   userPresets: UserPreset[];
   /** Built-in styles pinned to the top of the list. */
   favourites: string[];
@@ -1184,12 +1202,15 @@ export interface JMasterState extends TrackCorrections, DeskState {
 
   theme: 'plate' | 'paper';
   waveView: 'wave' | 'spec';
-  exporting: ExportProgress | null;
+  /** A master, or a video of it, on its way to the disk. */
+  exporting: (ExportProgress & { video?: true }) | null;
   exportStats: ExportStats | null;
   exportSavedTo: string | null;
   exportFormat: ExportFormat;
   exportBitDepth: ExportBitDepth;
   exportRate: ExportRate;
+  videoShape: VideoShape;
+  videoLook: VideoLook;
   exportDither: DitherKind;
   exportMp3Kbps: 192 | 256 | 320;
   exportOpusKbps: 128 | 192 | 256;
@@ -1208,6 +1229,8 @@ export interface JMasterState extends TrackCorrections, DeskState {
   landedShort: number | null;
   /** Shared release metadata written into exports (title is per-track). */
   meta: { artist: string; album: string; year: string; genre: string; catalog: string; comment: string };
+  /** The year was typed in. One that wasn't is this year's at every start. */
+  yearTyped: boolean;
   toasts: Toast[];
 
   batchOpen: boolean;
@@ -1231,7 +1254,8 @@ export interface JMasterState extends TrackCorrections, DeskState {
   albumAssembling: { phase: string; pct: number } | null;
   albumResult: {
     imagePath: string;
-    cuePath: string;
+    /** Null when the image was made and only its list of tracks couldn't be written. */
+    cuePath: string | null;
     totalMin: number;
     /**
      * What each song really came out at, by its id: `reached` is false when
@@ -1391,7 +1415,8 @@ export interface JMasterState extends TrackCorrections, DeskState {
   openAbout(open: boolean): void;
   openPalette(open: boolean): void;
   /** Downscales to ≤1000 px JPEG and stores it for embedding on export. */
-  setCoverFromFile(file: File): Promise<void>;
+  /** `ofSong`: it came with the open song, and goes with it. */
+  setCoverFromFile(file: File, ofSong?: boolean): Promise<void>;
   clearCover(): void;
   /** Saves the console as a user preset (same name overwrites). */
   saveUserPreset(name: string): void;
@@ -1408,6 +1433,7 @@ export interface JMasterState extends TrackCorrections, DeskState {
   setExportFormat(format: ExportFormat): void;
   setExportBitDepth(depth: ExportBitDepth): void;
   setExportRate(rate: ExportRate): void;
+  setVideo(patch: { videoShape: VideoShape } | { videoLook: VideoLook }): void;
   setExportDither(kind: DitherKind): void;
   setExportMp3Kbps(kbps: 192 | 256 | 320): void;
   setExportOpusKbps(kbps: 128 | 192 | 256): void;
@@ -1415,6 +1441,8 @@ export interface JMasterState extends TrackCorrections, DeskState {
   setOutSplit(on: boolean): void;
   toggleItemFixes(id: number): void;
   setMeta(field: keyof JMasterState['meta'], value: string): void;
+  /** Measures the open song's own balance for “Match a song”, once. */
+  measureSong(): Promise<void>;
   startExport(fileName: string, title: string): void;
   /** Saves a spec sheet of the last export beside it. */
   saveReport(): Promise<void>;
@@ -1530,6 +1558,12 @@ export function chainParamsFrom(s: JMasterState): ChainParams {
 /** The name a master is made from: the file's own, and which version of it the desk plays. */
 export const masterSourceName = (s: JMasterState): string =>
   versionName(s.source?.name ?? '', versionOf(s.deskStems.filter((x) => !x.missing), s.faders));
+
+/** The title of a master until another is typed: the one in the song's file, or what the file is called. */
+export const titleOf = (name: string, tags: { title?: string }, version: Parameters<typeof versionName>[1] = null): string =>
+  (tags.title ? versionName(`${tags.title}.x`, version) : name).replace(/\.[^.]+$/, '');
+export const masterTitle = (s: JMasterState): string =>
+  titleOf(masterSourceName(s), s.fromFile, versionOf(s.deskStems.filter((x) => !x.missing), s.faders));
 
 /** The name a queued song goes out under: the loaded one by the version of it that the desk plays. */
 const itemName = (s: JMasterState, item: BatchItem): string =>
@@ -2194,6 +2228,7 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
     aboutOpen: false,
     paletteOpen: false,
     coverArt: null,
+    fromFile: {},
     userPresets: [],
     favourites: [],
     lastPresetId: 'flat',
@@ -2266,6 +2301,8 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
     exportFormat: 'wav',
     exportBitDepth: 24,
     exportRate: 48000,
+    videoShape: 'wide',
+    videoLook: 'cover',
     exportDither: 'tpdf',
     exportMp3Kbps: 320,
     exportOpusKbps: 192 as const,
@@ -2285,6 +2322,7 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
       catalog: '',
       comment: 'Mastered with J-Master · JMW Software',
     },
+    yearTyped: false,
     toasts: [],
 
     batchOpen: false,
@@ -2335,6 +2373,8 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
         await openProject(new TextDecoder().decode(bytes), token, set, get);
         return;
       }
+      // (Before the decoder, which takes the bytes away.)
+      const tags = readTags(bytes);
       try {
         // The engine asks, right before it installs the track, whether this
         // is still the load the console is waiting for.
@@ -2357,10 +2397,17 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
         pendingProject = null;
         // (That project's sound is on the console already.)
         const sound = project ? {} : soundForNext(get());
+        // A project has its own details; any other song brings what its file says, where nothing was typed.
+        const saved = !!project || ofProject;
+        const { meta, fromFile } = saved
+          ? { meta: get().meta, fromFile: { ...get().fromFile, title: tags.title } } : metaWith(get().meta, get().fromFile, tags);
+        // The year of a project that was open is not the next song's.
+        if (!saved && !get().yearTyped) meta.year = yearOf(meta.year, false).year;
         set({
           ...sound,
           place: 'start',
           loaded: true, ...NOTHING_OPENING, source, trackPath: path,
+          meta, fromFile, albumResult: null, ...(saved ? {} : { coverArt: typedCover(get().coverArt) }),
           playing: false, playheadSec: 0,
           loopStartSec: null, loopEndSec: null, monitor: 'stereo', bypass: false, limiterDelta: false, shimmerSolo: false,
           tempo: null, metronome: false,
@@ -2387,6 +2434,9 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
         const forHouse = get().houseEvery && get().houseSound.songs.length > 0 && !project && !ofProject;
         if (get().matchRef) void refitMatch(source, hadMatch && !project && !forHouse, set, get);
         if (forHouse) void fitNewTrack(source, set, get);
+        if (!saved && !get().coverArt) {
+          void coverOf(tags).then((cover) => { if (cover && get().source === source && !get().coverArt) set({ coverArt: cover }); });
+        }
         document.title = `${name} · J-Master`;
         if (path) {
           set((st) => ({
@@ -2429,7 +2479,7 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
       if (place !== 'start' && !s.loaded) return;
       // Mid-load the engine already holds the new song's samples while the
       // screen still shows the old one's loudness: nothing to export yet.
-      if (place === 'export' && s.loading) return;
+      if ((place === 'export' || place === 'video') && s.loading) return;
       leave(s.place);
       const step = stepOf(place);
       set((st) => ({ place, ...(step ? { lastTab: { ...st.lastTab, [step.id]: place } } : {}) }));
@@ -3105,7 +3155,14 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
         if (badIsrc > 0) dropped.push(plural(badIsrc, 'ISRC'));
         const cue = buildCue(imageFile, albumTitle, performer, upc, cueTracks);
         const sheetBase = imageFile.replace(/ - CD Image( \(\d+\))?\.wav$/i, (_m, n) => `${n ?? ''}`) || fileBase;
-        const cuePath: string = await bridge.writeFileNew(dir, `${sheetBase}.cue`, latin1(cue));
+        // The image is on the disk now: a sheet that can't be written is not a failed run.
+        let cuePath: string | null = null;
+        let sheetError: unknown = null;
+        try {
+          cuePath = await bridge.writeFileNew(dir, `${sheetBase}.cue`, latin1(cue)) as string;
+        } catch (err) {
+          sheetError = err;
+        }
 
         // Manifest: what the sheet carries, for the replication plant.
         const manifest = buildManifest({
@@ -3115,12 +3172,19 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
             : undefined,
         });
         const enc = new TextEncoder();
-        await bridge.writeFileNew(dir, `${sheetBase} - manifest.txt`, enc.encode(`\uFEFF${manifest}`).buffer);
+        try {
+          await bridge.writeFileNew(dir, `${sheetBase} - manifest.txt`, enc.encode(`\uFEFF${manifest}`).buffer);
+        } catch (err) {
+          sheetError ??= err;
+        }
 
         set({
           albumAssembling: null,
           albumResult: { imagePath, cuePath, totalMin: totalSamples / 44100 / 60, landed },
         });
+        if (sheetError) {
+          get().pushToast(`The CD image is made, but its ${cuePath ? 'manifest' : 'list of tracks (the CUE sheet)'} couldn’t be written. ${asSentence(fileErrorText(sheetError))}.`, 'fault');
+        }
         if (dropped.length > 0) {
           get().pushToast(`The CD image is made, but without ${listed(dropped)}, which ${dropped.length > 1 || badIsrc > 1 ? 'aren’t' : 'isn’t'} valid.`, 'warn');
         }
@@ -3690,8 +3754,8 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
         engine.pause();
         set({ playing: false });
       } else {
-        // One sound at a time: the transport takes over from an audition.
-        if (get().audition.active) get().stopAudition();
+        // One sound at a time: the transport takes over from an audition, also from one still on its way.
+        stopStaleAudition(get);
         void engine.play();
         set({ playing: true });
       }
@@ -3780,26 +3844,12 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
       set({ fileDrag: info });
     },
 
-    async setCoverFromFile(file) {
+    async setCoverFromFile(file, ofSong = false) {
       try {
-        const bmp = await createImageBitmap(file);
-        const scale = Math.min(1, 1000 / Math.max(bmp.width, bmp.height));
-        const w = Math.max(1, Math.round(bmp.width * scale));
-        const h = Math.max(1, Math.round(bmp.height * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d')!;
-        ctx.fillStyle = '#000';
-        ctx.fillRect(0, 0, w, h);
-        ctx.drawImage(bmp, 0, 0, w, h);
-        bmp.close();
-        const blob: Blob | null = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.9));
-        if (!blob) throw new Error('encode failed');
-        const data = new Uint8Array(await blob.arrayBuffer());
-        set({ coverArt: { mime: 'image/jpeg', data, width: w, height: h, name: file.name } });
+        const coverArt: CoverArt = { ...await coverFrom(file, file.name), ...(ofSong ? { ofFile: true } : {}) };
+        set({ coverArt });
         // Export and the overview show it; the list of songs keeps it folded away.
-        sayUnless(get, get().batchOpen ? [] : ['export', 'start'], `Cover set, ${w} × ${h} pixels`);
+        sayUnless(get, get().batchOpen ? [] : ['export', 'start'], `Cover set, ${coverArt.width} × ${coverArt.height} pixels`);
       } catch {
         get().pushToast('Can’t read that picture. Choose another one.', 'fault');
       }
@@ -3832,6 +3882,7 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
     },
     setExportBitDepth(depth) { set((s) => ({ exportBitDepth: depth === 32 && s.exportFormat !== 'wav' ? 24 : depth })); },
     setExportRate(rate) { set({ exportRate: rate }); },
+    setVideo(patch) { set(patch); },
     setExportDither(kind) { set({ exportDither: kind }); },
     setExportMp3Kbps(kbps) { stopStaleAudition(get); set({ exportMp3Kbps: kbps }); },
     setExportOpusKbps(kbps) { stopStaleAudition(get); set({ exportOpusKbps: kbps }); },
@@ -3873,6 +3924,8 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
         snapshots: { ...s.snapshots, [s.activeSlot]: captureSound(s) },
         activeSlot: s.activeSlot,
         meta: s.meta,
+        yearTyped: s.yearTyped,
+        fromFile: fileFieldsOf(s.meta, s.fromFile),
         export: {
           format: s.exportFormat, bitDepth: s.exportBitDepth,
           mp3Kbps: s.exportMp3Kbps, opusKbps: s.exportOpusKbps,
@@ -3898,7 +3951,7 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
           ? {
               mime: s.coverArt.mime, name: s.coverArt.name,
               width: s.coverArt.width, height: s.coverArt.height,
-              b64: bytesToB64(s.coverArt.data),
+              b64: bytesToB64(s.coverArt.data), ofFile: s.coverArt.ofFile,
             }
           : null,
       };
@@ -3925,9 +3978,18 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
         get().pushToast(`Couldn’t save the project: ${fileErrorText(err)}.`, 'fault');
       }
     },
+    async measureSong() {
+      await sourceProfile(set, get);
+    },
+
     setMeta(field, value) {
       // (The album's name and artist are in the image's track list.)
-      set((s) => ({ meta: { ...s.meta, [field]: value }, albumResult: null }));
+      set((s) => ({
+        meta: { ...s.meta, [field]: value }, albumResult: null,
+        // Typed is typed, also when the file says the very same.
+        ...(field === 'artist' || field === 'album' ? { fromFile: { ...s.fromFile, [field]: undefined } } : {}),
+        ...(field === 'year' ? { yearTyped: value !== String(new Date().getFullYear()) } : {}),
+      }));
     },
 
     startExport(fileName, title) {
@@ -4222,9 +4284,12 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
           }
 
           const idx = get().batchItems.findIndex((it) => it.id === id);
+          // What was typed holds for all of them; for the rest, each has what its own file says.
+          const at = get(), open = !!src.path && src.path === at.trackPath;
+          const said = audio.tags ?? (open ? at.fromFile : {});
           const trackTags = tagsFrom(
-            get(),
-            itemName(get(), item).replace(/\.[^.]+$/, ''),
+            audio.tags ? { ...at, meta: metaWith(at.meta, at.fromFile, audio.tags).meta, coverArt: typedCover(at.coverArt) ?? await coverOf(audio.tags) } : at,
+            titleOf(itemName(at, item), said, open ? versionOf(at.deskStems.filter((x) => !x.missing), at.faders) : null),
             idx + 1,
             get().batchItems.length,
             item.isrc,
@@ -4307,6 +4372,7 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
   merge: (persisted, current) => {
     const p = (persisted && typeof persisted === 'object' ? persisted : {}) as Partial<JMasterState> & Record<string, any>;
     const base = captureConsole(current);
+    const { year, yearTyped } = yearOf(p.meta?.year, p.yearTyped);
     // Nothing saved yet: it starts on the neutral style, not on settings of your own.
     const { presetId, lastPresetId } = p.macros === undefined ? base : p;
     const c = cleanConsole({
@@ -4365,10 +4431,13 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
       exportFormat,
       exportBitDepth: depth,
       exportRate: EXPORT_RATES.find((r) => r === p.exportRate) ?? current.exportRate,
+      videoShape: VIDEO_SHAPES.find((v) => v.id === p.videoShape)?.id ?? current.videoShape,
+      videoLook: VIDEO_LOOKS.find((v) => v.id === p.videoLook)?.id ?? current.videoLook,
       exportDither: p.exportDither === 'shaped' ? 'shaped' : 'tpdf',
       exportMp3Kbps: ([192, 256, 320] as const).find((k) => k === p.exportMp3Kbps) ?? current.exportMp3Kbps,
       exportOpusKbps: ([128, 192, 256] as const).find((k) => k === p.exportOpusKbps) ?? current.exportOpusKbps,
-      meta: { ...current.meta, ...cleanMeta(p.meta) },
+      meta: { ...current.meta, ...cleanMeta(p.meta), year },
+      yearTyped,
       macros: c.macros,
       sliderFixes: c.sliderFixes,
       targetLufs: c.targetLufs,
@@ -4425,9 +4494,12 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
     exportFormat: s.exportFormat,
     exportBitDepth: s.exportBitDepth,
     exportRate: s.exportRate,
+    videoShape: s.videoShape,
+    videoLook: s.videoLook,
     exportDither: s.exportDither,
     exportMp3Kbps: s.exportMp3Kbps,
-    meta: s.meta,
+    meta: typedMeta(s.meta, s.fromFile),
+    yearTyped: s.yearTyped,
     macros: s.macros,
     sliderFixes: s.sliderFixes,
     presetId: s.presetId,
@@ -4498,7 +4570,7 @@ export function reportHtml(result: { stats: ExportStats; report?: RenderReport }
   return buildReport(exportRecord(s, s.source, captureConsole(s), result.stats, result.report ?? null, fileName, null, title, new Date().toISOString()));
 }
 
-async function saveExportFile(data: ArrayBuffer, fileName: string, mime: string): Promise<string | null> {
+export async function saveExportFile(data: ArrayBuffer, fileName: string, mime: string): Promise<string | null> {
   const bridge = (window as any).jmaster;
   if (bridge?.saveFile) {
     return await bridge.saveFile(fileName, data);

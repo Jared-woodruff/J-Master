@@ -262,6 +262,12 @@ export function matchPicture(
   return out;
 }
 
+/** The open song alone, before there is anything to compare it with. */
+export function ownPicture(src: ArrayLike<number>): MatchPicture {
+  const own = matchPicture(src, null);
+  return { ...own, src: own.to, to: [] };
+}
+
 // ── what is kept ───────────────────────────────────────────────────────
 
 const inRange = (v: unknown, lo: number, hi: number): v is number =>

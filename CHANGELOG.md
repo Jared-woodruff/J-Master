@@ -1,5 +1,60 @@
 # Changelog
 
+## Unreleased
+Your song as a video, one drop for everything that belongs to a song, and a
+look through all of the code for faults. The sound is the same: masters come
+out byte for byte as 3.4.0 made them.
+
+### New
+- **Your song as a video.** Export has a second tab, Video: wide for YouTube,
+  tall for Shorts, Reels and TikTok, or square for posts, with the cover, a
+  record that turns, or the waveform, all of it moving with the music and in
+  the colours of the cover. Take the whole song, or 15, 30 or 60 seconds: it
+  picks the first loud part that lasts, and the loop on the song moves it. The
+  picture on the tab is the video as it will be, and its sound is your master.
+  It is made on this computer, in a fraction of the song's length.
+- **A song, its stems and its cover in one drop.** Drop them together, the
+  stems loose or in their ZIP, and the song opens with the stems laid over it
+  and the picture on its cover. A folder works as well: with one song in it,
+  with a whole album, or with a project, which then opens.
+- **Title, artist, album and cover come from the song's own file,** where it
+  has them: MP3, WAV, AIFF, FLAC, Ogg, Opus and M4A. What you type goes before
+  what a file says, and stays for the next song; what came from a file goes
+  with it. In Several songs, each song has its own.
+
+### Changed
+- The overview's Export card shows the cover, the title and the artist as they
+  will go out.
+- Match a song shows how your own song is balanced before you pick the one to
+  compare it with.
+
+### Fixed
+- The year in the details moves on with the calendar. It stayed at the year
+  J-Master was first started in. A year that you typed stays.
+- A CD image that is finished counts as finished, also when the track list
+  beside it can't be written. A track list that is open in another program no
+  longer gets in the way: the new one is saved beside it.
+- Clicking into a figure and out again changes nothing. It could round the
+  value you had.
+- Clicking a square of the equaliser no longer moves it.
+- A song too long for the memory there is says so when it is saved, and the
+  next one can be saved. The step used to stay at Saving for good.
+- Play works while an MP3 or Opus file is being made for Hear the difference:
+  the song plays, and what was being made doesn't come in over it.
+- A song without parts to tell apart says Music over the waveform. It said
+  TRACK.
+- The loudness over time is drawn where it was measured, and no longer a
+  moment late.
+
+### Under the hood
+- Dependency security: `tar`, `minimatch`, `semver`, `glob` and Electron's
+  `asar` are held at patched versions, and `npm audit` lists nothing. All of
+  them are used to build the app; none is in it.
+- Electron 45.8.3, TypeScript 7.1, Vite 8.4.6 and zustand 5.1.1.
+- The MP4 file is written in this repo as well, like the FLAC encoder and the
+  Opus muxer.
+- 663 tests, up from 628.
+
 ## 3.4.0
 A new interface, so that somebody who has never mastered a song can finish
 one. The song stays at the top of the window, four numbered steps lie under

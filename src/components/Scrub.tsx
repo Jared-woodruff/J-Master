@@ -37,6 +37,8 @@ export function Scrub({
   const [editing, setEditing] = useState(false);
   const [held, setHeld] = useState(false);
   const cancelled = useRef(false);
+  /** What the field opened with: left as it was, it changes nothing (it shows less than the value has). */
+  const opened = useRef('');
   const drag = useRef<{ x: number; y: number; from: number; travel: number; moved: number } | null>(null);
   const ref = useRef<HTMLSpanElement>(null);
 
@@ -73,6 +75,7 @@ export function Scrub({
     const commit = (text: string) => {
       setEditing(false);
       if (cancelled.current) { cancelled.current = false; return; }
+      if (text === opened.current) return;
       if (text.trim() === '' && home !== undefined) { set(home); return; }
       const v = parse(text);
       if (Number.isFinite(v)) set(v);
@@ -82,7 +85,7 @@ export function Scrub({
         className={`scrub scrub-entry ${className}`} autoFocus inputMode="decimal" spellCheck={false}
         defaultValue={toEntry ? toEntry(value) : String(+value.toFixed(3))}
         aria-label={`${label}, type a value`}
-        onFocus={(e) => e.currentTarget.select()}
+        onFocus={(e) => { opened.current = e.currentTarget.value; e.currentTarget.select(); }}
         onBlur={(e) => commit(e.currentTarget.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter') e.currentTarget.blur();

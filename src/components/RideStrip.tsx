@@ -219,10 +219,12 @@ export function RideStrip() {
           ctx.fillRect(x0, 0, Math.max(0, x1 - x0 - 1), top - 1);
           if (p.startSec > 0.5 && x >= 0) { ctx.globalAlpha = 0.16; ctx.fillRect(x, top, 1, h - top); }
           ctx.globalAlpha = 1;
-          const name = partNames(p.label).find((n) => x1 - x0 > ctx.measureText(n).width + 14);
+          // (Its name stands clear of what is cut from the song.)
+          const t0 = Math.max(x0, xOf(s.trimStartSec));
+          const name = partNames(p.label).find((n) => x1 - t0 > ctx.measureText(n).width + 14);
           if (name) {
             ctx.fillStyle = on ? pal.well : i === named ? pal.text : pal.src;
-            ctx.fillText(name, x0 + 7, top / 2);
+            ctx.fillText(name, t0 + 7, top / 2);
           }
         });
       }

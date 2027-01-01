@@ -268,6 +268,23 @@ export function lookLikeStems(files: readonly string[], song: string | null): bo
   return named >= 2 && named / files.length >= 0.6;
 }
 
+/**
+ * Which of the files is the song itself, the others being its stems: -1 when
+ * none is. Either every other name starts with its name, or it is the only one
+ * that names no part.
+ */
+export function songAmong(files: readonly string[]): number {
+  if (files.length < 3) return -1;
+  const names = files.map((f) => bare(f).toLowerCase());
+  const named = names.map((n, i) => names.every((x, k) => k === i || (x.length > n.length && x.startsWith(n) && !/[a-z0-9]/i.test(x[n.length]))));
+  const alone = names.map((n, i) => !partOf(n) && names.every((x, k) => k === i || !!partOf(x)));
+  const at = named.indexOf(true) >= 0 ? named.indexOf(true) : alone.indexOf(true);
+  return at >= 0 && lookLikeStems(files.filter((_, i) => i !== at), files[at]) ? at : -1;
+}
+
+/** A name that says which part of a song it is. */
+export const namesPart = (file: string): boolean => !!partOf(bare(file));
+
 // ── what a recording is cut into ──────────────────────────────────────
 /** From recorded sample `index` on, the song went in from `pos` on. */
 export interface Run { index: number; pos: number }

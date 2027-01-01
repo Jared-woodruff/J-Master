@@ -461,7 +461,7 @@ function Made({ result }: { result: NonNullable<ReturnType<typeof st>['albumResu
     <div className="amade">
       <dl className="facts">
         <div><dt>CD image</dt><dd title={result.imagePath}>{baseName(result.imagePath)}, {clock(result.totalMin * 60)}</dd></div>
-        <div><dt>List of tracks</dt><dd title={result.cuePath}>{baseName(result.cuePath)}</dd></div>
+        {result.cuePath && <div><dt>List of tracks</dt><dd title={result.cuePath}>{baseName(result.cuePath)}</dd></div>}
       </dl>
       {shorts > 0 && <p className="note warn">{shorts} {shorts === 1 ? 'song is' : 'songs are'} quieter than asked, because the peaks reached the limit first.</p>}
       {gaveWay > 0.05 && <p className="note warn">Where songs overlap, they were turned down by up to {gaveWay.toFixed(1)} dB to stay under the peak limit.</p>}

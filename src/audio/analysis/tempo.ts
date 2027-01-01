@@ -9,10 +9,13 @@ import { monoSign } from './source-checks';
 export const TEMPO_FFT = 1024;
 export const TEMPO_HOP = 512;
 
+/** What the analysis calls a part, by how loud it is and where it stands (TRACK: one even stretch, all there is). */
+export type SectionLabel = 'INTRO' | 'LOW' | 'MID' | 'PEAK' | 'OUTRO' | 'SILENCE' | 'TRACK';
+
 export interface SongSection {
   startSec: number;
   endSec: number;
-  label: string;
+  label: SectionLabel;
 }
 
 /** Local tempo, one point every `stepSec` starting at `startSec`. */
@@ -480,7 +483,7 @@ function labelSections(
   const last = silent.lastIndexOf(false);
   const sections: SongSection[] = [];
   for (let i = 0; i < boundsAll.length - 1; i++) {
-    let label = silent[i] ? 'SILENCE' : means[i] <= t1 ? 'LOW' : means[i] >= t2 ? 'PEAK' : 'MID';
+    let label: SectionLabel = silent[i] ? 'SILENCE' : means[i] <= t1 ? 'LOW' : means[i] >= t2 ? 'PEAK' : 'MID';
     if (i === first && label !== 'PEAK') label = 'INTRO';
     if (i === last && i > first && label !== 'PEAK') label = 'OUTRO';
     // One stretch of music is not an intro to anything.

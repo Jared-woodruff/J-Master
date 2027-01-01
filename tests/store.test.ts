@@ -1300,3 +1300,11 @@ test('the master shows from the start, but a long set waits to be asked', async 
   assert.equal(st().processedView, false, 'switched off by hand, it stays off');
   st().setProcessedView(true);
 });
+
+test('play takes over from an MP3 preview that is still being made', () => {
+  b.useStore.setState({ loaded: true, loading: false, playing: false, audition: { active: false, mode: 'codec', busy: true } });
+  st().togglePlay();
+  assert.equal(st().audition.busy, false, 'it does not start seconds later, over the song');
+  assert.equal(st().playing, true);
+  st().togglePlay();
+});

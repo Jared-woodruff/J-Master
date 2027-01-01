@@ -26,7 +26,7 @@ type State = ReturnType<typeof useStore.getState>;
 
 /** What a closing window would abandon, in the words the close guard uses. */
 const busyLabel = (s: State): string | null =>
-  s.exporting ? 'The export'
+  s.exporting ? (s.exporting.video ? 'The video' : 'The export')
     : s.batchRunning ? 'The list of songs'
     : s.albumAssembling ? 'The CD image'
     : s.repairing ? 'The tempo repair'

@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useStore, matchOrigin } from '../state/store';
 import { MATCH_EQ_CENTERS } from '../audio/dsp/params';
 import {
-  HOUSE_MAX, HOUSE_NAME_MAX, PROFILE_BANDS, balanceDistance, fitWeight, houseAverage, houseFit, houseInText, matchPicture,
+  HOUSE_MAX, HOUSE_NAME_MAX, PROFILE_BANDS, balanceDistance, fitWeight, houseAverage, houseFit, houseInText, matchPicture, ownPicture,
   type HouseSong, type MatchPicture,
 } from '../lib/house-sound';
 import { lufsText } from '../lib/level-text';
@@ -36,11 +36,21 @@ export function MatchTab() {
 
 /** What a side says before it has anything to go by. */
 function Ask({ name, children, action }: { name: string; children: ReactNode; action: ReactNode }) {
+  const source = useStore((s) => s.source), src = useStore((s) => s.srcProfile);
+  useEffect(() => { if (source && !src) void useStore.getState().measureSong(); }, [source, src]);
+  // Your song waits in the picture for the one it is to be compared with.
+  const picture = useMemo(() => (src ? ownPicture(src.bands) : null), [src]);
   return (
-    <div className="ask">
-      <h3>{name}</h3>
-      <p className="note">{children}</p>
-      {action}
+    <div className="cols wide-first">
+      <div className="col">
+        {picture ? <MatchPlot picture={picture} gains={null} /> : <div className="matchplot" />}
+        <ul className="matchkey"><Key kind="src">Your song</Key></ul>
+      </div>
+      <div className="col ask">
+        <h3>{name}</h3>
+        <p className="note">{children}</p>
+        {action}
+      </div>
     </div>
   );
 }
@@ -264,7 +274,9 @@ const SAID_HZ = [50, 200, 1000, 5000, 10000];
 function drawMatch(
   ctx: CanvasRenderingContext2D, w: number, h: number, pal: CanvasPalette, pic: MatchPicture, gains: readonly number[] | null,
 ): void {
-  const low = Math.round((h - FOOT) * STRIP);
+  // Nothing to compare it with yet: no strip for what would change.
+  const alone = pic.to.length === 0;
+  const low = alone ? 0 : Math.round((h - FOOT) * STRIP);
   const split = h - FOOT - low;
   const mid = split + low / 2;
   const xOf = (hz: number) => (Math.log(hz / 20) / Math.log(1000)) * w;
@@ -287,7 +299,7 @@ function drawMatch(
     ctx.globalAlpha = db === 0 ? 1 : 0.6;
     ctx.fillRect(0, Math.round(yOf(db)), w, 1);
   }
-  for (const db of [-6, 0, 6]) {
+  for (const db of alone ? [] : [-6, 0, 6]) {
     ctx.globalAlpha = db === 0 ? 1 : 0.6;
     ctx.fillRect(0, Math.round(yFix(db)), w, 1);
   }
@@ -324,12 +336,14 @@ function drawMatch(
     ctx.lineWidth = 1.4;
     ctx.stroke();
   }
-  ctx.beginPath();
-  along(pic.to);
-  ctx.globalAlpha = 1;
-  ctx.strokeStyle = pal.text;
-  ctx.lineWidth = 1.8;
-  ctx.stroke();
+  if (!alone) {
+    ctx.beginPath();
+    along(pic.to);
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = pal.text;
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+  }
   ctx.restore();
 
   if (gains) {
@@ -371,8 +385,7 @@ function drawMatch(
   const every = yOf(0) - yOf(6) < 16 ? 12 : 6;
   for (const db of rules) if (db % every === 0 && yOf(db) > 16) figure(db, Math.round(yOf(db)) - 1);
   // The strip's own stand inside it. Its zero line goes without: the curve starts on it more often than not.
-  figure(-6, Math.round(yFix(-6)) - 1);
-  figure(6, Math.round(yFix(6)) + 16);
+  if (!alone) { figure(-6, Math.round(yFix(-6)) - 1); figure(6, Math.round(yFix(6)) + 16); }
   ctx.textAlign = 'center';
   for (const hz of SAID_HZ) ctx.fillText(hz >= 1000 ? `${hz / 1000} kHz` : `${hz} Hz`, xOf(hz), h - 3);
 }

@@ -10,6 +10,7 @@ import { loudnessStory } from '../lib/level-text';
 import { slopeDb, spectrumBands, xToHz } from '../lib/meter-math';
 import { STEPS, type Step, type Tab } from '../lib/places';
 import { checkState, formatText, inPlay, problemsOf, putRight, signed, toDecide, soundUntouched, stepStatus, styleOf, workedOn } from '../lib/step-status';
+import { exportNames, useTyped } from '../lib/export-names';
 import { useCover } from '../lib/use-cover';
 import { changesOf, type Change } from '../lib/what-was-done';
 import { Tick } from './Choice';
@@ -242,10 +243,13 @@ function LoudnessPicture() {
 
 function ExportPicture() {
   const format = useStore((s) => formatText(s).split(', ')[0]);
-  const cover = useCover();
+  const cover = useCover(useStore((s) => s.coverArt));
+  const typed = useTyped();
+  const title = useStore((s) => exportNames(s, typed).title), artist = useStore((s) => s.meta.artist);
   return (
-    <div className="sleeve">
-      {cover ? <img src={cover} alt="" /> : <span className="display">{format}</span>}
+    <div className="outgoing">
+      <div className="sleeve">{cover ? <img src={cover} alt="" /> : <span className="display">{format}</span>}</div>
+      <div><b title={title}>{title}</b><span className="note">{artist}</span></div>
     </div>
   );
 }

@@ -9,7 +9,7 @@
 // Prereqs: `npm run build`, and ffmpeg on PATH.
 // Usage:   node scripts/capture-media.mjs [scene ...]
 //          scenes: master fix start-end styles part-by-part stems loudness
-//          export listen search (default: all; each stands by itself)
+//          export video listen search (default: all; each stands by itself)
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -341,6 +341,36 @@ const SCENES = {
     await app.move(save.x, save.y, 800);
     await sleep(1800);
     encodeGif(await stop(), 'export', { crop: body() });
+  },
+
+  /** A short one for a phone, from the loudest part, with the record that turns. */
+  async video() {
+    await openSong(app, sung);
+    const art = await app.eval(COVER), cover = join(work, 'Midnight Static.png');
+    writeFileSync(cover, Buffer.from(art.full.split(',')[1], 'base64'));
+    await app.store(`(st().applyPreset('synthwave'), st().setMeta('artist', 'Neon Circuit'), st().go('video'), st().setVideo({ videoShape: 'wide' }), st().setVideo({ videoLook: 'cover' }), 1)`);
+    await app.dropFiles([cover], app.width * 0.3, app.height * 0.7, { ms: 60 });
+    await until(app, '!!st().coverArt', 'the cover');
+    await masterReady(app);
+    await app.store('(st().seekSec(21), st().toasts.forEach((t) => st().dismissToast(t.id)), 1)');
+    await settle(app, 500);
+    const stop = await app.record();
+    await sleep(400);
+    const play = await app.box('.playbtn');
+    await app.click(play.x, play.y, { ms: 600 });
+    await sleep(2200);
+    await app.clickOn('Tall*', '.videotab', { ms: 700 });
+    await sleep(1300);
+    await app.clickOn('Record', '.videotab', { ms: 600 });
+    await sleep(1500);
+    await app.clickOn('30 seconds', '.videotab', { ms: 600 });
+    await unfocus();
+    await sleep(2200);
+    const save = await app.find('Save the video', '.videotab');
+    await app.move(save.x, save.y, 800);
+    await sleep(1200);
+    encodeGif(await stop(), 'video', { crop: body(), fps: 10 });
+    await app.store('(st().togglePlay(), st().pickPart?.(null), 1)');
   },
 
   /** Before and after, a part on repeat, one speaker, and the meters. */

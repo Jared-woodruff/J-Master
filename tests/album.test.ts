@@ -604,6 +604,28 @@ test('a song that can’t be read stops the album before anything is written', a
   assert.ok(b.toasts().some((t) => /The CD image failed\. Track 2: the file or folder was not found\./.test(t)), b.toasts().join(' | '));
 });
 
+test('an image that is saved counts, also when a sheet beside it can’t be written', async () => {
+  for (const [refused, cue, said] of [
+    ['.cue', null, /made, but its list of tracks \(the CUE sheet\) couldn’t be written\. There is no space/],
+    ['manifest.txt', /\.cue$/, /made, but its manifest couldn’t be written\. There is no space/],
+  ] as const) {
+    await album([{ lufs: -12, sec: 9 }, { lufs: -9, sec: 9 }], { albumJoin: 'fade' });
+    const d = disc();
+    const write = b.bridge.writeFileNew;
+    b.bridge.writeFileNew = async (dir: string, name: string, data: ArrayBuffer) => {
+      if (name.endsWith(refused)) throw new Error('ENOSPC: no space left on device');
+      return write(dir, name, data);
+    };
+    await st().assembleAlbum();
+    const made = st().albumResult;
+    assert.ok(made, b.toasts().join(' | '));
+    if (cue) assert.match(made.cuePath, cue); else assert.equal(made.cuePath, null);
+    assert.equal(d.seen.discarded, 0);
+    assert.ok(b.toasts().some((t) => said.test(t)), b.toasts().join(' | '));
+    assert.ok(!b.toasts().some((t) => /The CD image failed/.test(t)));
+  }
+});
+
 test('a run that fails halfway leaves no image behind', async () => {
   await album([{ lufs: -12, sec: 9 }, { lufs: -9, sec: 9 }], { albumJoin: 'fade' });
   const d = disc();

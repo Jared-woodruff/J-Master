@@ -96,14 +96,14 @@ test('every moment is in one part, the loop first', () => {
   for (const tempo of [null, { sections: [] }, { sections: sections.slice(0, 1) }]) {
     assert.deepEqual(at(40, { tempo }), { a: 0, b: 80, name: 'the whole song', whole: true });
   }
-  assert.equal(sectionName('SOMETHING'), 'SOMETHING', 'a name nobody has a word for stays');
+  assert.equal(sectionName('TRACK'), 'Music', 'one even stretch between silences');
 });
 
 test('where one is to be picked, a loud part says it is often the chorus', () => {
   const names = partNames('PEAK');
   assert.ok(names.every((n, i) => n.startsWith('Loud') && (i === 0 || n.length < names[i - 1].length)), 'the longest first, for whatever fits');
   assert.equal(names.at(-1), sectionName('PEAK'));
-  for (const other of ['INTRO', 'LOW', 'MID', 'OUTRO', 'SILENCE']) assert.deepEqual(partNames(other), [sectionName(other)]);
+  for (const other of ['INTRO', 'LOW', 'MID', 'OUTRO', 'SILENCE', 'TRACK'] as const) assert.deepEqual(partNames(other), [sectionName(other)]);
 });
 
 test('a part is put where the hand has it, and keeps what it does within itself', () => {
