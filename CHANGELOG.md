@@ -55,7 +55,7 @@ out byte for byte as 3.4.0 made them.
 - Electron 45.8.3, TypeScript 7.1, Vite 8.4.6 and zustand 5.1.1.
 - The MP4 file is written in this repo as well, like the FLAC encoder and the
   Opus muxer.
-- 663 tests, up from 628.
+- 666 tests, up from 628.
 
 ## 3.4.0
 A new interface, so that somebody who has never mastered a song can finish

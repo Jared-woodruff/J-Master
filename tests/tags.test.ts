@@ -150,8 +150,8 @@ test('an opened song brings its title, artist and album, and takes them along wh
 
 test('the cover in the file, and one that is chosen', async () => {
   const g = globalThis as any, made = g.document.createElement, waiting: (() => void)[] = [];
-  let slow = false;
-  g.createImageBitmap = async () => { if (slow) await new Promise<void>((go) => waiting.push(go)); return { width: 10, height: 10, close() { /* gone */ } }; };
+  let slow = false, broken = false;
+  g.createImageBitmap = async () => { if (slow) await new Promise<void>((go) => waiting.push(go)); if (broken) throw new Error('no picture'); return { width: 10, height: 10, close() { /* gone */ } }; };
   g.document.createElement = () => ({ getContext: () => ({ fillRect() { /* paper */ }, drawImage() { /* ink */ } }), toBlob: (go: (b: Blob) => void) => go(new Blob([jpeg as Uint8Array<ArrayBuffer>])) });
   const settled = async () => { for (let i = 0; i < 20; i++) await new Promise((go) => setImmediate(go)); };
   const art = song({ picture: { mime: 'image/jpeg', data: jpeg } }), mine = Object.assign(new Blob(['x']), { name: 'mine.jpg' });
@@ -192,6 +192,56 @@ test('the cover in the file, and one that is chosen', async () => {
   assert.deepEqual(cover(), ['The cover in the song’s file', true]);
   st().setMeta('album', '');
   st().clearCover();
+  // One that was dropped with a song is not put on another, opened while it was being read.
+  const said = () => st().toasts.map((t: any) => t.text).filter((x: string) => /cover|picture/i.test(x));
+  const two = Object.assign(new Blob(['y']), { name: 'two.jpg' });
+  st().toasts.forEach((t: any) => st().dismissToast(t.id));
+  slow = true;
+  await st().loadFile(song({}), 'a.mp3', 'C:\\m\\a.mp3');
+  let read = st().setCoverFromFile(mine, true);
+  await st().loadFile(song({}), 'b.mp3', 'C:\\m\\b.mp3');
+  await late();
+  await read;
+  assert.deepEqual([cover(), said()], [null, []]);
+  // (Nor is it mentioned there when it can't be read.)
+  for (const gone of [true, false]) {
+    slow = broken = true;
+    read = st().setCoverFromFile(mine, true);
+    if (gone) await st().loadFile(song({}), 'a.mp3', 'C:\\m\\a.mp3');
+    await late();
+    await read;
+    broken = false;
+    assert.deepEqual([cover(), said().length], [null, gone ? 0 : 1]);
+  }
+  // One that is chosen is for every song, so it is still wanted then.
+  slow = true;
+  read = st().setCoverFromFile(mine);
+  await st().loadFile(song({}), 'b.mp3', 'C:\\m\\b.mp3');
+  await late();
+  await read;
+  assert.deepEqual(cover(), ['mine.jpg', false]);
+  st().clearCover();
+  // Of two that are chosen, the last one counts, however long the first takes; and none comes back after it was taken off.
+  slow = true;
+  read = st().setCoverFromFile(mine);
+  slow = false;
+  await st().setCoverFromFile(two);
+  await late();
+  await read;
+  assert.deepEqual(cover(), ['two.jpg', false]);
+  slow = true;
+  read = st().setCoverFromFile(mine);
+  st().clearCover();
+  await late();
+  await read;
+  assert.equal(cover(), null);
+  // A project has its own, or none.
+  slow = true;
+  read = st().setCoverFromFile(mine);
+  await st().loadFile(new TextEncoder().encode(JSON.stringify({ app: 'J-Master' })).buffer, 'p.jmaster', 'C:\\m\\p.jmaster');
+  await late();
+  await read;
+  assert.equal(cover(), null);
   g.document.createElement = made;
   delete g.createImageBitmap;
   await st().loadFile(song(SAID), 'a1.mp3', 'C:\\m\\a1.mp3');

@@ -402,6 +402,7 @@ async function openProject(jsonText: string, token: number, set: Setter, get: Ge
       }
     } else set(NOTHING_OPENING);
     // From here on nothing can come in between: what was there before goes.
+    coversAsked++;
     dropRide(set);
     set({ matchRef: null });
     pendingProject = null;
@@ -907,6 +908,11 @@ function b64ToBytes(b64: string): Uint8Array {
 let ownSettings = false;
 /** The newest thing that was asked to be opened, a song or a project: whatever was asked for before it is dropped. */
 let loadToken = 0;
+let opens = 0;
+/** How many songs and projects were asked for so far: whoever must look first what there is to open can tell if it still counts. */
+export const opensAsked = (): number => opens;
+/** The same for the cover: of two pictures, the last one chosen stays, however long the first takes to read. */
+let coversAsked = 0;
 const NOTHING_OPENING = { loading: false, loadingName: null, loadPhase: null } as const;
 /** Bumps per repair and per load: only the latest repair may land or clear the progress. */
 let repairToken = 0;
@@ -2357,6 +2363,8 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
       // arrive: a big file dropped first must not overtake a small file
       // dropped after it just because it took longer to read.
       const token = ++loadToken, ofProject = ownSettings;
+      // (The song a project brings belongs to the same request.)
+      if (!ofProject) opens++;
       set({ loading: true, loadError: null, loadingName: name, loadPhase: 'Opening the file' });
       let bytes: ArrayBuffer;
       try {
@@ -3845,17 +3853,22 @@ export const useStore = create<JMasterState>()(persist((set, get) => {
     },
 
     async setCoverFromFile(file, ofSong = false) {
+      const mine = ++coversAsked, song = get().source;
+      // Another one was chosen by now, or the song this one came with is gone.
+      const late = () => mine !== coversAsked || (ofSong && get().source !== song);
       try {
         const coverArt: CoverArt = { ...await coverFrom(file, file.name), ...(ofSong ? { ofFile: true } : {}) };
+        if (late()) return;
         set({ coverArt });
         // Export and the overview show it; the list of songs keeps it folded away.
         sayUnless(get, get().batchOpen ? [] : ['export', 'start'], `Cover set, ${coverArt.width} × ${coverArt.height} pixels`);
       } catch {
-        get().pushToast('Can’t read that picture. Choose another one.', 'fault');
+        if (!late()) get().pushToast('Can’t read that picture. Choose another one.', 'fault');
       }
     },
 
     clearCover() {
+      coversAsked++;
       set({ coverArt: null });
     },
 

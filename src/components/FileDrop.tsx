@@ -4,11 +4,12 @@
 // twice. Two handlers once fired for the same drop and started two audio
 // engines.
 import { useEffect, useState } from 'react';
-import { useStore } from '../state/store';
+import { opensAsked, useStore } from '../state/store';
 import type { FileDragInfo } from '../state/store';
 import { useTakes } from '../state/takes';
 import { loadDroppedFile } from '../lib/filepick';
 import { filePathOf, isImageFile, isLoadableFile } from '../lib/filepath';
+import { lookThrough } from '../lib/dropped';
 import { lookLikeStems, namesPart, songAmong } from '../lib/desk';
 import { closeReadOnlySheets } from '../lib/sheets';
 
@@ -43,27 +44,6 @@ function infoOf(dt: DataTransfer): FileDragInfo {
   };
 }
 
-/** The songs, stems and pictures in what was dropped, folders opened, in the order their names have. */
-async function filesIn(entries: readonly FileSystemEntry[], depth = 0): Promise<File[]> {
-  const out: File[] = [];
-  for (const x of [...entries].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))) {
-    if (x.isFile) {
-      const file = await new Promise<File | null>((go) => (x as FileSystemFileEntry).file(go, () => go(null)));
-      if (file && (isLoadableFile(file) || isImageFile(file) || /\.zip$/i.test(file.name))) out.push(file);
-    } else if (depth < 3) {
-      const reader = (x as FileSystemDirectoryEntry).createReader(), inside: FileSystemEntry[] = [];
-      // (It hands them over a hundred at a time.)
-      for (let more = true; more;) {
-        const some = await new Promise<FileSystemEntry[]>((go) => reader.readEntries(go, () => go([])));
-        more = some.length > 0;
-        inside.push(...some);
-      }
-      out.push(...await filesIn(inside, depth + 1));
-    }
-  }
-  return out;
-}
-
 /** The cover among what was dropped: the one that says so, or the only picture there is. */
 function pictureIn(files: readonly File[]): File | undefined {
   const all = files.filter(isImageFile);
@@ -74,14 +54,15 @@ function pictureIn(files: readonly File[]): File | undefined {
 async function openWith(song: File, image: File | undefined, stems: File[] = []): Promise<void> {
   const was = useStore.getState().source;
   await loadDroppedFile(song);
-  const s = useStore.getState();
-  // (It could not be read, or another one was opened meanwhile.)
-  if (s.source === was || s.source?.name !== song.name) return;
+  const s = useStore.getState(), path = filePathOf(song);
+  // (It could not be read, or another one was opened meanwhile, which can have the same name.)
+  if (s.source === was || s.source?.name !== song.name || (path && s.trackPath !== path)) return;
   if (image) await s.setCoverFromFile(image, true);
   if (stems.length > 0 && useStore.getState().source === s.source) await s.addToDesk(stems);
 }
 
-function routeDrop(files: File[], half: Half): void {
+/** `place`: the tab it was dropped on. */
+function routeDrop(files: File[], half: Half, place = useStore.getState().place): void {
   const s = useStore.getState();
   const audio = files.filter((f) => isLoadableFile(f) && !/\.jmaster$/i.test(f.name));
   const zips = files.filter((f) => /\.zip$/i.test(f.name));
@@ -109,14 +90,14 @@ function routeDrop(files: File[], half: Half): void {
   if (audio.length > 0 || project || (s.loaded && zips.length > 0)) closeReadOnlySheets();
 
   // A song to match, or releases of your own: one is a song you like, several are yours.
-  if (s.place === 'match' && half === 'here' && audio.length > 0 && !project) {
+  if (place === 'match' && half === 'here' && audio.length > 0 && !project) {
     if (s.matchMode === 'house' || audio.length > 1) void s.addHouseSongs(audio);
     else void s.loadReference(audio[0]);
     return;
   }
 
   // Stems of the song that is open, and whatever is dropped on that tab's half.
-  const over = s.place === 'parts' && half === 'here', names = audio.map((f) => f.name);
+  const over = place === 'parts' && half === 'here', names = audio.map((f) => f.name);
   const stems = lookLikeStems(names, s.source?.name ?? null);
   if (!project && !over && audio.length > 0) {
     // The song and its stems in one go.
@@ -126,15 +107,16 @@ function routeDrop(files: File[], half: Half): void {
       const path = filePathOf(audio[at]);
       if (s.loaded && (path && s.trackPath ? path === s.trackPath : s.source?.name === names[at])) {
         // It is open already: only what is new to it.
-        if (image) void s.setCoverFromFile(image);
+        if (image) void s.setCoverFromFile(image, true);
         void s.addToDesk(rest);
       } else void openWith(audio[at], image, rest);
       return;
     }
   }
   if (!project && (audio.length > 0 || zips.length > 0)) {
-    if (s.loaded && (zips.length > 0 || (s.place === 'parts' ? half === 'here' : stems))) {
-      if (image) void s.setCoverFromFile(image);
+    if (s.loaded && (zips.length > 0 || (place === 'parts' ? half === 'here' : stems))) {
+      // (A picture among the stems of a song is that song's.)
+      if (image) void s.setCoverFromFile(image, true);
       void s.addToDesk([...audio, ...zips]);
       return;
     }
@@ -221,11 +203,13 @@ export function FileDrop() {
       const files = Array.from(e.dataTransfer?.files ?? []), half = halfAt(e.clientX);
       const entries = Array.from(e.dataTransfer?.items ?? []).map((i) => i.webkitGetAsEntry?.() ?? null).filter((x) => x !== null);
       if (!entries.some((x) => x.isDirectory)) { if (files.length > 0) routeDrop(files, half); return; }
-      // A folder stands for what is in it.
-      void filesIn(entries).then((found) => {
+      // A folder stands for what is in it, unless something else was opened by the time that is known.
+      const { place } = st();
+      void lookThrough(entries, opensAsked).then((found) => {
+        if (!found) return;
         // One with a project in it is that project.
         const projects = found.filter((f) => /\.jmaster$/i.test(f.name));
-        if (found.length > 0) routeDrop(projects.length === 1 ? projects : found, half);
+        if (found.length > 0) routeDrop(projects.length === 1 ? projects : found, half, place);
         else useStore.getState().pushToast(`There is no song in ${entries.length === 1 ? entries[0].name : 'those folders'}. Songs can be ${SOUNDS}.`, 'fault');
       });
     };

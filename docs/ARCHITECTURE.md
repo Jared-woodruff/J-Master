@@ -308,7 +308,9 @@ also inside WAV and AIFF), Vorbis comments, RIFF INFO and MP4 atoms, before the
 decoder takes the bytes. It takes nothing else, and a damaged file gives what
 could be read of it. `src/state/from-file.ts` keeps what a file said apart from
 what was typed: the first goes when the song goes and is never kept in the
-settings, the second stays for every song and always comes first.
+settings, the second stays for every song and always comes first. A picture
+dropped along with a song, or with its stems, goes with that song as well; one
+that is chosen by itself is for every song.
 
 ## Analysis
 
