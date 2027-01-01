@@ -1,7 +1,7 @@
 // What people type into the console, and what the desktop app writes to disk.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import files, { type FileHandle } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -24,7 +24,8 @@ test('a number reads with a comma, a real minus and its unit', () => {
   assert.equal(parseEntry('+2.5'), 2.5);
 });
 
-const folder = () => mkdtempSync(join(tmpdir(), 'jmaster-write-'));
+// (By its full name, which is what gets written to: the temp folder itself can have a short one, such as RUNNER~1.)
+const folder = () => realpathSync.native(mkdtempSync(join(tmpdir(), 'jmaster-write-')));
 
 test('saving over a file replaces it whole, and leaves nothing else behind', async () => {
   const dir = folder();
