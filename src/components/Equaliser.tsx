@@ -31,6 +31,8 @@ const RANGES: readonly [number, number, string][] = [
 const freqToX = (f: number, w: number): number => (Math.log(f / F_LO) / Math.log(F_HI / F_LO)) * w;
 const xToFreq = (x: number, w: number): number => F_LO * Math.pow(F_HI / F_LO, Math.max(0, Math.min(1, x / w)));
 const holdGain = (g: number): number => Math.max(-DB_RANGE, Math.min(DB_RANGE, g));
+/** A press that moves less than this is a click. */
+const DRAG_PX = 3;
 const holdFreq = (f: number): number => Math.round(Math.max(F_LO, Math.min(F_HI, f)));
 const holdQ = (q: number): number => +Math.max(0.3, Math.min(8, q)).toFixed(2);
 const gainToY = (g: number, h: number): number => h / 2 - (holdGain(g) / DB_RANGE) * (h / 2);
@@ -389,10 +391,17 @@ function Curve({ selected, onSelect }: { selected: number; onSelect: (i: number)
       return best;
     };
 
+    /** Where the square in hand was taken hold of: it stays that far beside the pointer. */
+    let grip = { x: 0, y: 0, dx: 0, dy: 0, moved: false };
     const onDown = (e: PointerEvent) => {
       if (e.button !== 0) return;
       const i = hit(e.clientX, e.clientY);
       if (i < 0) return;
+      const r = wrap.getBoundingClientRect(), b = useStore.getState().advEq[i];
+      grip = {
+        x: e.clientX, y: e.clientY, moved: false,
+        dx: e.clientX - r.left - freqToX(b.freq, r.width), dy: e.clientY - r.top - gainToY(isCut(b) ? 0 : b.gainDb, r.height),
+      };
       dragBand.current = hot.current = i;
       select.current(i);
       canvas.setPointerCapture(e.pointerId);
@@ -405,11 +414,14 @@ function Curve({ selected, onSelect }: { selected: number; onSelect: (i: number)
         canvas.style.cursor = hot.current >= 0 ? 'grab' : 'default';
         return;
       }
+      // Until it has gone a little way, this is a click: it chooses the square and nothing more.
+      if (!grip.moved && Math.hypot(e.clientX - grip.x, e.clientY - grip.y) < DRAG_PX) return;
+      grip.moved = true;
       const r = wrap.getBoundingClientRect(), i = dragBand.current;
-      const freq = holdFreq(xToFreq(e.clientX - r.left, r.width));
+      const freq = holdFreq(xToFreq(e.clientX - r.left - grip.dx, r.width));
       // A cut has no gain to drag: it only moves along.
       useStore.getState().setAdvBand(i, isCut(useStore.getState().advEq[i])
-        ? { freq } : { freq, gainDb: +yToGain(e.clientY - r.top, r.height).toFixed(1), on: true });
+        ? { freq } : { freq, gainDb: +yToGain(e.clientY - r.top - grip.dy, r.height).toFixed(1), on: true });
     };
     const onUp = () => { dragBand.current = -1; };
     const onLeave = () => { if (dragBand.current < 0) hot.current = -1; };

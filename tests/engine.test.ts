@@ -217,3 +217,41 @@ test('a microphone let go of before the audio is up is never opened', async () =
   assert.equal(engine.input, null);
   engine.ensureContext = real;
 });
+
+test('a song there is no memory to copy costs one answer, and nothing after it', async () => {
+  const p = defaultParams();
+  loaded('long.wav');
+  engine.primedSource = null;
+  const song = [engine.srcL, engine.srcR];
+  // What a copy of it asks for is more than there is.
+  const tooLong = { length: 2 ** 40 };
+  engine.srcL = tooLong; engine.srcR = tooLong;
+
+  const said: string[] = [];
+  const save = () => engine.startExport(p, { format: 'wav', bitDepth: 24, mp3Kbps: 320 }, () => undefined, () => said.push('done'), (m: string) => said.push(m));
+  save();
+  save();
+  assert.equal(said.length, 2);
+  for (const m of said) assert.match(m, /enough memory/);
+  assert.equal(engine.rendering, false);
+
+  assert.equal(await engine.requestSpectrogram(), null);
+  assert.equal(await engine.requestTempo(), null);
+
+  const before = FakeWorker.solves.length;
+  engine.scheduleSolve({ ...p, targetLufs: -9 }, 0);
+  await sleep(5);
+  assert.equal(engine.previewPending, false);
+  assert.equal(engine.previewFailed, true);
+  assert.equal(FakeWorker.solves.length, before);
+  await engine.findShimmer(p, engine.shimmerFor = 'x');
+  assert.equal(engine.shimmer, 'failed');
+
+  // With room again, everything works as before.
+  [engine.srcL, engine.srcR] = song;
+  engine.scheduleSolve({ ...p, targetLufs: -10 }, 0);
+  await sleep(5);
+  FakeWorker.answer({ integrated: -10 });
+  await sleep(5);
+  assert.equal(engine.masterEstimate.lufs, -10);
+});

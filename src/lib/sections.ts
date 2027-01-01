@@ -1,19 +1,19 @@
 // The parts of a song: what each is called on screen (the analysis names
 // them by how loud they are; these are the words for that), and which one a
 // moment is in.
-import type { SongSection } from '../audio/engine';
+import type { SectionLabel, SongSection } from '../audio/analysis/tempo';
 
-const NAME: Readonly<Record<string, string>> = {
-  INTRO: 'Intro', LOW: 'Quiet', MID: 'Medium', PEAK: 'Loud', OUTRO: 'Outro', SILENCE: 'Silence',
+const NAME: Readonly<Record<SectionLabel, string>> = {
+  INTRO: 'Intro', LOW: 'Quiet', MID: 'Medium', PEAK: 'Loud', OUTRO: 'Outro', SILENCE: 'Silence', TRACK: 'Music',
 };
 
-export const sectionName = (label: string): string => NAME[label] ?? label;
+export const sectionName = (label: SectionLabel): string => NAME[label];
 
 /**
  * The names a part can go by where one is to be picked, the longest first:
  * people look for the chorus, and the analysis only knows how loud a part is.
  */
-export const partNames = (label: string): readonly string[] =>
+export const partNames = (label: SectionLabel): readonly string[] =>
   (label === 'PEAK' ? ['Loud, often the chorus', 'Loud, chorus?', NAME.PEAK] : [sectionName(label)]);
 
 const NEARLY_SEC = 0.02;

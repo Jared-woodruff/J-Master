@@ -295,6 +295,24 @@
 .exportbar { position: sticky; bottom: calc(-1 * var(--foot)); display: flex; align-items: center; justify-content: space-between; gap: 28px; margin-top: auto; margin-bottom: calc(-1 * var(--foot)); padding: 14px 0 20px; background: var(--surface-page); box-shadow: inset 0 1px 0 var(--border-hairline); }
 @media (max-height: 899px) { .exporttab { gap: 14px; } .exporttab .col { gap: 11px; } .exportbar { padding: 10px 0 14px; } }
 .exportbar .rendering { flex: 1; }
+
+/* The video: the picture as large as the step has room for, what to choose beside it. */
+.videocols { display: grid; flex: 1; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 28px clamp(28px, 4.5cqi, 64px); }
+.videobox { display: grid; place-items: start center; min-height: 0; container-type: size; }
+.videopreview { width: min(100cqw, 100cqh * var(--ratio)); aspect-ratio: var(--ratio); padding: 0; overflow: hidden; background: var(--surface-well); outline: 1px solid var(--border-hairline); }
+.videopreview canvas { display: block; width: 100%; height: 100%; }
+.videowords { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); align-items: end; gap: 12px; }
+.cover.small .cover-tile, .cover.small img { width: 62px; height: 62px; }
+.cover.small .cover-tile { gap: 2px; font-size: var(--text-tiny); }
+/* (The middle one has the most to say, and says it in one line where it can.) */
+.shapes { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; width: 100%; }
+.shapes .placecard { grid-template-columns: 22px minmax(0, 1fr); column-gap: 12px; min-height: 62px; padding: 8px 14px; }
+@media (max-height: 899px) { .shapes .placecard { min-height: 54px; padding-block: 5px; } }
+@media (max-height: 799px) { .shapes .placecard { min-height: 50px; padding-block: 4px; } .videotab .col { gap: 8px; } }
+@media (max-height: 690px) { .shapes { grid-template-columns: repeat(3, minmax(0, 1fr)); } .shapes .placecard { min-height: 36px; } .shapes .placetext { display: none; } .shapes .shapemark { grid-row: 1; } .cover.small .cover-tile, .cover.small img { width: 54px; height: 54px; } }
+.shapemark { display: grid; place-items: center; grid-row: 1 / 3; width: 22px; height: 22px; }
+.shapemark b { border: 2px solid currentColor; }
+.lengthrow { display: grid; gap: 6px; }
 .exportbar .btn { flex: none; }
 .recent { display: grid; }
 .recent li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 14px; min-height: 36px; font-size: 14px; }

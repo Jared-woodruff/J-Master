@@ -1,13 +1,13 @@
 // What people type into the console, and what the desktop app writes to disk.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import files, { type FileHandle } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseClock, parseEntry, parseFreq } from '../src/lib/entry';
-import { settleOnDisk, writeNew, writeUnique, writeWhole } from '../electron/write';
+import { settleOnDisk, writeNew, writeOver, writeUnique, writeWhole } from '../electron/write';
 
 test('a frequency reads however it is written', () => {
   for (const [text, hz] of [
@@ -24,7 +24,8 @@ test('a number reads with a comma, a real minus and its unit', () => {
   assert.equal(parseEntry('+2.5'), 2.5);
 });
 
-const folder = () => mkdtempSync(join(tmpdir(), 'jmaster-write-'));
+// (By its full name, which is what gets written to: the temp folder itself can have a short one, such as RUNNER~1.)
+const folder = () => realpathSync.native(mkdtempSync(join(tmpdir(), 'jmaster-write-')));
 
 test('saving over a file replaces it whole, and leaves nothing else behind', async () => {
   const dir = folder();
@@ -65,6 +66,34 @@ test('a new file never replaces one, and a failed one is taken away', async () =
     assert.equal(readFileSync(join(dir, 'Track.wav'), 'utf8'), 'theirs');
     mkdirSync(join(dir, 'sub'));
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a sheet whose last one is open elsewhere goes beside it, under a number', async () => {
+  const dir = folder();
+  const fs = files as unknown as Record<'open' | 'rename', (...a: any[]) => Promise<any>>;
+  const { open, rename } = fs;
+  const held = join(dir, 'Album.cue');
+  const refuse = (why: string) => { throw Object.assign(new Error(why), { code: why }); };
+  try {
+    writeFileSync(held, 'the last one');
+    assert.equal(await writeOver(dir, 'Album.cue', Buffer.from('second')), held);
+    assert.equal(readFileSync(held, 'utf8'), 'second');
+    fs.open = async (path, flag, ...a) => (path === held && flag === 'w' ? refuse('EBUSY') : open(path, flag, ...a));
+    fs.rename = async (from, to) => (to === held ? refuse('EPERM') : rename(from, to));
+    syncBuiltinESMExports();
+    assert.equal(await writeOver(dir, 'Album.cue', Buffer.from('third')), join(dir, 'Album (2).cue'));
+    assert.equal(readFileSync(held, 'utf8'), 'second');
+    assert.equal(readFileSync(join(dir, 'Album (2).cue'), 'utf8'), 'third');
+    assert.deepEqual(readdirSync(dir).sort(), ['Album (2).cue', 'Album.cue'], 'nothing half-done is left');
+    // Anything else that goes wrong is said, not worked round.
+    fs.open = async () => refuse('ENOSPC');
+    syncBuiltinESMExports();
+    await assert.rejects(writeOver(dir, 'Album.cue', Buffer.from('fourth')), /ENOSPC/);
+  } finally {
+    Object.assign(fs, { open, rename });
+    syncBuiltinESMExports();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 /** What is done to files while `run` runs, in order; with `failing`, the disk answers with that when it is asked to take what was written. */

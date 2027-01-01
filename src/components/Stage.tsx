@@ -15,22 +15,22 @@ import { OverTime } from './OverTime';
 import { MatchTab } from './MatchTab';
 import { Loudness } from './Loudness';
 import { ExportTab } from './ExportTab';
+import { VideoTab } from './VideoTab';
 
 const BODY: Record<Exclude<Place, 'start'>, ReactNode> = {
   problems: <Problems />, edges: <Edges />,
   style: <StyleTab />, parts: <Parts />, eq: <Equaliser />, time: <OverTime />, match: <MatchTab />,
   loudness: <Loudness />,
-  export: <ExportTab />,
+  export: <ExportTab />, video: <VideoTab />,
 };
 
 /** A step with one screen asks what that screen is for. */
 const TITLE: Partial<Record<Place, string>> = {
-  loudness: 'Where will the song be played?', export: 'Which files do you need?',
+  loudness: 'Where will the song be played?',
 };
 
 export function Stage() {
   const place = useStore((s) => s.place);
-  const saved = useStore((s) => s.exportStats !== null);
   const step = stepOf(place);
   if (!step || place === 'start') return null;
   const next = nextStep(step);
@@ -39,7 +39,7 @@ export function Stage() {
       <header className="tabrow">
         {step.tabs.length > 1
           ? <div className="tabs" role="tablist" aria-label={step.name}>{step.tabs.map((t) => <TabButton key={t.place} tab={t} on={t.place === place} />)}</div>
-          : <h2>{place === 'export' && saved ? step.name : TITLE[place]}</h2>}
+          : <h2>{TITLE[place]}</h2>}
         {next && <NextButton to={next.id} name={next.name} />}
       </header>
       {/* A new tab starts at its top, and what ran only in the old one has ended with it. */}

@@ -159,6 +159,17 @@ export function encodeWavFloat(L: Float32Array, R: Float32Array, sampleRate: num
   return buf;
 }
 
+/** The samples back out of a stereo WAV that `encodeWavFloat` wrote. */
+export function floatsOfWav(data: ArrayBuffer): { l: Float32Array; r: Float32Array; sampleRate: number } {
+  const view = new DataView(data), id = (at: number) => String.fromCharCode(...new Uint8Array(data, at, 4));
+  if (id(0) !== 'RIFF' || view.getUint16(20, true) !== 3 || view.getUint16(22, true) !== 2) throw new Error('not a stereo float WAV');
+  let at = 12;
+  while (id(at) !== 'data') at += 8 + view.getUint32(at + 4, true);
+  const n = view.getUint32(at + 4, true) / 8, l = new Float32Array(n), r = new Float32Array(n);
+  for (let i = 0, off = at + 8; i < n; i++, off += 8) { l[i] = view.getFloat32(off, true); r[i] = view.getFloat32(off + 4, true); }
+  return { l, r, sampleRate: view.getUint32(24, true) };
+}
+
 const MAKER = 'J-Master';
 
 /**

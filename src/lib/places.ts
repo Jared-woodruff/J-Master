@@ -10,7 +10,7 @@ export type Place =
   | 'problems' | 'edges'
   | 'style' | 'parts' | 'eq' | 'time' | 'match'
   | 'loudness'
-  | 'export';
+  | 'export' | 'video';
 
 export interface Tab {
   place: Place;
@@ -52,7 +52,10 @@ export const STEPS: readonly Step[] = [
   },
   {
     id: 'export', name: 'Export', hint: 'Save the finished master',
-    tabs: [{ place: 'export', name: 'Export', hint: 'Choose a format, add a cover and save the file', wish: 'Choose a format, add a cover' }],
+    tabs: [
+      { place: 'export', name: 'Audio file', hint: 'Choose a format, add a cover and save the file', wish: 'Choose a format, add a cover' },
+      { place: 'video', name: 'Video', hint: 'A video of the song, for YouTube, Shorts, Reels and TikTok', wish: 'Make a video for YouTube or TikTok' },
+    ],
   },
 ];
 

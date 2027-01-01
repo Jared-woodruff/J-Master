@@ -106,7 +106,7 @@ function makeDraw(hover: { x: number | null }): DrawFn {
       ctx.beginPath();
       let pen = false;
       for (let i = 0; i < lane.values.length; i++) {
-        const t = (i + 0.5) * lane.stepSec;
+        const t = i * lane.stepSec;
         const v = lane.values[i];
         if (t < k0 || t > k1 || !(v > LUFS_FLOOR)) { pen = false; continue; }
         if (pen) ctx.lineTo(x(t), y(v + shift)); else ctx.moveTo(x(t), y(v + shift));

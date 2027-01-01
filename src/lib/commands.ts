@@ -52,7 +52,8 @@ const ALSO: Partial<Record<Place, string>> = {
   time: 'ride automation over time verse bridge drop section chorus record rec',
   match: 'reference compare match eq house sound releases artist',
   loudness: 'target lufs volume level loud quiet normalize normalise ceiling true peak limiter clip distortion',
-  export: 'save render bounce download format cover artwork picture title artist tags metadata wav mp3 flac opus',
+  export: 'export save render bounce download format cover artwork picture title artist tags metadata wav mp3 flac opus',
+  video: 'shorts youtube reels tiktok instagram mp4 visualizer visualiser clip teaser short film movie',
 };
 
 /** Everything that can be done as things stand. */

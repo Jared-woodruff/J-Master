@@ -1,9 +1,9 @@
 // Smoke test of a J-Master build as it ships. Starts it (the build in this
 // folder, or a packaged J-Master.exe), loads the test song, masters it to
-// WAV, FLAC, MP3 and Opus in memory, opens the About sheet, and runs the
-// update check against a release server on this machine: no release, a
-// sign-in page in GitHub's place, and a list signed by some other key must
-// all be refused. CI runs it on x64 and on Windows on ARM.
+// WAV, FLAC, MP3 and Opus in memory, drops a picture on it, opens the About
+// sheet, and runs the update check against a release server on this machine:
+// no release, a sign-in page in GitHub's place, and a list signed by some
+// other key must all be refused. CI runs it on x64 and on Windows on ARM.
 //
 //   node scripts/make-test-song.mjs public/test-song.wav  (once)
 //   node scripts/smoke.mjs [--exe path\to\J-Master.exe] [--signed <folder>]
@@ -100,6 +100,18 @@ try {
   }
   check(Math.abs(renders.wav.lufs - src.target) < 0.5, 'the WAV master lands on the target', `${renders.wav.lufs.toFixed(2)} for ${src.target}`);
   check(renders.wav.tp <= src.ceiling + 0.05, 'and stays under the ceiling', `${renders.wav.tp.toFixed(2)} dBTP, ceiling ${src.ceiling}`);
+
+  // ── a file let go just as the pointer comes onto something else ────────
+  const picture = { items: [], files: [join(ROOT, 'docs', 'assets', 'social-preview.png')], dragOperationsMask: 1 };
+  const drag = (type, at) => app.send('Input.dispatchDragEvent', { type, x: Math.round(at.x), y: Math.round(at.y), data: picture });
+  const play = await app.box('.playbtn'), headline = await app.box('.overview h1');
+  await drag('dragEnter', play);
+  await drag('dragOver', play);
+  await drag('drop', headline);
+  let cover = false;
+  for (let i = 0; i < 50 && !cover; i++) { await sleep(100); cover = await app.store('!!st().coverArt'); }
+  check(cover, 'a picture dropped while still moving becomes the cover');
+  await app.store('(st().clearCover(), 1)');
 
   // ── About ──────────────────────────────────────────────────────────────
   await app.store('st().openAbout(true)');

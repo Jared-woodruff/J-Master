@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 import { join, basename, extname, dirname, isAbsolute, resolve } from 'node:path';
 import { FolderMemory, isNetworkPath } from './folders';
 import { registerUpdates } from './updates';
-import { settleOnDisk, writeDown, writeUnique, writeWhole } from './write';
+import { settleOnDisk, writeOver, writeUnique, writeWhole } from './write';
 
 // Stems and recordings are laid over the song in three threads at once (what
 // plays, what is solved, the console itself): with this they read one copy.
@@ -349,9 +349,10 @@ ipcMain.on('jmaster:busy', (e, what: unknown) => {
 // Album images stream in: written as "<name>.partial", appended to and
 // patched, then committed over the final name, so a failed assembly never
 // costs the previous image. Anything else written here (the CUE sheet, the
-// manifest) lands whole or not at all.
+// manifest) lands whole or not at all, beside the old one when that is open
+// in another program.
 ipcMain.handle('jmaster:writeFileNew', async (_e, dir: string, name: string, data: ArrayBuffer) => {
-  const full = join(checkPath(dir), safeName(name));
+  const folder = checkPath(dir), file = safeName(name), full = join(folder, file);
   if (full.endsWith('.partial')) {
     try {
       await writeFile(full, Buffer.from(data));
@@ -362,16 +363,9 @@ ipcMain.handle('jmaster:writeFileNew', async (_e, dir: string, name: string, dat
     writable.add(pathKey(full));
     return full;
   }
-  const tmp = `${full}.tmp`;
-  try {
-    await writeDown(tmp, Buffer.from(data));
-    await rename(tmp, full);
-  } catch (err) {
-    await unlink(tmp).catch(() => undefined);
-    throw err;
-  }
-  savedHere.add(pathKey(full));
-  return full;
+  const landed = await writeOver(folder, file, Buffer.from(data));
+  savedHere.add(pathKey(landed));
+  return landed;
 });
 
 ipcMain.handle('jmaster:appendFile', async (_e, path: string, data: ArrayBuffer) => {
@@ -434,6 +428,7 @@ const SAVE_FILTERS: Record<string, { name: string; extensions: string[] }> = {
   flac: { name: 'FLAC audio', extensions: ['flac'] },
   mp3: { name: 'MP3 audio', extensions: ['mp3'] },
   opus: { name: 'Opus audio', extensions: ['opus', 'ogg'] },
+  mp4: { name: 'MP4 video', extensions: ['mp4'] },
   html: { name: 'Web page', extensions: ['html'] },
 };
 
@@ -451,6 +446,18 @@ ipcMain.handle('jmaster:saveFile', async (_e, defaultName: string, data: ArrayBu
   folders.remember('save', dirname(res.filePath));
   await writeWhole(res.filePath, Buffer.from(data));
   savedHere.add(pathKey(res.filePath));
+  return res.filePath;
+});
+
+/** Asks where a file goes that is written piece by piece once it is known. */
+ipcMain.handle('jmaster:saveAs', async (_e, defaultName: string) => {
+  const ext = extname(defaultName).slice(1).toLowerCase();
+  const defaultPath = await inSaveFolder(defaultName);
+  if (!win) return null;
+  const res = await dialog.showSaveDialog(win, { title: 'Save as', defaultPath, filters: [SAVE_FILTERS[ext] ?? SAVE_FILTERS.wav] });
+  if (res.canceled || !res.filePath) return null;
+  grantPath(res.filePath);
+  folders.remember('save', dirname(res.filePath));
   return res.filePath;
 });
 

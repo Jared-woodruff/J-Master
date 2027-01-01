@@ -18,7 +18,8 @@ export function EmptyState() {
   const loading = useStore((s) => s.loading);
   const drag = useStore((s) => s.fileDrag);
   const over = drag !== null && !loading;
-  const songs = drag ? drag.count - drag.images : 0;
+  const songs = drag ? drag.count - drag.images : 0, sounds = songs - (drag?.zips ?? 0);
+  const comes = [drag?.images ? 'the picture on its cover' : '', drag?.zips ? 'its stems over it' : ''].filter(Boolean).join(' and ');
   const imagesOnly = over && drag.images > 0 && songs === 0;
 
   return (
@@ -27,7 +28,7 @@ export function EmptyState() {
       <div className="startcopy">
         {loading ? <Opening />
           : imagesOnly ? <Say head="That is a picture" text="Open a song first. Then the picture can be its cover." />
-          : over ? <Say head={songs > 1 ? `Drop ${songs} songs` : 'Drop it here'} text={songs > 1 ? 'The first one opens, and all of them wait under Several songs.' : 'It opens right away.'} />
+          : over ? <Say head={sounds > 1 ? `Drop ${sounds} files` : 'Drop it here'} text={sounds > 1 ? 'Several songs go into a list. A song and its stems open as one.' : `It opens right away${comes ? `, with ${comes}` : ''}.`} />
           : <Welcome />}
       </div>
     </div>
@@ -71,7 +72,7 @@ function Welcome() {
       <p className="startlead">Mastering is the last step before a song goes out. J-Master fixes what is wrong with yours, shapes its sound and makes it loud enough for Spotify, Apple Music and YouTube. Everything stays on this computer.</p>
       <div className="startgo">
         <button type="button" className="btn btn-accent btn-xl" onClick={() => void pickAndLoadFile()} title="A song, or a project you saved · Ctrl+O">Open a song</button>
-        <span className="note">or drop it anywhere in this window</span>
+        <span className="note">or drop it in, with its cover and stems</span>
       </div>
       {canRecent ? (
         <section className="recentsongs">

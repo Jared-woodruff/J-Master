@@ -322,6 +322,20 @@ export function cleanUserPreset(u: any, baseMacros: MacroValues): UserPreset | n
   };
 }
 
+/** Up to 3.4 the year of the first start went into the settings as if it had been typed; the first of those was this one. */
+const FIRST_YEAR = 2026;
+
+/**
+ * The year songs are tagged with: the one we are in, unless another was typed
+ * in. `typed` is undefined in settings that don't say, and then a year the
+ * app may have filled in by itself moves on.
+ */
+export function yearOf(saved: unknown, typed: unknown, now = new Date().getFullYear()): { year: string; yearTyped: boolean } {
+  const own = typeof saved === 'string'
+    && (typeof typed === 'boolean' ? typed : !/^\d{4}$/.test(saved) || +saved < FIRST_YEAR || +saved > now);
+  return own ? { year: saved.slice(0, 200), yearTyped: true } : { year: String(now), yearTyped: false };
+}
+
 /** Release tags from a file: strings only, each at most 200 characters. */
 export function cleanMeta(raw: unknown): Partial<Record<'artist' | 'album' | 'year' | 'genre' | 'catalog' | 'comment', string>> {
   const out: Record<string, string> = {};

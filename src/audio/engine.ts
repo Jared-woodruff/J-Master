@@ -231,6 +231,8 @@ export interface ExportProgress {
 }
 
 const TARGET_RATE = 48000;
+/** Why nothing came of it, when the song couldn't be copied for a worker. */
+const NO_ROOM = 'there isn’t enough memory for a song this long just now';
 const WAVEFORM_BUCKETS = 4096;
 const SCOPE_SAMPLES = 2048;
 /** Tracks longer than this are only solved in full while the master is showing (a solve holds a copy of the track). */
@@ -737,14 +739,14 @@ export class AudioEngine {
    * `as` it was found before), and how each is drawn. Nothing is laid yet.
    */
   async fitStems(stems: Layer[], as?: Laid[]): Promise<{ fit: StemFit; waves: LaneWave[] }> {
-    const d = await this.askWorker(this.primeWorker(), { type: 'fit-stems', stems, as });
+    const d = await this.askSong({ type: 'fit-stems', stems, as });
     if (d.type !== 'stems-fitted') throw new Error(String(d.message ?? 'they couldn’t be measured'));
     return { fit: d.fit, waves: d.waves };
   }
 
   /** What the stems laid over the song leave of it, as it is drawn. */
   async restWave(): Promise<LaneWave> {
-    const d = await this.askWorker(this.primeWorker(), { type: 'rest-wave' });
+    const d = await this.askSong({ type: 'rest-wave' });
     if (d.type !== 'rest-wave') throw new Error(String(d.message ?? 'the rest couldn’t be drawn'));
     return d.wave;
   }
@@ -863,6 +865,26 @@ export class AudioEngine {
     return worker;
   }
 
+  /** The song to be handed to a worker; null when there is no memory for it. */
+  private copyOfSong(): { l: Float32Array; r: Float32Array } | null {
+    try {
+      return { l: new Float32Array(this.srcL!), r: new Float32Array(this.srcR!) };
+    } catch {
+      return null;
+    }
+  }
+
+  /** Asks the background worker about the loaded song. That there is no memory for a copy of it is an answer too, as it is when the worker stops. */
+  private async askSong(msg: Record<string, unknown>, onProgress?: (p: ExportProgress) => void): Promise<any> {
+    let worker: Worker;
+    try {
+      worker = this.primeWorker();
+    } catch {
+      return { type: 'render-error', message: NO_ROOM };
+    }
+    return this.askWorker(worker, msg, onProgress);
+  }
+
   /** A request to the background worker, and its one answer. */
   private askWorker(worker: Worker, msg: Record<string, unknown>, onProgress?: (p: ExportProgress) => void): Promise<any> {
     const reqId = ++this.batchReqSeq;
@@ -886,7 +908,7 @@ export class AudioEngine {
       const to = length === undefined ? this.srcL.length : from + length;
       return { l: this.srcL.slice(from, to), r: this.srcR.slice(from, to), lufs: this.source.lufs, params };
     }
-    const d = await this.askWorker(this.primeWorker(), { type: 'mixdown', params: p, from, length }, onProgress);
+    const d = await this.askSong({ type: 'mixdown', params: p, from, length }, onProgress);
     if (d.type !== 'mixed') throw new Error(String(d.message ?? 'the song couldn’t be mixed'));
     return { l: new Float32Array(d.l), r: new Float32Array(d.r), lufs: d.lufs, params };
   }
@@ -927,7 +949,7 @@ export class AudioEngine {
     if (this.shimmer !== 'ready') this.shimmer = 'finding';
     this.shimmerPct = 0;
     this.onPreviewUpdate?.();
-    const d = await this.askWorker(this.primeWorker(), { type: 'shimmer', params: p }, ({ pct }) => {
+    const d = await this.askSong({ type: 'shimmer', params: p }, ({ pct }) => {
       if (!current()) return;
       this.shimmerPct = pct;
       this.onPreviewUpdate?.();
@@ -1227,8 +1249,9 @@ export class AudioEngine {
     if (!this.srcL || !this.srcR) return Promise.resolve(null);
     const worker = this.ensureWorker();
     const gen = this.gen;
-    const l = new Float32Array(this.srcL);
-    const r = new Float32Array(this.srcR);
+    const copy = this.copyOfSong();
+    if (!copy) return Promise.resolve(null);
+    const { l, r } = copy;
     const pending = new Promise<TempoInfo | null>((resolve) => {
       this.tempoWaiters.push((d) => {
         // The analysis itself failed (the worker stopped): nothing was
@@ -1448,8 +1471,9 @@ export class AudioEngine {
     if (!this.srcL || !this.srcR) return Promise.resolve(null);
     const worker = this.ensureWorker();
     const gen = this.gen;
-    const l = new Float32Array(this.srcL);
-    const r = new Float32Array(this.srcR);
+    const copy = this.copyOfSong();
+    if (!copy) return Promise.resolve(null);
+    const { l, r } = copy;
     const pending = new Promise<{ cols: number; bands: number; data: Uint8Array } | null>((resolve) => {
       this.spectrogramWaiters.push((d) => {
         if (d.failed) { this.spectrogramPending = null; resolve(null); return; }
@@ -1499,20 +1523,24 @@ export class AudioEngine {
       },
       [l.buffer, r.buffer],
     );
+    // Whatever stops it here, the next export must not find this one still running.
+    const failed = (err: unknown) => {
+      if (this.renderHandlers !== handlers) return;
+      this.renderHandlers = null;
+      this.rendering = false;
+      onError(String((err as Error)?.message ?? err));
+    };
     if (!mixFor(params)) {
-      render(new Float32Array(this.srcL), new Float32Array(this.srcR), this.source.lufs, params);
+      const copy = this.copyOfSong();
+      if (copy) render(copy.l, copy.r, this.source.lufs, params);
+      else failed(new Error(NO_ROOM));
       return;
     }
     // What is laid over the song goes in first, mixed where the solve mixes it.
     onProgress({ phase: 'Mixing', pct: 0 });
     void this.inputFor(params, 0, undefined, ({ phase }) => onProgress({ phase, pct: 0 })).then((x) => {
       if (this.renderHandlers === handlers && x) render(x.l, x.r, x.lufs, x.params);
-    }).catch((err) => {
-      if (this.renderHandlers !== handlers) return;
-      this.renderHandlers = null;
-      this.rendering = false;
-      onError(String((err as Error)?.message ?? err));
-    });
+    }).catch(failed);
   }
 
   // ── batch processing ────────────────────────────────────────────────
@@ -1702,13 +1730,12 @@ export class AudioEngine {
   private async runSolve(params: ChainParams, seq: number): Promise<void> {
     if (!this.srcL || !this.srcR || !this.source) return;
     const source = this.source;
-    const worker = this.primeWorker();
     this.solveInFlight = true;
     const fullParams: ChainParams = { ...params, songLengthSec: source.durationSec };
     const quick = this.quickGainDb(params);
     // (Asked for now: a layer that changes while it renders makes this an older sound's.)
     const key = this.soundOf(params);
-    const d = await this.askWorker(worker, { type: 'preview', params: fullParams });
+    const d = await this.askSong({ type: 'preview', params: fullParams });
     this.solveInFlight = false;
     // Settings changed while it rendered: theirs is the solve that counts.
     const queued = this.solveQueued;
@@ -1797,6 +1824,9 @@ export class AudioEngine {
     const x = await this.inputFor(p, this.excerptAt, this.excerptL.length);
     return x && { ...x, startSec: this.excerptAt / TARGET_RATE };
   }
+
+  /** Where the song's loudest stretch starts, in seconds. */
+  loudestSec(): number { return this.excerptAt / TARGET_RATE; }
 
   async auditionStart(master: AudioBuffer, codec: AudioBuffer): Promise<void> {
     const ctx = await this.ensureContext();

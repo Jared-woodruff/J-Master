@@ -114,7 +114,7 @@ function Batch() {
           )}
           <details className="more">
             <summary>Cover and details for all of them</summary>
-            <div className="details"><CoverPicker disabled={running} /><div className="fields"><MetaFields disabled={running} /></div></div>
+            <div className="details"><CoverPicker disabled={running} all /><div className="fields"><MetaFields disabled={running} all /></div></div>
           </details>
         </div>
       </div>

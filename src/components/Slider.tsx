@@ -52,6 +52,8 @@ export function Slider({
   const [held, setHeld] = useState(false);
   const [editing, setEditing] = useState(false);
   const cancelled = useRef(false);
+  /** What the field opened with: left as it was, it changes nothing (it shows less than the value has). */
+  const opened = useRef('');
 
   const snap = useCallback((v: number) => {
     const c = clamp(v, min, max);
@@ -87,6 +89,7 @@ export function Slider({
   const commit = (text: string) => {
     setEditing(false);
     if (cancelled.current) { cancelled.current = false; return; }
+    if (text === opened.current) return;
     const v = parseEntry(text);
     if (Number.isFinite(v)) onChange(snap(v / entryScale), value);
   };
@@ -106,7 +109,7 @@ export function Slider({
             className="sl-entry num" autoFocus inputMode="decimal"
             defaultValue={+(value * entryScale).toFixed(2)}
             aria-label={`${label}, type a value`}
-            onFocus={(e) => e.currentTarget.select()}
+            onFocus={(e) => { opened.current = e.currentTarget.value; e.currentTarget.select(); }}
             onBlur={(e) => commit(e.currentTarget.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') e.currentTarget.blur();

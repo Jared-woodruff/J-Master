@@ -44,6 +44,8 @@ contextBridge.exposeInMainWorld('jmaster', {
   setBusy: (what: string | null): void => ipcRenderer.send('jmaster:busy', what),
   saveFile: (defaultName: string, data: ArrayBuffer): Promise<string | null> =>
     ipcRenderer.invoke('jmaster:saveFile', defaultName, data),
+  /** Where a file that is written piece by piece shall go; null when it is called off. */
+  saveAs: (defaultName: string): Promise<string | null> => ipcRenderer.invoke('jmaster:saveAs', defaultName),
   windowControl: (action: 'minimize' | 'maximize' | 'close'): void =>
     ipcRenderer.send('jmaster:window', action),
   /** Told now and whenever the window is maximised or restored. Returns the unsubscribe. */

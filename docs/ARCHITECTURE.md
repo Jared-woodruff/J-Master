@@ -278,6 +278,40 @@ OpusTags packet past a single Ogg page (65,025 body bytes), the muxer
 splits it across pages with continuation flags and granule −1, per the Ogg
 framing spec.
 
+## Videos
+
+**Export, Video** draws a song as an MP4 (`src/state/video.ts` runs it,
+`src/audio/video.ts` makes it). The sound is the master, rendered by the same
+call as an export, as 32-bit float, and only then cut to the part that was
+chosen: it is the exported master to the sample, with a 10 ms start and a one
+second end where a part begins or stops inside the song. WebCodecs encodes the
+pictures (H.264) and the sound (AAC); `src/lib/mp4.ts` writes the file.
+
+- **What the preview shows is what is saved.** `src/lib/video-picture.ts` draws
+  one moment on any canvas. The tab gives it the meters' spectrum of what
+  plays, the video a spectrum of the master at that picture's time
+  (`video-bars.ts`).
+- **It is written as it is made,** a second at a time, so an hour needs no more
+  memory than a minute. The index goes in front, where a browser looks for it:
+  room for it is set aside first, from the length alone, and it is filled in at
+  the end. The file carries its real name only once it is whole; called off or
+  broken off, nothing is left (`tests/video.test.ts` reads such a file back
+  sample by sample).
+- **The colours are the cover's** (`video-colours.ts`): a dark ground in its
+  tint, and its liveliest colour for what moves, brightened until it can be
+  read. A cover without colour is drawn in white, no cover in the app's own.
+
+## What a file says about itself
+
+`src/audio/tags.ts` reads title, artist, album and cover from ID3 (2.2 to 2.4,
+also inside WAV and AIFF), Vorbis comments, RIFF INFO and MP4 atoms, before the
+decoder takes the bytes. It takes nothing else, and a damaged file gives what
+could be read of it. `src/state/from-file.ts` keeps what a file said apart from
+what was typed: the first goes when the song goes and is never kept in the
+settings, the second stays for every song and always comes first. A picture
+dropped along with a song, or with its stems, goes with that song as well; one
+that is chosen by itself is for every song.
+
 ## Analysis
 
 All in the render worker (`render-worker.ts`):
@@ -479,7 +513,7 @@ line of help and a wish ("Make just the chorus louder"), which is how the
 overview's cards and the search know it too. `Overview.tsx` draws the cards;
 any other place is `StepBar.tsx` and `Stage.tsx`, which shows the tab
 (`Problems`, `Edges`, `StyleTab`, `Parts`, `Equaliser`, `OverTime`,
-`MatchTab`, `Loudness`, `ExportTab`). `MetersPanel.tsx` is a column beside all
+`MatchTab`, `Loudness`, `ExportTab`, `VideoTab`). `MetersPanel.tsx` is a column beside all
 of it when it is open. What isn't about the one song, or makes a new version
 of all of it, is a window over the app (`Sheet.tsx`): versions, several songs,
 an album, a steady tempo, the search, shortcuts, About.

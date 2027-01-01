@@ -74,6 +74,22 @@ export async function writeUnique(dir: string, name: string, data: Buffer): Prom
 }
 
 /**
+ * Replaces `name` in `dir`, or takes a numbered name beside it when another
+ * program holds the old one so that it can't be written at all. Returns
+ * where it went.
+ */
+export async function writeOver(dir: string, name: string, data: Buffer): Promise<string> {
+  const full = join(dir, name);
+  try {
+    await writeWhole(full, data);
+    return full;
+  } catch (err) {
+    if (!REFUSED.has(codeOf(err))) throw err;
+    return writeUnique(dir, name, data);
+  }
+}
+
+/**
  * Replaces a file in one step: written beside it under a temporary name,
  * then moved over it. Until that move the old file is untouched. Where the
  * folder won't take a second file, or another program holds the old one, it

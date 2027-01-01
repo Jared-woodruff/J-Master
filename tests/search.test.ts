@@ -25,7 +25,8 @@ test('everyday words find the place for it', () => {
     'more bass': 'Equaliser', 'treble': 'Equaliser', 'muddy': 'Equaliser', 'it sounds dull': 'Equaliser', 'eq': 'Equaliser',
     'fix': 'Problems', 'what is wrong': 'Problems', 'harsh': 'Problems',
     'sound like another artist': 'Match a song', 'reference track': 'Match a song',
-    'mp3': 'Export', 'cover art': 'Export', 'title': 'Export', 'download': 'Export',
+    'mp3': 'Audio file', 'cover art': 'Audio file', 'title': 'Audio file', 'download': 'Audio file', 'export': 'Audio file',
+    'youtube video': 'Video', 'tiktok': 'Video', 'make a reel': 'Video', 'shorts': 'Video', 'mp4': 'Video', 'visualizer': 'Video',
     'auto': 'Master it for me', 'mastering': 'Master it for me', 'new song': 'Open a song or project…',
     'original': 'Before: the song as it came', 'phone': 'Mono, like a phone speaker', 'metronome': 'A click on every beat',
     'best version': 'Compare versions…', 'folder of songs': 'Several songs…', 'album': 'Put an album together…',
@@ -45,7 +46,7 @@ test('what things were called before 3.4 still finds them', () => {
 });
 
 test('half a match is better than none, and nonsense finds nothing', () => {
-  assert.equal(find('please turn on the mp3 thingy')[0], 'Export');
+  assert.equal(find('please turn on the mp3 thingy')[0], 'Audio file');
   assert.deepEqual(find('qwxz'), []);
   assert.deepEqual(find('   '), commands(st()).map((c: any) => c.label), 'nothing typed: everything there is');
   assert.ok(find('the').length > 0, 'a filler by itself is looked for like any word');
