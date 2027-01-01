@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.5.0
 Your song as a video, one drop for everything that belongs to a song, and a
 look through all of the code for faults. The sound is the same: masters come
 out byte for byte as 3.4.0 made them.
