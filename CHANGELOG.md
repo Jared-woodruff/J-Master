@@ -43,6 +43,8 @@ out byte for byte as 3.4.0 made them.
   the song plays, and what was being made doesn't come in over it.
 - A song without parts to tell apart says Music over the waveform. It said
   TRACK.
+- A file dropped while the mouse is still moving is taken. When the pointer
+  had just come onto something else, the drop was ignored without a word.
 - The loudness over time is drawn where it was measured, and no longer a
   moment late.
 

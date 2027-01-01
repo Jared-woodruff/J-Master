@@ -190,6 +190,10 @@ export function FileDrop() {
 
     const onEnter = (e: DragEvent) => {
       if (!hasFiles(e)) return;
+      // Coming onto something else asks as well whether it can be let go there. Without an answer
+      // it is refused, unheard, when that happens before the pointer moves once more.
+      e.preventDefault();
+      e.dataTransfer!.dropEffect = 'copy';
       depth++;
       st().setFileDrag(infoOf(e.dataTransfer!));
       setHalf(halfAt(e.clientX));
